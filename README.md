@@ -10,12 +10,12 @@ The 64 bit, community-maintained fork of Source Filmmaker we always wanted. Proj
 
 ## Da features
 - Portable. Extract anywhere and run. Support for mounting and loading content directly from more Source games and their VPKs (Such as retail TF2)
-- A proper GUI settings menu, console usable from game mode, new c++ launcher, restored comic editor
+- A proper GUI settings menu, console usable from game mode, new c++ launcher, restored comic editor, UI scaling
 - Less antiquated AO shader, DX11 support, improved performance of post fx
 - Multi-layer EXR support and Quicktime has been replaced by ffmpeg for better, resumable video exports, support for hevc/webm, and hdr10/hdr12 video formats.
 - Native TF2, Portal 2, and Half-Life 2 game clients for recording more diverse types of gameplay. TF2 client has support for all weapons as of Jungle Inferno.
 - Changing maps between shots. Map entities (dynamic props) can be summoned from the animation set editor rather than needing a recording from game mode.
-- Widescreen camera support
+- Viewport and render resolution are both now divorced from the game resolution and will render at either the viewport size or at the set video export resolution natively.
 - some memory bug fixes and other stuff I'm forgetting, idk
 
 ## Shit you need installed
