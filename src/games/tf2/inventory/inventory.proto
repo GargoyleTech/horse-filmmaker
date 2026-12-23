@@ -1,0 +1,41 @@
+syntax = "proto2";
+package sfm_tf_wire;
+option optimize_for = LITE_RUNTIME;
+
+message Cache {
+    optional fixed64 owner = 1;
+    repeated Group objects = 2;
+    optional fixed64 version = 3;
+    optional Owner owner_soid = 4;
+}
+message Owner {
+    optional uint32 type = 1;
+    optional uint64 id = 2;
+}
+message Group {
+    optional int32 type_id = 1;
+    repeated bytes data = 2;
+}
+message Item {
+    optional uint64 id = 1;
+    optional uint32 account = 2;
+    optional uint32 position = 3;
+    optional uint32 definition = 4;
+    optional uint32 quantity = 5 [default = 1];
+    optional uint32 level = 6;
+    optional uint32 quality = 7;
+    optional string custom_name = 10;
+    repeated Attribute attributes = 12;
+    optional uint32 style = 15;
+    optional uint64 original_id = 16;
+    repeated Equipped equipped = 18;
+}
+message Attribute {
+    optional uint32 definition = 1;
+    optional uint32 value = 2;
+    optional bytes value_bytes = 3;
+}
+message Equipped {
+    optional uint32 player_class = 1;
+    optional uint32 slot = 2;
+}

@@ -1,0 +1,113 @@
+// c9: soft vtable views (slot numbers from stock call sites).
+#pragma once
+// DECOMP: soft
+class CPanelVT86_c9
+{
+public:
+	virtual void VPad000();
+	virtual void VPad001();
+	virtual void VPad002();
+	virtual void VPad003();
+	virtual void VPad004();
+	virtual void VPad005();
+	virtual void VPad006();
+	virtual void VPad007();
+	virtual void VPad008();
+	virtual void VPad009();
+	virtual void VPad010();
+	virtual void VPad011();
+	virtual void VPad012();
+	virtual void VPad013();
+	virtual void VPad014();
+	virtual void VPad015();
+	virtual void VPad016();
+	virtual void VPad017();
+	virtual void VPad018();
+	virtual void VPad019();
+	virtual void VPad020();
+	virtual void VPad021();
+	virtual void VPad022();
+	virtual void VPad023();
+	virtual void VPad024();
+	virtual void VPad025();
+	virtual void VPad026();
+	virtual void VPad027();
+	virtual void VPad028();
+	virtual void VPad029();
+	virtual void VPad030();
+	virtual void VPad031();
+	virtual void VPad032();
+	virtual void VPad033();
+	virtual void VPad034();
+	virtual void VPad035();
+	virtual void VPad036();
+	virtual void VPad037();
+	virtual void VPad038();
+	virtual void VPad039();
+	virtual void VPad040();
+	virtual void VPad041();
+	virtual void VPad042();
+	virtual void VPad043();
+	virtual void VPad044();
+	virtual void VPad045();
+	virtual void VPad046();
+	virtual void VPad047();
+	virtual void VPad048();
+	virtual void VPad049();
+	virtual void VPad050();
+	virtual void VPad051();
+	virtual void VPad052();
+	virtual void VPad053();
+	virtual void VPad054();
+	virtual void VPad055();
+	virtual void VPad056();
+	virtual void VPad057();
+	virtual void VPad058();
+	virtual void VPad059();
+	virtual void VPad060();
+	virtual void VPad061();
+	virtual void VPad062();
+	virtual void VPad063();
+	virtual void VPad064();
+	virtual void VPad065();
+	virtual void VPad066();
+	virtual void VPad067();
+	virtual void VPad068();
+	virtual void VPad069();
+	virtual void VPad070();
+	virtual void VPad071();
+	virtual void VPad072();
+	virtual void VPad073();
+	virtual void VPad074();
+	virtual void VPad075();
+	virtual void VPad076();
+	virtual void VPad077();
+	virtual void VPad078();
+	virtual void VPad079();
+	virtual void VPad080();
+	virtual void VPad081();
+	virtual void VPad082();
+	virtual void VPad083();
+	virtual void VPad084();
+	virtual void VPad085();
+	virtual void V86_MarkForDeletion();
+};
+class CVT13_c9
+{
+public:
+	virtual void VPad000();
+	virtual void VPad001();
+	virtual void VPad002();
+	virtual void VPad003();
+	virtual void VPad004();
+	virtual void VPad005();
+	virtual void VPad006();
+	virtual void VPad007();
+	virtual void VPad008();
+	virtual void VPad009();
+	virtual void VPad010();
+	virtual void VPad011();
+	virtual void VPad012();
+	virtual void V13();
+};
+// DECOMP: endsoft

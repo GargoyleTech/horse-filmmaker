@@ -1,0 +1,91 @@
+# Build output
+build/
+dist/
+dist-*/
+out/
+.vs/
+.vscode/
+.idea/
+CMakeUserPresets.json
+__pycache__/
+*.py[cod]
+*.log
+*.mdmp
+*.dmp
+*.pdb
+*.ilk
+*.exp
+*.obj
+*.res
+*.tlog
+version_build.txt
+
+# Local settings and runtime files
+/.claude/
+.env
+.env.*
+.unsnooze/
+qt-autosaves/
+clip-edit-*.dmx
+untitled_vgui.dmx
+sdk-launcher.ini
+sfm_launcher.ini
+qt-options.ini
+qt-layout.ini
+qt-script-workspace.ini
+qt-scripts.ini
+sfm-options.ini
+vgui-layout.ini
+
+# Internal documentation
+/docs/
+/scripts/tf2_weapon_baseline.md
+
+# Prebuilt binaries and archives
+*.lib
+*.dll
+*.exe
+*.pyd
+*.so
+*.dylib
+*.msi
+*.nupkg
+*.zip
+*.7z
+*.rar
+
+# Third-party code that this repository does not redistribute.
+# Get it from its owner. The build expects it at these paths.
+# Microsoft DirectX SDK
+dx9sdk/
+dx11sdk/
+cputopology.cpp
+cputopology.h
+# Microsoft XLAST / SPA Compiler output
+*.spa.h
+# Rosware Blobulator
+blobulator/
+particle_draw_surface_*.asm
+particle_tiler_*.asm
+# ATI and S3 texture compression interfaces
+ati_compress.h
+nvtc.h
+/src/render/bitmap/ati/
+# Other vendor SDKs
+nvapi/
+hl2stereo.h
+mstristrip.h
+vtuneapi.h
+ctlfont.cpp
+ctlfont.h
+filegroup.cpp
+filegroup.h
+npsclient.h
+DESKey/
+xuiclientinfo.h
+dx_proxy/
+dtlibwrapper/
+/src/public/maya/
+/src/public/xsi/
+dmfbxserializer.h
+/src/engine/engine/voice_codecs/miles/

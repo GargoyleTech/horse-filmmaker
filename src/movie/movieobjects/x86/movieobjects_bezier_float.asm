@@ -1,0 +1,427 @@
+; Float log operation; see paired verifier.
+.686p
+.xmm
+.model flat
+OPTION CASEMAP:NONE
+EXTERN insert_time:NEAR
+EXTERN float_insert_before:NEAR
+EXTERN time_vector_grow:NEAR
+EXTERN vector_memmove:NEAR
+EXTERN __imp__g_pMemAlloc:DWORD
+EXTERN float_one:DWORD
+EXTERN float_four:DWORD
+.code
+PUBLIC float_bezier_sample
+float_bezier_sample PROC
+    push ebp
+    mov ebp, esp
+    sub esp, 010h
+    movd xmm1, dword ptr [ebp + 8]
+    push ebx
+    mov ebx, dword ptr [ebp + 0ch]
+    lea eax, [ebx + 0ch]
+    mov dword ptr [ebp - 8], eax
+    mov eax, dword ptr [eax]
+    sub eax, dword ptr [ebx]
+    xorps xmm0, xmm0
+    cvtsi2sd xmm0, eax
+    push esi
+    mov esi, dword ptr [ebp + 014h]
+    mov eax, dword ptr [esi + 0ch]
+    cvtdq2pd xmm1, xmm1
+    divsd xmm0, xmm1
+    cvtpd2ps xmm0, xmm0
+    mulss xmm0, dword ptr [float_four]
+    cvttss2si ecx, xmm0
+    lea eax, [ecx + eax + 2]
+    push edi
+    mov dword ptr [ebp - 4], ecx
+    cmp dword ptr [esi + 4], eax
+    jge short L007E
+    cmp dword ptr [esi + 8], 0
+    jl short L007E
+    mov edx, dword ptr [esi]
+    mov dword ptr [esi + 4], eax
+    mov ecx, dword ptr [__imp__g_pMemAlloc]
+    mov ecx, dword ptr [ecx]
+    add eax, eax
+    add eax, eax
+    push eax
+    test edx, edx
+    je short L0072
+    mov edi, dword ptr [ecx]
+    push edx
+    mov edx, dword ptr [edi + 0ch]
+    call edx
+    jmp short L0079
+L0072:
+    mov edx, dword ptr [ecx]
+    mov eax, dword ptr [edx + 4]
+    call eax
+L0079:
+    mov ecx, dword ptr [ebp - 4]
+    mov dword ptr [esi], eax
+L007E:
+    mov edx, dword ptr [esi]
+    mov edi, dword ptr [ebp + 018h]
+    mov dword ptr [esi + 010h], edx
+    mov eax, dword ptr [edi + 0ch]
+    lea eax, [eax + ecx + 2]
+    cmp dword ptr [edi + 4], eax
+    jge short L00C3
+    cmp dword ptr [edi + 8], 0
+    jl short L00C3
+    mov dword ptr [edi + 4], eax
+    mov ecx, dword ptr [__imp__g_pMemAlloc]
+    mov ecx, dword ptr [ecx]
+    mov edx, dword ptr [ecx]
+    add eax, eax
+    add eax, eax
+    cmp dword ptr [edi], 0
+    push eax
+    je short L00B9
+    mov eax, dword ptr [edi]
+    mov edx, dword ptr [edx + 0ch]
+    push eax
+    call edx
+    jmp short L00BE
+L00B9:
+    mov eax, dword ptr [edx + 4]
+    call eax
+L00BE:
+    mov ecx, dword ptr [ebp - 4]
+    mov dword ptr [edi], eax
+L00C3:
+    mov edx, dword ptr [edi]
+    mov dword ptr [edi + 010h], edx
+    mov eax, dword ptr [esi + 0ch]
+    test eax, eax
+    jle short L00D7
+    mov edx, dword ptr [esi]
+    lea edx, [edx + eax*4 - 4]
+    jmp short L00E1
+L00D7:
+    mov dword ptr [ebp + 014h], 080000001h
+    lea edx, [ebp + 014h]
+L00E1:
+    mov edx, dword ptr [edx]
+    mov dword ptr [ebp + 014h], edx
+    cmp ecx, 2
+    jge short L013A
+    cmp dword ptr [ebx], edx
+    jle short L010A
+    push ebx
+    push eax
+    mov ecx, esi
+    call insert_time
+    mov eax, dword ptr [ebp - 8]
+    mov ecx, dword ptr [esi + 0ch]
+    push eax
+    push ecx
+    mov ecx, esi
+    call insert_time
+    mov edx, dword ptr [ebp + 014h]
+L010A:
+    mov eax, dword ptr [ebp - 8]
+    cmp dword ptr [eax], edx
+    jle near ptr L0455
+    mov esi, dword ptr [ebp + 010h]
+    mov ecx, dword ptr [edi + 0ch]
+    push esi
+    push ecx
+    mov ecx, edi
+    call float_insert_before
+    mov edx, dword ptr [edi + 0ch]
+    add esi, 0ch
+    push esi
+    push edx
+    mov ecx, edi
+    call float_insert_before
+    pop edi
+    pop esi
+    pop ebx
+    mov esp, ebp
+    pop ebp
+    ret 
+L013A:
+    movss xmm5, dword ptr [float_one]
+    lea eax, [ecx - 1]
+    xorps xmm0, xmm0
+    cvtsi2ss xmm0, eax
+    divss xmm5, xmm0
+    movss dword ptr [ebp - 010h], xmm5
+    mov dword ptr [ebp + 018h], 1
+    cmp ecx, 1
+    jle near ptr L03A7
+L0165:
+    movd xmm0, dword ptr [ebp + 018h]
+    movd xmm2, dword ptr [ebx + 4]
+    movss xmm1, dword ptr [float_one]
+    movd xmm3, dword ptr [ebx + 8]
+    cvtdq2pd xmm2, xmm2
+    cvtdq2pd xmm3, xmm3
+    xorps xmm4, xmm4
+    cvtdq2ps xmm0, xmm0
+    mulss xmm0, xmm5
+    subss xmm1, xmm0
+    cvtps2pd xmm6, xmm1
+    mulsd xmm6, xmm2
+    cvtss2sd xmm4, xmm0
+    mulsd xmm4, xmm3
+    addsd xmm4, xmm6
+    movd xmm6, dword ptr [ebx]
+    cvtdq2pd xmm6, xmm6
+    cvtps2pd xmm7, xmm1
+    mulsd xmm6, xmm7
+    xorps xmm7, xmm7
+    cvtss2sd xmm7, xmm0
+    mulsd xmm7, xmm2
+    addsd xmm6, xmm7
+    cvttsd2si eax, xmm4
+    xorps xmm2, xmm2
+    xorps xmm4, xmm4
+    cvtsi2sd xmm4, eax
+    cvttsd2si eax, xmm6
+    cvtps2pd xmm6, xmm1
+    cvtsi2sd xmm2, eax
+    mulsd xmm2, xmm6
+    xorps xmm6, xmm6
+    cvtss2sd xmm6, xmm0
+    mulsd xmm6, xmm4
+    addsd xmm2, xmm6
+    cvttsd2si eax, xmm2
+    xorps xmm7, xmm7
+    xorps xmm2, xmm2
+    cvtsi2sd xmm2, eax
+    mov eax, dword ptr [ebp - 8]
+    cvtps2pd xmm6, xmm1
+    mulsd xmm2, xmm6
+    movd xmm6, dword ptr [eax]
+    cvtss2sd xmm7, xmm0
+    cvtdq2pd xmm6, xmm6
+    mulsd xmm6, xmm7
+    cvtps2pd xmm7, xmm1
+    mulsd xmm7, xmm3
+    addsd xmm6, xmm7
+    cvttsd2si eax, xmm6
+    xorps xmm6, xmm6
+    cvtss2sd xmm6, xmm0
+    xorps xmm3, xmm3
+    cvtsi2sd xmm3, eax
+    mulsd xmm3, xmm6
+    cvtps2pd xmm6, xmm1
+    mulsd xmm6, xmm4
+    addsd xmm3, xmm6
+    cvttsd2si eax, xmm3
+    xorps xmm3, xmm3
+    cvtsi2sd xmm3, eax
+    xorps xmm4, xmm4
+    cvtss2sd xmm4, xmm0
+    mulsd xmm3, xmm4
+    addsd xmm2, xmm3
+    cvttsd2si eax, xmm2
+    mov dword ptr [ebp - 0ch], eax
+    cmp eax, edx
+    jle near ptr L0396
+    mov eax, dword ptr [ebp + 010h]
+    movss xmm2, dword ptr [eax + 4]
+    movss xmm5, dword ptr [eax + 8]
+    mov ebx, dword ptr [esi + 0ch]
+    movaps xmm4, xmm5
+    movaps xmm3, xmm2
+    mulss xmm3, xmm1
+    mulss xmm4, xmm0
+    addss xmm4, xmm3
+    movss xmm3, dword ptr [eax + 0ch]
+    mulss xmm3, xmm0
+    mulss xmm5, xmm1
+    addss xmm3, xmm5
+    mulss xmm3, xmm0
+    movaps xmm5, xmm1
+    mulss xmm5, xmm4
+    addss xmm3, xmm5
+    mulss xmm2, xmm0
+    movaps xmm5, xmm1
+    mulss xmm5, dword ptr [eax]
+    mov eax, dword ptr [esi + 4]
+    addss xmm2, xmm5
+    mulss xmm2, xmm1
+    mulss xmm4, xmm0
+    addss xmm2, xmm4
+    lea ecx, [ebx + 1]
+    mulss xmm3, xmm0
+    mulss xmm2, xmm1
+    addss xmm3, xmm2
+    movss dword ptr [ebp + 014h], xmm3
+    cmp ecx, eax
+    jle short L02F6
+    mov edx, ebx
+    sub edx, eax
+    inc edx
+    push edx
+    mov ecx, esi
+    call time_vector_grow
+    movss xmm3, dword ptr [ebp + 014h]
+L02F6:
+    inc dword ptr [esi + 0ch]
+    mov eax, dword ptr [esi + 0ch]
+    mov ecx, dword ptr [esi]
+    sub eax, ebx
+    dec eax
+    mov dword ptr [esi + 010h], ecx
+    test eax, eax
+    jle short L0322
+    add eax, eax
+    add eax, eax
+    lea ecx, [ecx + ebx*4]
+    push eax
+    push ecx
+    add ecx, 4
+    push ecx
+    call vector_memmove
+    movss xmm3, dword ptr [ebp + 014h]
+    add esp, 0ch
+L0322:
+    mov ecx, dword ptr [esi]
+    lea ebx, [ecx + ebx*4]
+    test ebx, ebx
+    je short L0330
+    mov edx, dword ptr [ebp - 0ch]
+    mov dword ptr [ebx], edx
+L0330:
+    mov ebx, dword ptr [edi + 0ch]
+    mov eax, dword ptr [edi + 4]
+    lea ecx, [ebx + 1]
+    cmp ecx, eax
+    jle short L034F
+    mov edx, ebx
+    sub edx, eax
+    inc edx
+    push edx
+    mov ecx, edi
+    call time_vector_grow
+    movss xmm3, dword ptr [ebp + 014h]
+L034F:
+    inc dword ptr [edi + 0ch]
+    mov eax, dword ptr [edi + 0ch]
+    mov ecx, dword ptr [edi]
+    sub eax, ebx
+    dec eax
+    mov dword ptr [edi + 010h], ecx
+    test eax, eax
+    jle short L037B
+    add eax, eax
+    add eax, eax
+    lea ecx, [ecx + ebx*4]
+    push eax
+    push ecx
+    add ecx, 4
+    push ecx
+    call vector_memmove
+    movss xmm3, dword ptr [ebp + 014h]
+    add esp, 0ch
+L037B:
+    mov ecx, dword ptr [edi]
+    lea ebx, [ecx + ebx*4]
+    test ebx, ebx
+    je short L0388
+    movss dword ptr [ebx], xmm3
+L0388:
+    mov edx, dword ptr [ebp - 0ch]
+    movss xmm5, dword ptr [ebp - 010h]
+    mov ebx, dword ptr [ebp + 0ch]
+    mov ecx, dword ptr [ebp - 4]
+L0396:
+    mov eax, dword ptr [ebp + 018h]
+    add eax, 2
+    mov dword ptr [ebp + 018h], eax
+    cmp eax, ecx
+    jl near ptr L0165
+L03A7:
+    mov eax, dword ptr [ebp - 8]
+    cmp dword ptr [eax], edx
+    jle near ptr L0455
+    mov ebx, dword ptr [esi + 0ch]
+    mov eax, dword ptr [esi + 4]
+    lea ecx, [ebx + 1]
+    cmp ecx, eax
+    jle short L03CC
+    mov edx, ebx
+    sub edx, eax
+    inc edx
+    push edx
+    mov ecx, esi
+    call time_vector_grow
+L03CC:
+    inc dword ptr [esi + 0ch]
+    mov eax, dword ptr [esi + 0ch]
+    mov ecx, dword ptr [esi]
+    sub eax, ebx
+    dec eax
+    mov dword ptr [esi + 010h], ecx
+    test eax, eax
+    jle short L03F3
+    add eax, eax
+    add eax, eax
+    lea ecx, [ecx + ebx*4]
+    push eax
+    push ecx
+    add ecx, 4
+    push ecx
+    call vector_memmove
+    add esp, 0ch
+L03F3:
+    mov ecx, dword ptr [esi]
+    lea ebx, [ecx + ebx*4]
+    test ebx, ebx
+    je short L0403
+    mov edx, dword ptr [ebp - 8]
+    mov eax, dword ptr [edx]
+    mov dword ptr [ebx], eax
+L0403:
+    mov esi, dword ptr [edi + 0ch]
+    mov eax, dword ptr [edi + 4]
+    lea ecx, [esi + 1]
+    cmp ecx, eax
+    jle short L041D
+    mov edx, esi
+    sub edx, eax
+    inc edx
+    push edx
+    mov ecx, edi
+    call time_vector_grow
+L041D:
+    inc dword ptr [edi + 0ch]
+    mov eax, dword ptr [edi + 0ch]
+    mov ecx, dword ptr [edi]
+    sub eax, esi
+    dec eax
+    mov dword ptr [edi + 010h], ecx
+    test eax, eax
+    jle short L0444
+    add eax, eax
+    add eax, eax
+    lea ecx, [ecx + esi*4]
+    push eax
+    push ecx
+    add ecx, 4
+    push ecx
+    call vector_memmove
+    add esp, 0ch
+L0444:
+    mov ecx, dword ptr [edi]
+    lea esi, [ecx + esi*4]
+    test esi, esi
+    je short L0455
+    mov edx, dword ptr [ebp + 010h]
+    fld dword ptr [edx + 0ch]
+    fstp dword ptr [esi]
+L0455:
+    pop edi
+    pop esi
+    pop ebx
+    mov esp, ebp
+    pop ebp
+    ret 
+float_bezier_sample ENDP
+END

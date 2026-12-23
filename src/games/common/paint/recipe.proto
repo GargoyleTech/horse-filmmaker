@@ -1,0 +1,114 @@
+syntax = "proto2";
+package sfm_tf_paint_wire;
+option optimize_for = LITE_RUNTIME;
+
+// Rendering subset of tf_proto_def_messages.proto. The compiled VPD already
+// contains the inherited header variables, including those from prefabs.
+message Reference {
+    required uint32 defindex = 1;
+    optional uint32 type = 2;
+}
+message Variable {
+    optional string name = 1;
+    optional bool inherit = 2 [default = true];
+    optional string value = 3;
+}
+message Header {
+    required uint32 defindex = 1;
+    repeated Variable variables = 6;
+}
+message Field {
+    optional string variable = 1;
+    optional string text = 9;
+}
+
+message Texture {
+    optional Field texture = 1;
+    optional Field texture_red = 2;
+    optional Field texture_blue = 3;
+    optional Field black = 4;
+    optional Field offset = 5;
+    optional Field gamma = 6;
+    optional Field rotation = 7;
+    optional Field translate_u = 8;
+    optional Field translate_v = 9;
+    optional Field scale_uv = 10;
+    optional Field flip_u = 11;
+    optional Field flip_v = 12;
+}
+message Combine {
+    optional Field black = 1;
+    optional Field offset = 2;
+    optional Field gamma = 3;
+    optional Field rotation = 4;
+    optional Field translate_u = 5;
+    optional Field translate_v = 6;
+    optional Field scale_uv = 7;
+    optional Field flip_u = 8;
+    optional Field flip_v = 9;
+    repeated Node nodes = 11;
+}
+message Selection {
+    optional Field groups = 1;
+    repeated Field select = 2;
+}
+message Sticker {
+    optional Field base = 1;
+    optional Field weight = 2;
+    optional Field spec = 3;
+}
+message ApplySticker {
+    repeated Sticker stickers = 1;
+    optional Field dest_tl = 2;
+    optional Field dest_tr = 3;
+    optional Field dest_bl = 4;
+    optional Field black = 5;
+    optional Field offset = 6;
+    optional Field gamma = 7;
+    repeated Node nodes = 9;
+}
+message Stage {
+    oneof stage {
+        Texture texture = 1;
+        Combine add = 2;
+        Combine lerp = 3;
+        Combine multiply = 4;
+        Selection select = 5;
+        ApplySticker sticker = 6;
+    }
+}
+message Node {
+    oneof node {
+        Stage stage = 1;
+        Reference operation = 2;
+    }
+}
+message Operation {
+    required Header header = 1;
+    repeated Node nodes = 2;
+}
+
+message Wear {
+    optional Reference operation = 1;
+    repeated Field variables = 2;
+}
+message ItemTemplate {
+    required Header header = 1;
+    required uint32 item_definition_index = 2;
+    repeated Wear wear = 4;
+}
+message ItemData {
+    optional string material_override = 3;
+    repeated Field variables = 4;
+}
+message KitItem {
+    required Reference item_template = 1;
+    optional ItemData data = 5;
+}
+message Kit {
+    required Header header = 1;
+    optional Reference operation = 3;
+    // The loader collects the identically encoded named slots (6..50)
+    // alongside the legacy repeated item field (5).
+    repeated KitItem items = 5;
+}

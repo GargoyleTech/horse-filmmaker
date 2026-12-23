@@ -1,0 +1,11 @@
+// Startup background (materials/console/<name>[_widescreen].vtf) for the Portal 2 profile.
+// The mod folder comes first on the GAME path, so this file wins over retail Portal 2's, which names
+// its background map ("background_menu") rather than a console image: with that name the engine
+// falls back to console/background01, which Portal 2 does not ship, so TF's would be shown.
+// Both images below are in retail portal2/pak01. The engine picks one at random once
+// sv_unlockedchapters covers the list.
+"chapters"
+{
+	1	"portal2_product_1"
+	2	"portal2_product_2"
+}

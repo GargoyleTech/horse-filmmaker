@@ -1,0 +1,428 @@
+//===== Copyright 1996-2005, Valve Corporation, All rights reserved. ======//
+//
+// Purpose: 
+//
+//===========================================================================//
+
+#include "quakedef.h"
+#include <assert.h>
+#include "engine_launcher_api.h"
+#include "iengine.h"
+#include "ivideomode.h"
+#include "igame.h"
+#include "vmodes.h"
+#include "modes.h"
+#include "sys.h"
+#include "host.h"
+#include "keys.h"
+#include "cdll_int.h"
+#include "host_state.h"
+#include "cdll_engine_int.h"
+#include "sys_dll.h"
+#include "tier0/vprof.h"
+#include "profile.h"
+#include "gl_matsysiface.h"
+#include "vprof_engine.h"
+#include "server.h"
+#include "cl_demo.h"
+#include "toolframework/itoolframework.h"
+#include "toolframework/itoolsystem.h"
+#include "inputsystem/iinputsystem.h"
+#include "gl_cvars.h"
+#include "filesystem_engine.h"
+#ifndef DEDICATED
+#include "vgui_baseui_interface.h"
+#endif
+#include "tier0/etwprof.h"
+
+// memdbgon must be the last include file in a .cpp file!!!
+#include "tier0/memdbgon.h"
+
+
+//-----------------------------------------------------------------------------
+// Forward declarations
+//-----------------------------------------------------------------------------
+void Sys_ShutdownGame( void );
+int Sys_InitGame( CreateInterfaceFn appSystemFactory, 
+			char const* pBaseDir, void *pwnd, int bIsDedicated );
+
+// sleep time when not focus. The movie editor turns this off while it exports.
+static ConVar engine_no_focus_sleep( "engine_no_focus_sleep", "50", 0, "Milliseconds to wait before each frame while another application is active" );
+
+#define DEFAULT_FPS_MAX	600
+static int s_nDesiredFPSMax = DEFAULT_FPS_MAX;
+static bool s_bFPSMaxDrivenByPowerSavings = false;
+
+//-----------------------------------------------------------------------------
+// ConVars and ConCommands
+//-----------------------------------------------------------------------------
+static void fps_max_callback( IConVar *var, const char *pOldValue, float flOldValue )
+{
+	// Only update s_nDesiredFPSMax when not driven by the mat_powersavingsmode ConVar (see below)
+	if ( !s_bFPSMaxDrivenByPowerSavings )
+	{
+		s_nDesiredFPSMax = ( (ConVar *)var)->GetInt();
+	}
+}
+ConVar fps_max( "fps_max", STRINGIFY( DEFAULT_FPS_MAX ), FCVAR_NONE, "Frame rate limiter", fps_max_callback );
+
+// When set, this ConVar (typically driven from the advanced video settings) will drive fps_max (see above) to
+// half of the refresh rate, if the user hasn't otherwise set fps_max (via console, commandline etc)
+static void mat_powersavingsmode_callback( IConVar *var, const char *pOldValue, float flOldValue )
+{
+	s_bFPSMaxDrivenByPowerSavings = true;
+	int nRefresh = s_nDesiredFPSMax;
+
+	if ( ( (ConVar *)var)->GetBool() )
+	{
+		MaterialVideoMode_t mode;
+		materials->GetDisplayMode( mode );
+		nRefresh = MAX( 30, ( mode.m_RefreshRate + 1 ) >> 1 ); // Half of display refresh rate (min of 30Hz)
+	}
+
+	fps_max.SetValue( nRefresh );
+	s_bFPSMaxDrivenByPowerSavings = false;
+}
+static ConVar mat_powersavingsmode( "mat_powersavingsmode", "0", FCVAR_ARCHIVE, "Power Savings Mode", mat_powersavingsmode_callback );
+
+
+static ConVar fps_max_splitscreen( "fps_max_splitscreen", STRINGIFY( DEFAULT_FPS_MAX ), 0, "Frame rate limiter, splitscreen" );
+static ConVar async_serialize( "async_serialize", "0", 0, "Force async reads to serialize for profiling" );
+#define ShouldSerializeAsync() async_serialize.GetBool()
+
+static ConVar vx_do_not_throttle_events( "vx_do_not_throttle_events", "0", 0, "Force VXConsole updates every frame; smoother vprof data on PS3 but at a slight (~0.2ms) perf cost." );
+
+
+//-----------------------------------------------------------------------------
+// Purpose: 
+//-----------------------------------------------------------------------------
+class CEngine : public IEngine
+{
+public:
+					CEngine( void );
+	virtual			~CEngine( void );
+
+	bool			Load( bool dedicated, const char *basedir );
+
+	virtual void	Unload( void );
+	virtual EngineState_t GetState( void );
+	virtual void	SetNextState( EngineState_t iNextState );
+
+	void			Frame( void );
+
+	float			GetFrameTime( void );
+	float			GetCurTime( void );
+	
+	bool			TrapKey_Event( ButtonCode_t key, bool down );
+	void			TrapMouse_Event( int buttons, bool down );
+
+	void			StartTrapMode( void );
+	bool			IsTrapping( void );
+	bool			CheckDoneTrapping( ButtonCode_t& key );
+
+	int				GetQuitting( void );
+	void			SetQuitting( int quittype );
+
+private:
+	bool			FilterTime( float t );
+
+	int				m_nQuitting;
+
+	EngineState_t	m_nDLLState;
+	EngineState_t	m_nNextDLLState;
+
+	double			m_flCurrentTime;
+	float			m_flFrameTime;
+	double			m_flPreviousTime;
+	float			m_flFilteredTime;
+
+};
+
+static CEngine g_Engine;
+
+IEngine *eng = ( IEngine * )&g_Engine;
+//IEngineAPI *engine = NULL;
+
+
+//-----------------------------------------------------------------------------
+// Purpose: Constructor
+//-----------------------------------------------------------------------------
+CEngine::CEngine( void )
+{
+	m_nDLLState			= DLL_INACTIVE;
+	m_nNextDLLState		= DLL_INACTIVE;
+
+	m_flCurrentTime		= 0.0;
+	m_flFrameTime		= 0.0f;
+	m_flPreviousTime	= 0.0;
+	m_flFilteredTime	= 0.0f;
+
+	m_nQuitting			= QUIT_NOTQUITTING;
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: 
+//-----------------------------------------------------------------------------
+CEngine::~CEngine( void )
+{
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: 
+//-----------------------------------------------------------------------------
+void CEngine::Unload( void )
+{
+	Sys_ShutdownGame();
+
+	m_nDLLState			= DLL_INACTIVE;
+	m_nNextDLLState		= DLL_INACTIVE;
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: 
+// Output : Returns true on success, false on failure.
+//-----------------------------------------------------------------------------
+bool CEngine::Load( bool dedicated, const char *rootdir )
+{
+	bool success = false;
+
+	// Activate engine
+	// NOTE: We must bypass the 'next state' block here for initialization to work properly.
+	m_nDLLState = m_nNextDLLState = DLL_ACTIVE;
+
+	if ( Sys_InitGame( 
+		g_AppSystemFactory,
+		rootdir, 
+		game->GetMainWindowAddress(), 
+		dedicated ) )
+	{
+		success = true;
+
+		UpdateMaterialSystemConfig();
+	}
+
+	return success;
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: 
+// Input  : dt - 
+// Output : Returns true on success, false on failure.
+//-----------------------------------------------------------------------------
+bool CEngine::FilterTime( float dt )
+{
+	// Dedicated's tic_rate regulates server frame rate.  Don't apply fps filter here.
+	// Only do this restriction on the client. Prevents clients from accomplishing certain
+	// hacks by pausing their client for a period of time.
+	if ( IsPC() && !sv.IsDedicated() && !CanCheat() && ( fps_max.GetFloat() < 30 ) )
+	{
+		// Don't do anything if fps_max=0 (which means it's unlimited).
+		if ( fps_max.GetFloat() != 0.0f )
+		{
+			Warning( "sv_cheats is 0 and fps_max is being limited to a minimum of 30 (or set to 0).\n" );
+			fps_max.SetValue( 30.0f );
+		}
+	}
+
+	float fps = fps_max.GetFloat();
+
+	if ( fps > 0.0f )
+	{
+		// Limit fps to withing tolerable range
+//		fps = max( MIN_FPS, fps ); // red herring - since we're only checking if dt < 1/fps, clamping against MIN_FPS has no effect
+		fps = MIN( MAX_FPS, fps );
+
+		float minframetime = 1.0 / fps;
+
+		if (
+#if !defined(DEDICATED)
+		    !demoplayer->IsPlayingTimeDemo() && 
+#endif
+			!g_bDedicatedServerBenchmarkMode && 
+			dt < minframetime )
+		{
+			// framerate is too high
+			return false;
+		}
+	}
+
+	return true;
+}
+
+extern void PS3_PollSaveSystem();
+//-----------------------------------------------------------------------------
+// Purpose: 
+// Output : int
+//-----------------------------------------------------------------------------
+void CEngine::Frame( void )
+{
+	// yield the CPU for a little while when paused, minimized, or not the focus
+	// FIXME:  Move this to main windows message pump?
+	if ( IsPC() && !game->IsActiveApp() && !sv.IsDedicated() && engine_no_focus_sleep.GetInt() > 0 )
+	{
+		g_pInputSystem->SleepUntilInput( engine_no_focus_sleep.GetInt() );
+	}
+
+	// Get current time
+	m_flCurrentTime	= Sys_FloatTime();
+
+	// Determine dt since we last checked
+	float dt = m_flCurrentTime - m_flPreviousTime;
+
+
+	// Remember old time
+	m_flPreviousTime = m_flCurrentTime;
+
+	// Accumulate current time delta into the true "frametime"
+	m_flFrameTime += dt;
+
+	// If the time is < 0, that means we've restarted. 
+	// Set the new time high enough so the engine will run a frame
+	if ( m_flFrameTime < 0.0f )
+		return;
+
+	// If the frametime is still too short, don't pass through
+	if ( !FilterTime( m_flFrameTime ) )
+	{
+		m_flFilteredTime += dt;
+		return;
+	}
+
+	if ( ShouldSerializeAsync() )
+	{
+		static ConVar *pSyncReportConVar = g_pCVar->FindVar( "fs_report_sync_opens" );
+		bool bReportingSyncOpens = ( pSyncReportConVar && pSyncReportConVar->GetInt() );
+		int reportLevel = 0;
+		if ( bReportingSyncOpens )
+		{
+			reportLevel = pSyncReportConVar->GetInt();
+			pSyncReportConVar->SetValue( 0 );
+		}
+		g_pFileSystem->AsyncFinishAll();
+		if ( bReportingSyncOpens )
+		{
+			pSyncReportConVar->SetValue( reportLevel );
+		}
+	}
+
+#ifdef VPROF_ENABLED
+	PreUpdateProfile( m_flFilteredTime );
+#endif
+	
+	// Reset swallowed time...
+	m_flFilteredTime = 0.0f;
+
+#ifndef DEDICATED
+	if ( !sv.IsDedicated() )
+	{
+		ClientDLL_FrameStageNotify( FRAME_START );
+	}
+#endif
+
+#ifdef VPROF_ENABLED
+	PostUpdateProfile();
+#endif
+
+	ETWRenderFrameMark( sv.IsDedicated() );
+
+	{ // profile scope
+
+	VPROF_BUDGET( "CEngine::Frame", VPROF_BUDGETGROUP_OTHER_UNACCOUNTED );
+
+
+	switch( m_nDLLState )
+	{
+	case DLL_PAUSED:			// paused, in hammer
+	case DLL_INACTIVE:			// no dll
+		break;
+
+	case DLL_ACTIVE:			// engine is focused
+	case DLL_CLOSE:				// closing down dll
+	case DLL_RESTART:			// engine is shutting down but will restart right away
+		// Run the engine frame
+		HostState_Frame( m_flFrameTime );
+		break;
+	}
+
+	// Has the state changed?
+	if ( m_nNextDLLState != m_nDLLState )
+	{
+		m_nDLLState = m_nNextDLLState;
+
+		// Do special things if we change to particular states
+		switch( m_nDLLState )
+		{
+		case DLL_CLOSE:
+			SetQuitting( QUIT_TODESKTOP );
+			break;
+		case DLL_RESTART:
+			SetQuitting( QUIT_RESTART );
+			break;
+		}
+	}
+
+	} // profile scope
+
+	// Reset for next frame
+	m_flFrameTime = 0.0f;
+
+#if defined( VPROF_ENABLED ) && defined( VPROF_VXCONSOLE_EXISTS )
+	UpdateVXConsoleProfile();
+#endif
+	// reload dlls that are marked for reload; currently for debug purposes only
+}
+
+
+
+//-----------------------------------------------------------------------------
+// Purpose: 
+//-----------------------------------------------------------------------------
+CEngine::EngineState_t CEngine::GetState( void )
+{
+	return m_nDLLState;
+}
+
+
+//-----------------------------------------------------------------------------
+// Purpose: 
+//-----------------------------------------------------------------------------
+void CEngine::SetNextState( EngineState_t iNextState )
+{
+	m_nNextDLLState = iNextState;
+}
+
+
+//-----------------------------------------------------------------------------
+// Purpose: 
+//-----------------------------------------------------------------------------
+float CEngine::GetFrameTime( void )
+{
+	return m_flFrameTime;
+}
+
+
+//-----------------------------------------------------------------------------
+// Purpose: 
+//-----------------------------------------------------------------------------
+float CEngine::GetCurTime( void )
+{
+	return m_flCurrentTime;
+}
+
+
+//-----------------------------------------------------------------------------
+// Purpose: Flag that we are in the process of quiting
+//-----------------------------------------------------------------------------
+void CEngine::SetQuitting( int quittype )
+{
+	m_nQuitting = quittype;
+}
+
+
+//-----------------------------------------------------------------------------
+// Purpose: Check whether we are ready to exit
+//-----------------------------------------------------------------------------
+int CEngine::GetQuitting( void )
+{
+	return m_nQuitting;
+}
