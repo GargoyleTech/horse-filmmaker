@@ -552,10 +552,7 @@ class Comic:public QDialog {
     QList<QRectF> cells;               // split or moved panel rects; empty = the layout grid
     static constexpr int maxPanels=64;
     bool linksQueued=false;
-    // Retail balloon templates (CComicTemplateController), stepped by
-    // cc_chyclethroughtemplates and stored as the style key "template":
-    // 0 the default (speech balloon or caption box), 1 oval, 2 square
-    // (rounded for captions), 3 thought cloud.
+    // Balloon style "template": 0 default (speech/caption), 1 oval, 2 square, 3 thought.
     static constexpr int balloonTemplates=4;
     // Retail CDmeComicSettings menu defaults (CCEditor\menuFontFaceNames,
     // menuFontSizes, menuFrameSizes).
@@ -1201,10 +1198,8 @@ private:
         if(page->currentIndex()==to)openPage(to);else page->setCurrentIndex(to);
         refreshStrip();
     }
-    // ---- Page view extras: zoom, editor HUD, colour and image drops, plain
-    // text paste, page table and Comic Inspector. Their connections use
-    // 'extras' as context: it is destroyed before the members they read and
-    // before the child widgets whose teardown still emits signals.
+    // ---- Page view extras (zoom, HUD, drops, text paste, table, inspector).
+    // Connections use 'extras' as context so teardown signals don't dangle.
     std::unique_ptr<QObject> extras{new QObject};
     QComboBox *zoomBox=nullptr;
     int zoomMode=-1,zoomPercent=100;   // retail SetZoomMode: -1 auto, -2 fit width, -3 fit height
@@ -1386,11 +1381,8 @@ private:
         }
         return true;
     }
-    // Retail OnPaste: plain text on the system clipboard becomes balloons
-    // (ActionPasteUnicodeStringFromPasteboard, "Paste Text"). A blank line
-    // starts a new balloon and a second blank line a new page of the same
-    // size; line breaks inside a paragraph stay in the balloon. Copying
-    // lettering here marks the clipboard so it pastes as objects instead.
+    // Paste plain text as balloons: 1 blank line = new balloon, 2 = new page.
+    // Copied lettering marks the clipboard so it pastes as objects instead.
     static QString letterMime(){return QStringLiteral("application/x-sfm-comic-letters");}
     void publishLetters(const Letters &copied){
         QStringList texts;
@@ -1506,10 +1498,7 @@ private:
         refreshPageTable();
         dialog->resize(380,440);dialog->show();
     }
-    // Retail CQComicInspectorEditor ("Comic Inspector"), compact: the page
-    // inspector's shape list in stacking order (drag to reorder), the
-    // position inspector's X/Y ("Set X", "Set Y") and the file inspector's
-    // image path with Browse and Show in Explorer, for the current panel slot.
+    // Compact Comic Inspector: stacking list (drag to reorder), X/Y, and image path.
     void queueInspector(){
         if(!inspector || inspectorQueued)return;
         inspectorQueued=true;
@@ -1940,9 +1929,7 @@ private:
         while(item && !item->data(Text).isValid())item=item->parentItem();
         return item;
     }
-    // Retail #CC_Menu_BringToFront / #CC_Menu_SendToBack ("Bring to front",
-    // "Bring to back"). Z values stay non-negative because drawPanels()
-    // removes top-level items below zero.
+    // Bring to front / back. Z stays non-negative because drawPanels() drops items < 0.
     void arrange(bool front){
         QList<QGraphicsItem*> moving,rest;
         foreach(auto item,lettering())(item->isSelected()?moving:rest)<<item;
@@ -2015,10 +2002,8 @@ private:
         for(auto item:all)z=qMax(z,item->zValue()+1);
         return z;
     }
-    // Retail CDmeComicPage::GetObjectLeft/Right/Up/Down with Cycle: rows keyed
-    // by the body's top edge, each row ordered by left edge; Up and Down take
-    // the object of the next row nearest in x. No pivot going right gives the
-    // last object.
+    // Cycle neighbours by rows keyed on body top edge, sorted by left edge.
+    // Up/Down pick nearest x in the adjacent row; no pivot going right picks last.
     enum Toward { TowardLeft, TowardRight, TowardUp, TowardDown };
     QGraphicsItem *neighbour(QGraphicsItem *pivot,Toward dir)const{
         QMap<int,QMultiMap<int,QGraphicsItem*>> rows;
@@ -2082,10 +2067,8 @@ private:
         endEdit();editAt(letterById(id),!forward);
         return true;
     }
-    // Retail OnEnter in text mode: an empty balloon is replaced by a new
-    // balloon on a new page after this one ("Create new balloon on new page");
-    // otherwise the text from the caret (or the selection) moves into a new
-    // balloon below ("Split balloon"). Shift+Enter stays a line break.
+    // Text-mode Enter: empty balloon moves to a new page after this one;
+    // otherwise split text at caret/selection into a balloon below. Shift+Enter = newline.
     void splitBalloon(){
         if(!editing)return;
         auto label=editing.data();auto box=label->parentItem();
@@ -2130,10 +2113,8 @@ private:
         record(tr("Split balloon"),before);
         editAt(created,true);
     }
-    // Retail OnDelete / OnGoPreviousPage (Backspace) in text mode on an empty
-    // balloon: remove it ("Remove empty balloon") and type on in the object
-    // before it. Delete also removes the page this leaves empty (no prompt,
-    // as retail) and types on in the last object of the page shown next.
+    // Text-mode Delete/Backspace on empty balloon removes it and focuses the previous object.
+    // Delete also removes a page left empty without prompting.
     void removeEmptyBalloon(bool mayDropPage){
         if(!editing)return;
         auto box=editing->parentItem();
@@ -2175,10 +2156,8 @@ private:
         const QPointF at=pressSeen && scene->sceneRect().contains(lastPress)?lastPress:bounds(qMax(0,panel->currentIndex())).center();
         addBalloonAt(at);
     }
-    // ---- Connected balloons (retail CDmeComicBalloon slots 71/72): a
-    // connected balloon's first tail attaches to the balloon it is connected
-    // to. The style key "connectedTo" holds that balloon's id; a group with
-    // no outside link is drawn as one shape by refreshLinks.
+    // ---- Connected balloons: style key "connectedTo" holds target balloon id.
+    // Groups with no outside link are drawn merged by refreshLinks.
     static int linkOf(const QGraphicsItem *item){return item->data(Style).toMap().value("connectedTo",0).toInt();}
     void setLink(QGraphicsItem *item,int to){
         auto st=item->data(Style).toMap();
@@ -2223,12 +2202,8 @@ private:
         linksQueued=true;
         QTimer::singleShot(0,extras.get(),[this]{linksQueued=false;refreshLinks();});
     }
-    // Retail PaintToCairoContext: a connected group is painted by its root,
-    // all frames first, then all backgrounds. Here one shell item per member
-    // draws that member's frame and bridge in its own style, below a shell
-    // that fills the merged outline; members drop their own frame (Grouped)
-    // and connected members their tail (Linked). Only real changes are
-    // applied, so the scene settles after one pass.
+    // Draw connected groups with one shell per member (frame/bridge) under a
+    // merged fill shell; members hide their own frame (Grouped) and tail (Linked).
     void refreshLinks(){
         if(!scene || loading)return;
         const auto all=lettering();
@@ -2359,11 +2334,8 @@ private:
         else if(auto next=letterById(id)){scene->clearSelection();next->setSelected(true);}
         if(auto next=letterById(id))view->ensureVisible(next);
     }
-    // ---- Comic Settings (retail #CC_Menu_ComicSettings,
-    // ShowComicSettingsInMovieMaker: the book's CDmeComicSettings in the
-    // Element Viewer). A property sheet edits the book keys: default page
-    // size, panelSplitDistance and the default balloon look, which every
-    // balloon without its own value for an attribute uses. One undo step.
+    // ---- Comic Settings: edits default page size, panelSplitDistance, and
+    // fallback balloon style keys in one undo step.
     void setBookValues(const QVariantMap &values,const QString &label){
         if(values.isEmpty())return;
         QVariantMap before;
@@ -2496,10 +2468,7 @@ private:
         }
         syncModeButtons();
     }
-    // Retail cc_addemptypanel (Ctrl+P, stock 0x1002ff00 "Add new panel").
-    // Panels here are the slots of the page layout, so a new panel is the
-    // first slot the next larger layout adds, left empty and selected. A page
-    // of six panels has no room. Returns the new slot or -1.
+    // Adds the first slot from the next larger layout (empty, selected), or -1 if full (6).
     int addEmptyPanel(bool undoable=true){
         if(editing || loading || current<0)return -1;
         const int was=slotsPerPage(),next=layoutBox->currentIndex()+1;
@@ -2514,10 +2483,8 @@ private:
         if(undoable)pushPanelChange(tr("Add new panel"),beforeLayout,beforePanels,beforeSel);
         return was;
     }
-    // One undo step for a panel change on the current page: layout, slot
-    // contents (hidden slots included) and the selected panel.
-    // beforeCells null: the panel rects did not change.
-    // nextFraming: the framing re-keyed to the new slots when contents moved.
+    // One undo step for layout, slot contents (including hidden), and selection.
+    // Null beforeCells = unchanged rects; nextFraming re-keys framing when contents move.
     void pushPanelChange(const QString &label,int beforeLayout,const QStringList &beforePanels,int beforeSel,const QList<QRectF> *beforeCells=nullptr,const QVariantList *nextFraming=nullptr){
         const int at=current,afterLayout=layoutBox->currentIndex(),afterSel=panel->currentIndex();
         const QStringList afterPanels=panels;
@@ -2536,10 +2503,8 @@ private:
         };
         history->push(new PageSettingCommand(label,[=]{apply(beforeLayout,beforePanels,beforeSel,oldCells,beforeFraming);},[=]{apply(afterLayout,afterPanels,afterSel,afterCells,afterFraming);}));
     }
-    // Retail #CC_Menu_SplitPanel / #CC_Menu_CopySplitPanel (OnSplitPanelMByN,
-    // "Split panel m by n" / "Copy split panel m by n"): the panel becomes a
-    // columns x rows grid inside its rect, panelSplitDistance apart. Split
-    // keeps the content in the first cell; Copy Split fills every cell.
+    // Split panel into cols x rows grid spaced by panelSplitDistance.
+    // Split keeps content in cell 0; Copy Split fills every cell.
     qreal splitDistance()const{return qBound<qreal>(0,book->value("panelSplitDistance",10.0).toReal(),1000);}
     void splitPanel(int at,int columns,int rows,bool copy){
         endEdit();
@@ -2650,16 +2615,9 @@ private:
         m->addAction(tr("Properties"),this,[this,at]{panelProperties(at);})->setObjectName("ShowPropertiesInMovieMaker");
         m->actions().last()->setEnabled(one);
     }
-    // ---- Retail panel viewport sub-mode (COMIC_VIEWPORT_SUBMODE,
-    // CComicViewPortArea). A double-click on a panel in content mode shows
-    // the panel's camera with everything outside its cutout dimmed
-    // (CCEditor\viewPortPanelCutoutColor) so the framing can be adjusted.
-    // Panels here show still shot artwork, so the sub-mode shows the whole
-    // image under the panel's cutout: a drag moves the cutout, the wheel
-    // zooms it (the retail field of view). Esc, Backspace, Space, a
-    // double-click or Exit Viewport Mode return to content mode
-    // (OnExitViewPortSubmode). Framing is stored per page slot with the
-    // content it was made for; other content in the slot ignores it.
+    // ---- Panel viewport sub-mode: double-click a panel in content mode to pan/zoom
+    // its cutout over the still image (Esc/Backspace/Space/double-click exits).
+    // Framing is stored per slot keyed to its content.
     static constexpr qreal maxFrameZoom=8;
     QWidget *stageView=nullptr;
     int stagePanel=-1;                 // panel slot shown, -1 outside the sub-mode
@@ -2939,10 +2897,7 @@ private:
         pushPanelChange(tr("Replace panel with selected content"),beforeLayout,beforePanels,beforeSel);
         queueInspector();
     }
-    // Retail cc_addpanelfromsequenceforpage (Ctrl+Shift+P, stock 0x1002fda0):
-    // ComicSelectContentForPanelDialog picks a shot of the sequence for a new
-    // panel. On a full page the shot goes into the current panel instead
-    // (one undo step either way, so a replaced shot comes back on Ctrl+Z).
+    // Ctrl+Shift+P: pick a sequence shot for a new panel (or replace current on a full page).
     void addPanelFromSequence(){
         if(editing || loading)return;
         const QString id=pickShot();
@@ -2957,10 +2912,7 @@ private:
         if(panels!=beforePanels || layoutBox->currentIndex()!=beforeLayout)
             pushPanelChange(room?tr("Add new panel"):tr("Set panel content"),beforeLayout,beforePanels,beforeSel);
     }
-    // Retail cc_tab / cc_shift_tab (stock 0x10034100 / 0x10034270): in text
-    // mode select the next or previous balloon on the page, wrapping, and
-    // type on in it. In layout mode both enter text mode on the single
-    // selected balloon, or the page's first one.
+    // Tab / Shift+Tab: cycle balloons in text mode; enter text mode in layout mode.
     void tabBalloon(bool forward){
         const auto all=lettering();
         QGraphicsItem *here=editing?editing->parentItem():nullptr,*target=nullptr;
@@ -2987,10 +2939,7 @@ private:
             });
         });
     }
-    // Retail "Photoshop" copy drag (Ctrl+Shift, first move: OnCopy and
-    // OnPasteAt). The copies keep the originals' place and stacking while
-    // the originals, raised to the top, follow the mouse: the same result as
-    // dragging fresh copies.
+    // Ctrl+Shift copy drag: leave copies at the old pose and drag the raised originals.
     void duplicateForDrag(){
         copyMade=true;
         if(auto hit=letterById(copyHit))hit->setSelected(true);
@@ -3140,9 +3089,7 @@ private:
         for(const auto &start:resizeStart)if(auto item=letterById(start.first))setBodyRect(item,scaledAbout(start.second,o,sx,sy));
         if(handles)handles->update();
     }
-    // Retail CQComicTextItem::contextMenuEvent ("Text Menu") while typing.
-    // Lettering stores one format per balloon, so the format items apply to
-    // the whole balloon rather than the selected characters.
+    // "Text Menu" while typing. Format applies to the whole balloon (plain text storage).
     void textMenu(const QPoint &global){
         if(!editing)return;
         QMenu menu(tr("Text Menu"),this);
@@ -3206,11 +3153,8 @@ private:
         if(!color.isValid())return;
         restyle(label,[&](QVariantMap &st,const Look &){st[key]=color;});
     }
-    // Retail #CC_Menu_Format (stock 0x38e60). A single balloon gets the font
-    // items; Bold and Italic act on selected characters in retail text mode,
-    // but lettering here is stored as plain text, so they stay disabled as in
-    // retail page mode (use Properties for whole-balloon bold). Retail passes no
-    // current size or face, so no item is checked.
+    // Format menu. Bold/Italic stay disabled (lettering is plain text; use Properties
+    // for whole-balloon bold), and no size/face item is checked.
     QMenu *formatMenu(QMenu *parent){
         const auto items=chosen();
         const int count=items.size();
@@ -3289,13 +3233,7 @@ private:
         });
     }
     void goPage(int index){if(index>=0 && index<page->count() && index!=page->currentIndex())page->setCurrentIndex(index);}
-    // Page view context menu, ordered like retail CComicPageView (slot285
-    // 0x39190). Layout mode: insert items (stock 0x38940), Remove, Panel (one
-    // panel) or Balloon (one balloon), Edit, Format, Arrange, Page, Export.
-    // Text mode: the balloon insert items, Balloon, Edit, Format, Arrange,
-    // Export. Content mode: Panel, Select Content From Sequence For Panel,
-    // Export (retail's Edit and Arrange act on panel elements, which are
-    // layout slots here). Then the checkable Toggle HUD and Comic Settings.
+    // Page view context menu (layout / text / content modes), followed by Toggle HUD and Comic Settings.
     void pageMenu(const QPoint &global,QGraphicsItem *hit,const QPointF &at){
         endEdit();
         if(!balloonsPickable())hit=nullptr;
@@ -3350,10 +3288,8 @@ private:
         menu.addSeparator();
         if(editorMode==LayoutMode && onePanel)panelMenu(&menu);
         if(count==1){
-            // Retail Unk_38630: [Balloon Shape], Vertical, Horizontal, Enter
-            // Single Edit Mode, Properties. Balloon shapes are not stored here.
-            // Stock hangs the Left..Justify list under "Vertical" and Top..Bottom
-            // under "Horizontal"; each list sits under its own name here.
+            // Vertical/Horizontal alignment submenus (each under its own name,
+            // unlike stock which swapped the two labels).
             auto balloon=menu.addMenu(tr("Balloon"));balloon->setObjectName("CC_Menu_Balloon");
             auto vertical=balloon->addMenu(tr("Vertical"));vertical->setObjectName("CC_Menu_VerticalAlignment");
             const QStringList downs=QStringList()<<tr("Top")<<tr("Middle")<<tr("Bottom");
@@ -3432,12 +3368,8 @@ protected:
             auto k=static_cast<QKeyEvent*>(event);
             const auto mods=k->modifiers()&~Qt::KeypadModifier;
             const bool enter=k->key()==Qt::Key_Return || k->key()==Qt::Key_Enter;
-            // Retail cc_tab / cc_shift_tab / cc_control_tab / cc_control_shift_tab,
-            // taken before focus traversal. The Ctrl pair (stock 0x10033f20 /
-            // 0x10034010) steps through the selected balloon's connected chain
-            // (stepChain); an unconnected balloon keeps the selection.
-            // Not mid-gesture: a corner resize or drag records its own step
-            // from a snapshot taken when it began.
+            // Tab/Shift+Tab and Ctrl+Tab/Ctrl+Shift+Tab ahead of focus traversal.
+            // Skip mid-gesture so drag/resize keeps its own undo snapshot.
             const bool gesture=resizeCorner>=0 || QApplication::mouseButtons()!=Qt::NoButton;
             if((k->key()==Qt::Key_Tab || k->key()==Qt::Key_Backtab) && !(mods&~(Qt::ControlModifier|Qt::ShiftModifier))){
                 const bool forward=k->key()==Qt::Key_Tab && !(mods&Qt::ShiftModifier);

@@ -225,13 +225,16 @@ void CSlideshowDisplay::SetTransmit( CCheckTransmitInfo *pInfo, bool bAlways )
 	for ( int i=0; i < m_hScreens.Count(); i++ )
 	{
 		CVGuiScreen *pScreen = m_hScreens[i].Get();
-		pScreen->SetTransmit( pInfo, bAlways );
+		if ( pScreen )
+		{
+			pScreen->SetTransmit( pInfo, bAlways );
+		}
 	}
 }
 
 void CSlideshowDisplay::Spawn( void )
 {
-	Q_strcpy( m_szSlideshowDirectory.GetForModify(), m_String_tSlideshowDirectory.ToCStr() );
+	Q_strncpy( m_szSlideshowDirectory.GetForModify(), m_String_tSlideshowDirectory.ToCStr(), 128 );
 	Precache();
 
 	BaseClass::Spawn();
@@ -275,6 +278,9 @@ void CSlideshowDisplay::ScreenVisible( bool bVisible )
 	for ( int iScreen = 0; iScreen < m_hScreens.Count(); ++iScreen )
 	{
 		CVGuiScreen *pScreen = m_hScreens[ iScreen ].Get();
+		if ( !pScreen )
+			continue;
+
 		if ( bVisible )
 			pScreen->RemoveEffects( EF_NODRAW );
 		else
@@ -316,7 +322,7 @@ void CSlideshowDisplay::InputEnable( inputdata_t &inputdata )
 
 void CSlideshowDisplay::InputSetDisplayText( inputdata_t &inputdata )
 {
-	Q_strcpy( m_szDisplayText.GetForModify(), inputdata.value.String() );
+	Q_strncpy( m_szDisplayText.GetForModify(), inputdata.value.String(), 128 );
 }
 
 void CSlideshowDisplay::InputRemoveAllSlides( inputdata_t &inputdata )
@@ -437,7 +443,7 @@ void CSlideshowDisplay::RestoreControlPanels( void )
 
 		CVGuiScreen *pScreen = (CVGuiScreen *)gEntList.FindEntityByClassname( NULL, pScreenClassname );
 
-		while ( ( pScreen && pScreen->GetOwnerEntity() != this ) || Q_strcmp( pScreen->GetPanelName(), pScreenName ) != 0 )
+		while ( pScreen && ( pScreen->GetOwnerEntity() != this || Q_strcmp( pScreen->GetPanelName(), pScreenName ) != 0 ) )
 		{
 			pScreen = (CVGuiScreen *)gEntList.FindEntityByClassname( pScreen, pScreenClassname );
 		}
@@ -531,7 +537,7 @@ void CSlideshowDisplay::BuildSlideShowImagesList( void )
 		if ( bLoaded )
 		{
 			char szKeywords[ 256 ];
-			Q_strcpy( szKeywords, pMaterialKeys->GetString( "%keywords", "" ) );
+			Q_strncpy( szKeywords, pMaterialKeys->GetString( "%keywords", "" ), sizeof( szKeywords ) );
 
 			char *pchKeyword = szKeywords;
 
@@ -552,6 +558,10 @@ void CSlideshowDisplay::BuildSlideShowImagesList( void )
 						++pNextKeyword;
 				}
 
+				// Cut the keyword to the stored size before comparing, so it matches its own list
+				if ( Q_strlen( pchKeyword ) >= sizeof( m_SlideKeywordList[ 0 ]->szSlideKeyword ) )
+					pchKeyword[ sizeof( m_SlideKeywordList[ 0 ]->szSlideKeyword ) - 1 ] = '\0';
+
 				// Find the list with the current keyword
 				int iList;
 				for ( iList = 0; iList < m_SlideKeywordList.Count(); ++iList )
@@ -564,7 +574,7 @@ void CSlideshowDisplay::BuildSlideShowImagesList( void )
 				{
 					// Couldn't find the list, so create it
 					iList = m_SlideKeywordList.AddToTail( new SlideKeywordList_t );
-					Q_strcpy( m_SlideKeywordList[ iList ]->szSlideKeyword, pchKeyword );
+					Q_strncpy( m_SlideKeywordList[ iList ]->szSlideKeyword, pchKeyword, sizeof( m_SlideKeywordList[ iList ]->szSlideKeyword ) );
 				}
 
 				pchKeyword = pNextKeyword;

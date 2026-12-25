@@ -1020,6 +1020,9 @@ bool CEngineTrace::ClipRayToVPhysics( const Ray_t &ray, unsigned int fMask, ICol
 
 	// use the vphysics model for rotated brushes and vphysics simulated objects
 	const model_t *pModel = pEntity->GetCollisionModel();
+	if ( !pModel )
+		return false;	// an entity without a model
+
 	if ( pStudioHdr )
 	{
 		CStudioConvexInfo studioConvex( pStudioHdr );

@@ -35,6 +35,8 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
+bool CanCreateServerRagdoll( CBaseAnimating *pAnimating );
+
 extern ConVar	sv_gravity;
 ConVar	sk_barnacle_health( "sk_barnacle_health","0");
 
@@ -681,6 +683,11 @@ bool CNPC_Barnacle::CanPickup( CBaseCombatCharacter *pBCC )
 		// Don't pluck an NPC from a vehicle.
 		return false;
 	}
+	else if ( pBCC->MyNPCPointer() && !CanCreateServerRagdoll( pBCC ) )
+	{
+		// NPCs are lifted as ragdolls, which need a physics model.
+		return false;
+	}
 
 	return true;
 }
@@ -749,6 +756,10 @@ bool CNPC_Barnacle::WaitForRagdollToSettle( float flBiteZOffset )
 	mstudiobone_t *pBone = pStudioHdr->pBone( m_iGrabbedBoneIndex );
 	int iBoneIndex = pBone->physicsbone;
 	ragdoll_t *pRagdoll = m_hRagdoll->GetRagdoll();
+	if ( iBoneIndex < 0 || iBoneIndex >= pRagdoll->listCount )
+	{
+		iBoneIndex = 0;
+	}
 	IPhysicsObject *pRagdollPhys = pRagdoll->list[iBoneIndex].pObject;
 	pRagdollPhys->GetVelocity( &vecVelocity, &angVel );
 	return ( vecVelocity.LengthSqr() < 20 );

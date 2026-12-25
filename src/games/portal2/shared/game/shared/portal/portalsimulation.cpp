@@ -1148,7 +1148,7 @@ static void CarveEntity( PS_PlacementData_t &PlacementData, PS_SD_Dynamic_Carved
 			int iConvexCount = 0;
 			for( int i = 0; i != pCollide->solidCount; ++i )
 			{
-				iConvexCount += physcollision->GetConvexesUsedInCollideable( pCollide->solids[i], ConvexesArray, 1024 - iConvexCount );
+				iConvexCount += physcollision->GetConvexesUsedInCollideable( pCollide->solids[i], ConvexesArray + iConvexCount, 1024 - iConvexCount );
 			}
 
 			CarvedRepresentation.UncarvedPolyhedronGroup.iStartIndex = CarvedEntities.Polyhedrons.Count();
@@ -3666,7 +3666,7 @@ void CPortalSimulator::CreatePolyhedrons( void )
 									int iConvexCount = 0;
 									for( int i = 0; i != pCollide->solidCount; ++i )
 									{
-										iConvexCount += physcollision->GetConvexesUsedInCollideable( pCollide->solids[i], ConvexesArray, 1024 - iConvexCount );
+										iConvexCount += physcollision->GetConvexesUsedInCollideable( pCollide->solids[i], ConvexesArray + iConvexCount, 1024 - iConvexCount );
 									}
 
 									for( int j = 0; j != iConvexCount; ++j )

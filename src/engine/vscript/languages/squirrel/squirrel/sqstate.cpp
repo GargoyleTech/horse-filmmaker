@@ -35,6 +35,11 @@ SQSharedState::SQSharedState()
 	_notifyallexceptions = false;
 	m_pOwnerData = NULL;
 	_gc_disableDepth = 0;
+#ifndef NO_GARBAGE_COLLECTOR
+	_release_chain = NULL;
+	_nreleases = 0;
+#endif
+	_nexecutes = 0;
 }
 
 #define newsysstring(s) {	\
@@ -199,11 +204,12 @@ SQSharedState::~SQSharedState()
 #ifndef NO_GARBAGE_COLLECTOR
 	SQCollectable *t = _gc_chain;
 	SQCollectable *nx = NULL;
+	if(t) t->_uiRef++;
 	while(t) {
 		SQ_VALIDATE_REF_COUNT( t );
-		t->_uiRef++;
 		t->Finalize();
 		nx = t->_next;
+		if(nx) nx->_uiRef++; //releasing t can free it
 		if(--t->_uiRef <= 0)
 		{
 			SQ_VALIDATE_REF_COUNT( t );
@@ -356,33 +362,40 @@ SQInteger SQSharedState::CollectGarbage(SQVM *vm)
 		return 0;
 	}
 	SQInteger n=0;
-	SQCollectable *tchain=NULL;
+	SQCollectable *marked=NULL,*tchain=NULL;
 	SQVM *vms = _thread(_root_vm);
 	
-	vms->Mark(&tchain);
+	vms->Mark(&marked);
 	SQInteger x = _table(_thread(_root_vm)->_roottable)->CountUsed();
-	_refs_table.Mark(&tchain);
-	MarkObject(_registry,&tchain);
-	MarkObject(_consts,&tchain);
-	MarkObject(_metamethodsmap,&tchain);
-	MarkObject(_table_default_delegate,&tchain);
-	MarkObject(_array_default_delegate,&tchain);
-	MarkObject(_string_default_delegate,&tchain);
-	MarkObject(_number_default_delegate,&tchain);
-	MarkObject(_generator_default_delegate,&tchain);
-	MarkObject(_thread_default_delegate,&tchain);
-	MarkObject(_closure_default_delegate,&tchain);
-	MarkObject(_class_default_delegate,&tchain);
-	MarkObject(_instance_default_delegate,&tchain);
-	MarkObject(_weakref_default_delegate,&tchain);
+	_refs_table.Mark(&marked);
+	MarkObject(_registry,&marked);
+	MarkObject(_consts,&marked);
+	MarkObject(_metamethodsmap,&marked);
+	MarkObject(_table_default_delegate,&marked);
+	MarkObject(_array_default_delegate,&marked);
+	MarkObject(_string_default_delegate,&marked);
+	MarkObject(_number_default_delegate,&marked);
+	MarkObject(_generator_default_delegate,&marked);
+	MarkObject(_thread_default_delegate,&marked);
+	MarkObject(_closure_default_delegate,&marked);
+	MarkObject(_class_default_delegate,&marked);
+	MarkObject(_instance_default_delegate,&marked);
+	MarkObject(_weakref_default_delegate,&marked);
+	while(marked) {
+		SQCollectable *c = marked;
+		SQCollectable::RemoveFromChain(&marked,c);
+		SQCollectable::AddToChain(&tchain,c);
+		c->MarkContents(&marked);
+	}
 	
 	SQCollectable *t = _gc_chain;
 	SQCollectable *nx = NULL;
+	if(t) t->_uiRef++;
 	while(t) {
 		SQ_VALIDATE_REF_COUNT( t );
-		t->_uiRef++;
 		t->Finalize();
 		nx = t->_next;
+		if(nx) nx->_uiRef++; //releasing t can free it
 		if(--t->_uiRef <= 0)
 		{
 			SQ_VALIDATE_REF_COUNT( t );

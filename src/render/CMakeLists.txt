@@ -10,11 +10,7 @@ add_library(bitmap STATIC
     "${BM}/colorconversion.cpp"
     "${BM}/floatbitmap.cpp"
     "${BM}/floatbitmap2.cpp"
-    "${BM}/floatbitmap3.cpp"
-    "${BM}/floatbitmap4.cpp"
-    "${BM}/floatbitmap_bilateralfilter.cpp"
     "${BM}/floatcubemap.cpp"
-    "${BM}/imagebyteswap.cpp"
     "${BM}/imageformat.cpp"
     "${BM}/psd.cpp"
     "${BM}/psheet.cpp"
@@ -120,7 +116,7 @@ target_link_libraries(sfm_dx11 PRIVATE d3d11 dxgi d3dcompiler)
 
 set(SA "${CMAKE_CURRENT_SOURCE_DIR}/shaderapidx9")
 set(SA_UNITS
-    cmatrixstack colorformatdx8 cvballoctracker d3d_async hardwareconfig
+    cmatrixstack colorformatdx8 cvballoctracker hardwareconfig
     meshbase meshdx8 recording sfm_frame shaderapibase shaderapidx8
     shaderdevicebase shaderdevicedx8 shadershadowdx8 texturedx8
     transitiontable vertexdecl vertexshaderdx8 wmi
@@ -179,7 +175,7 @@ set(STD_DX9_UNITS
     lightshafts_helper modulate_dx9 monitorscreen_dx9 morphaccumulate_dx9
     morphweight_dx9 motion_blur_dx9 multiblend multiblend_dx9_helper
     object_motion_blur_dx9 occlusion_dx9 paintblob_dx9 paintblob_helper
-    parallaxtest particlelitgeneric_dx9 particlelitgeneric_dx9_helper
+    parallaxtest particlelitgeneric_dx9
     particlesphere_dx9 phong_dx9_helper portal portal_refract
     portal_refract_helper portalstaticoverlay projected projected_dx9_helper
     proto_ice proto_ice_helper prototype prototype_helper refract

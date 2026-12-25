@@ -7,7 +7,6 @@
 #include "tier0/fasttimer.h"
 #include "tier0/l2cache.h"
 #include "tier0/threadtools.h"
-#include "tier0/vprof_sn.h"
 #include "tier0/vprof_telemetry.h"
 
 #pragma optimize("", off)

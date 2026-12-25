@@ -13,12 +13,8 @@
             for(const auto &c:lane->elements)if(hasClip(c.id))items<<&c;
         return items;
     }
-    // The active non-film clip (channel, effects or sound) and its movie
-    // frames. Outside the film view retail Ctrl and Shift presses accept any
-    // track clip as the anchor. x64 divergence: the batch move, nudge,
-    // clipboard, delete and mute paths act on channel/effects clips only, so
-    // a sound anchor only bounds a Shift range here and selections never mix
-    // sound clips with channel or effects clips.
+    // Active non-film clip. Selections never mix sound clips with channel/effects
+    // clips; a sound anchor only bounds a Shift range here.
     bool auxAnchor(int &lane,double &first,double &last)const{
         if(clipIds.isEmpty())return false;
         if(const Clip *a=auxById(clipIds.last())){
@@ -38,10 +34,7 @@
             if(hasClip(c.id))pendingToggle=true;
             else{auto ids=clipIds;ids<<c.id;setClipIds(ids);}
         }else if(mods==Qt::ShiftModifier && anchor){
-            // SelectRange 0x188930 (clipsview_selrange_r11.cpp), non-film
-            // branch: every clip on the visible tracks between both clips
-            // inside their joint time range. Retail includes sound rows; x64
-            // skips them (see auxAnchor) so the batch commands can act.
+            // Non-film range selection across visible tracks; skips sound rows.
             QVector<int> lanes;
             for(const auto &row:laneRows())if(row.lane>0)lanes<<row.lane;
             int a=lanes.indexOf(anchorLane),b=lanes.indexOf(c.lane);
@@ -72,11 +65,8 @@
         }
         selectedMark.clear();setClipIds(ids);
     }
-    // CMovieDoc::SelectInTrack (0x2a60d0) and SelectInTrackGroup (0x2ace10).
-    // Each clip is compared with the head in its own parent time. Before
-    // keeps clips that end strictly before the head; after keeps clips that
-    // start at or after it. Retail's group scope covers every track kind in
-    // the group; x64 leaves the group's sound clips out (see auxAnchor).
+    // Compares each clip against the head in its parent time (before: end < head;
+    // after: start >= head). Group scope omits sound clips (see auxAnchor).
     void selectAuxAtHead(int lane,int side,bool group){
         auto source=s.tracks.constFind(lane);
         if(source==s.tracks.cend())return;
@@ -95,10 +85,7 @@
         selectedMark.clear();setClipIds(ids);
     }
     void auxSelectionMenu(QMenu &menu,int lane,int frame){
-        // SelectMenu 0x1701c0 (selectmenu_r12.cpp) for channel and effects
-        // tracks: the track, its track group, all clips, then scratch sounds,
-        // labelled with the head in seconds. Retail uses the head, not the
-        // pointer, so the clicked frame is unused.
+        // Track/group/all/scratch-sound selection uses the head, not the clicked frame.
         Q_UNUSED(frame);
         auto sub=menu.addMenu(tr("Select"));
         const QString time=QString::number(s.fps>0?s.frame/s.fps:0.,'f',3);

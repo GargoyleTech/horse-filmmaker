@@ -325,7 +325,7 @@ void CAI_FearBehavior::GatherConditions()
 	}
 
 	// Here's the visibility check. We can't skip this because it's time-sensitive
-	if( GetOuter()->FVisible(pPlayer) )
+	if( pPlayer == NULL || GetOuter()->FVisible(pPlayer) )
 	{
 		m_flTimePlayerLastVisible = gpGlobals->curtime;
 	}
@@ -454,6 +454,9 @@ CAI_Hint *CAI_FearBehavior::FindFearWithdrawalDest()
 	CAI_BaseNPC *pOuter = GetOuter();
 
 	Assert(pOuter != NULL);
+
+	if ( !AI_GetSinglePlayer() )
+		return NULL;
 
 	hintCriteria.AddHintType( HINT_PLAYER_ALLY_FEAR_DEST );
 	hintCriteria.SetFlag( bits_HINT_NODE_VISIBLE_TO_PLAYER | bits_HINT_NOT_CLOSE_TO_ENEMY /*| bits_HINT_NODE_IN_VIEWCONE | bits_HINT_NPC_IN_NODE_FOV*/ );

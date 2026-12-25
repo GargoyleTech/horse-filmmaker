@@ -11,6 +11,7 @@
 #include "iclientmode.h"
 #include "engine/ivdebugoverlay.h"
 #include "particle_property.h"
+#include "effect_dispatch_data.h"
 #include "toolframework/itoolframework.h"
 #include "toolframework_client.h"
 #include "tier1/keyvalues.h"
@@ -87,6 +88,14 @@ CNewParticleEffect::CNewParticleEffect( CBaseEntity *pOwner, int nPrecacheIndex 
 
 static ConVar cl_aggregate_particles( "cl_aggregate_particles", "1" );
 
+// A definition's list of collections also holds child systems and other plain CParticleCollections.
+// Only a CNewParticleEffect is its own renderable.
+static CNewParticleEffect *ToNewParticleEffect( CParticleCollection *pSystem )
+{
+	CNewParticleEffect *pEffect = static_cast<CNewParticleEffect *>( pSystem );
+	return ( pSystem->m_pRenderable == pEffect ) ? pEffect : NULL;
+}
+
 CNewParticleEffect *CNewParticleEffect::CreateOrAggregate( CBaseEntity *pOwner, CParticleSystemDefinition *pDef,
 																	 Vector const &vecAggregatePosition, const char *pDebugName,
 																	 int nSplitScreenSlot )
@@ -102,8 +111,8 @@ CNewParticleEffect *CNewParticleEffect::CreateOrAggregate( CBaseEntity *pOwner, 
 			float flAggregateDistSqr =  ( pDefFallback->m_flAggregateRadius * pDefFallback->m_flAggregateRadius ) + 0.1;
 			for( CParticleCollection *pSystem = pDefFallback->FirstCollection(); pSystem; pSystem = pSystem->GetNextCollectionUsingSameDef() )
 			{
-				CNewParticleEffect *pEffectCheck = static_cast<CNewParticleEffect *>( pSystem );
-				if ( ! pEffectCheck->m_bDisableAggregation )
+				CNewParticleEffect *pEffectCheck = ToNewParticleEffect( pSystem );
+				if ( pEffectCheck && ! pEffectCheck->m_bDisableAggregation )
 				{
 					float flDistSQ = vecAggregatePosition.DistToSqr( pEffectCheck->m_vecAggregationCenter );
 					if ( ( flDistSQ < flAggregateDistSqr ) && 
@@ -149,7 +158,7 @@ void CNewParticleEffect::RemoveParticleEffect( int nPrecacheIndex )
 
 	for( CParticleCollection *pSystem = pDef->FirstCollection(); pSystem; pSystem = pSystem->GetNextCollectionUsingSameDef() )
 	{
-		CNewParticleEffect *pEffectCheck = static_cast<CNewParticleEffect *>( pSystem );
+		CNewParticleEffect *pEffectCheck = ToNewParticleEffect( pSystem );
 
 		if ( pEffectCheck )
 		{
@@ -216,6 +225,11 @@ void CNewParticleEffect::Construct()
 	m_nSplitScreenUser = -1;
 
 	SetRenderable( this );
+
+	// Some temp entities (bullet impacts, water splashes) create their effect without
+	// asking SuppressingParticleEffects(). Replaying them must not leave one behind.
+	if ( SuppressingParticleEffects() && !GetOwner() && !ParticleMgr()->ShouldSimulateParticleSystems() )
+		SetRemoveFlag();
 
 	RecordCreation();
 }
@@ -343,6 +357,9 @@ void CNewParticleEffect::SetDormant( bool bDormant )
 
 void CNewParticleEffect::SetControlPointEntity( int nWhichPoint, CBaseEntity *pEntity )
 {
+	if ( nWhichPoint < 0 || nWhichPoint >= MAX_PARTICLE_CONTROL_POINTS )
+		return;
+
 	if ( m_bRecord && m_nToolParticleEffectId != TOOLPARTICLESYSTEMID_INVALID && clienttools->IsInRecordingMode() )
 	{
 		static ParticleSystemSetControlPointObjectState_t state;

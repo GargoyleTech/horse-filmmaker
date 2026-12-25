@@ -15,7 +15,7 @@ struct MovieSprite final : CDefaultClientRenderable {
     bool seen=false;
     MovieSprite(CDmeGameSprite *s,const model_t *m):key(s->GetHandle()),path(s->GetModelName()),model(m){}
     ~MovieSprite(){
-        if(RenderHandle()!=INVALID_CLIENT_RENDER_HANDLE)owner->RemoveClientRenderable(this);
+        if(RenderHandle()!=INVALID_CLIENT_RENDER_HANDLE || handle.IsValid())owner->RemoveClientRenderable(this);
     }
     void SetRefEHandle(const CBaseHandle &h) override {handle=h;}
     const CBaseHandle &GetRefEHandle()const override {return handle;}

@@ -1351,7 +1351,10 @@ void CFuncVPhysicsClip::Spawn( void )
 	SetModel( STRING( GetModelName() ) );
 	AddEffects( EF_NODRAW );
 	CreateVPhysics();
-	VPhysicsGetObject()->EnableCollisions( !m_bDisabled );
+	if ( VPhysicsGetObject() )
+	{
+		VPhysicsGetObject()->EnableCollisions( !m_bDisabled );
+	}
 }
 
 
@@ -1396,12 +1399,18 @@ bool CFuncVPhysicsClip::ForceVPhysicsCollide( CBaseEntity *pEntity )
 
 void CFuncVPhysicsClip::InputEnable( inputdata_t &inputdata )
 {
-	VPhysicsGetObject()->EnableCollisions(true);
+	if ( VPhysicsGetObject() )
+	{
+		VPhysicsGetObject()->EnableCollisions(true);
+	}
 	m_bDisabled = false;
 }
 
 void CFuncVPhysicsClip::InputDisable( inputdata_t &inputdata )
 {
-	VPhysicsGetObject()->EnableCollisions(false);
+	if ( VPhysicsGetObject() )
+	{
+		VPhysicsGetObject()->EnableCollisions(false);
+	}
 	m_bDisabled = true;
 }

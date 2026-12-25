@@ -109,6 +109,11 @@ public:
 
 	FORCEINLINE EHANDLE const &GetControlPointEntity( int nWhichPoint )
 	{
+		if ( nWhichPoint < 0 || nWhichPoint >= MAX_PARTICLE_CONTROL_POINTS )
+		{
+			static const EHANDLE s_hNoEntity;
+			return s_hNoEntity;
+		}
 		return m_hControlPointOwners[ nWhichPoint ];
 	}
 

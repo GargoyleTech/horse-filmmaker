@@ -47,9 +47,7 @@
             dialog.setWindowTitle(tr("Edit Particle System Definition - %1").arg(QString::fromUtf8(raw(definition.name))));
             dialog.resize(850,720);
             QVBoxLayout layout(&dialog);
-            // CParticleSystemDmePanel (particlesystempropertiespanel.cpp:1283-1307)
-            // puts the live preview above the properties. It follows edits
-            // after a short pause, and Apply.
+            // Live preview above properties; updates after edit debounce and on Apply.
             QSplitter outer(Qt::Vertical);
             auto previewPane=new QWidget(&outer);
             auto previewBox=new QVBoxLayout(previewPane);
@@ -182,9 +180,6 @@
                                     if(color.isValid())line->setText(QString("%1 %2 %3 %4").arg(color.red()).arg(color.green()).arg(color.blue()).arg(color.alpha()));
                                 });
                             }else if(sheetView!=NoParticleSheet){
-                                // CAttributeSheetSequencePickerPanel: a "seq" (or
-                                // "sq2") menu button showing the sheet of the
-                                // definition's material (UpdateSheetPanel).
                                 button->setObjectName("SequenceSelection");
                                 button->setText(sheetView==ParticleSheetSecond?QStringLiteral("sq2"):QStringLiteral("seq"));
                                 button->setToolTip(tr("Select a sheet sequence"));
@@ -265,10 +260,8 @@
                 QString chosen;
                 QByteArray data;
                 if(types[kind]<0 && pcf){
-                    // A PCF child links to an existing public system in this
-                    // document. Never embed a session-private snapshot here.
-                    // CParticleChildrenPickerFrame::RefreshChildrenList keeps
-                    // each element, naming blank ones "<no name>".
+                    // Link only to public systems in this document (never session-private snapshots).
+                    // Blank names display as "<no name>".
                     QVector<QPair<QString,int>> candidates;
                     for(int candidate:src[0].refs(PetFile::listKey)){
                         if(candidate<0)continue;
@@ -379,9 +372,7 @@
             });
             QLabel note(pcf?tr("Changes apply to the working particle file. Save it to write the changes."):tr("Changes apply to this instance in the session. The source PCF stays unchanged."));
             note.setTextFormat(Qt::PlainText);note.setWordWrap(true);
-            // CParticleSystemPropertiesPanel::OnRename (particlesystempropertiespanel
-            // :913-939): InputDialog "Rename Particle Function". The new
-            // element name is written when the changes are applied.
+            // New element name is written on Apply.
             auto renameRow=[&]{
                 auto item=list->currentItem();if(!item)return;
                 auto group=item->data(Qt::UserRole+1).toByteArray();
@@ -462,9 +453,6 @@
                 const auto group=item?item->data(Qt::UserRole+1).toByteArray():QByteArray();
                 const bool function=item && !group.isEmpty(),editable=function && !lockedGroups.contains(group);
                 const bool systemRow=item && group.isEmpty();
-                // CParticleSystemPropertiesPanel::OnOpenContextMenu (:1032-1063):
-                // Remove | Copy Functions, Paste Functions | Add..., Rename... |
-                // Move Up, Move Down. x64 items follow the retail block.
                 QMenu menu(&dialog);
                 menu.addAction(tr("Remove\tDel"),&dialog,[&]{remove.click();})->setEnabled(editable);
                 menu.addSeparator();
@@ -491,9 +479,7 @@
             });
             layout.addWidget(&note);
             QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
-            // Retail CQParticleSystemDialog is modeless and applies each edit.
-            // Apply commits the current state without closing, so the session
-            // viewport (or the Particle Editor preview) shows it at once.
+            // Commits current state without closing so viewport/preview updates immediately.
             auto apply=buttons.addButton(QDialogButtonBox::Apply);
             apply->setVisible(!pcf || bool(onApply));
             connect(&buttons,SIGNAL(accepted()),&dialog,SLOT(accept()));
@@ -592,13 +578,9 @@
                 lastApplied=next;lastSignature=sig;applied=true;
                 return true;
             };
-            // The preview simulates the definition built from the widgets, from
-            // its root, through the PET helper. It rebuilds only when the widget
-            // state changes; invalid values keep the last good preview.
+            // Rebuilds preview only when widget state changes; invalid edits keep last good preview.
             QString previewSignature;
-            // extract assigns fresh GUIDs, and the client registers each new
-            // one for good: reuse the first extraction of identical content
-            // (GUID slots zeroed), as PetTool::previewDefinition does.
+            // Cache extraction by content (GUID slots zeroed) so client doesn't register new GUIDs.
             QHash<QByteArray,ParticleDefs::Definition> previewDefs;
             auto updatePreview=[&]{
                 previewDelay.stop();

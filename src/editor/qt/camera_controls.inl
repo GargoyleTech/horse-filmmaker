@@ -34,9 +34,7 @@
             QMessageBox::warning(this,tr("New Camera"),tr("Choose a unique camera name up to 128 characters."));return;
         }
         c.id=QUuid::createUuid().toRfc4122().toHex();c.added=true;
-        // CopyCurrentCameraIntoShot uses the identity pose in the absence of a player.
-        // CreateNewCamera (viewport_editor_r5.cpp:254-296) copies GetCamera_Slot2, which
-        // is the projected light while looking through one: its transform and FOVx only.
+        // Uses identity pose without a player; light view copies only transform and FOVx.
         const bool fromLight=atHead && !firstCamera && !view->lightId.isEmpty();
         // On the Work Camera GetCamera_Slot2 (GetCamera_Soft) is the work camera,
         // a DMFILEID_INVALID element: the same fresh-camera branch takes its
@@ -49,8 +47,7 @@
                 QMessageBox::warning(this,tr("Create Camera"),tr("Check the current camera's clipping planes, shutter and lens values."));return;
             }
         }
-        // The light branch creates a fresh CDmeCamera, which keeps the
-        // constructor focalDistance of 72 (dmecamera.cpp:39); so does a pose without a focus.
+        // Fresh CDmeCamera defaults focalDistance to 72.
         if(fromLight || fromWork || !(c.pose.focus>0))c.pose.focus=72;
         if(!group->host.local(group->host.shot,c.pose) || !validCamera(c.pose)){
             QMessageBox::warning(this,tr("New Camera"),tr("Cannot place a camera in this scene."));return;
@@ -66,12 +63,8 @@
         view->showScene();
         statusBar()->showMessage(tr("Created %1. Select its transform or lens controls to animate it.").arg(c.name),7500);
     }
-    // ASE Add > Create Animation Set for New Camera: retail CreateAnimationSetAndCamera
-    // (animationseteditor.cpp:2127-2164). No prompt; cameraN starts one past the
-    // current camera's "camera" suffix and is pushed past the Cameras group children
-    // and the clip's animation set names (GenerateUniqueNameIndex). The camera takes
-    // the shot camera's absolute transform and FOVx only, so every other lens value
-    // keeps the CDmeCamera default (focalDistance 72), and the scene camera is unchanged.
+    // Create Animation Set for New Camera: unique cameraN name, copies shot
+    // camera transform and FOVx only (default lens values, scene camera unchanged).
     void createCameraAnimationSet(){
         pause();
         const auto shot=s.uid(s.shotId);
@@ -145,7 +138,7 @@
         const bool second=panel==secondary;
         menu->addSeparator();
         connect(panel,SIGNAL(viewObject(QString)),this,SLOT(dropViewObject(QString)));
-        // viewportarea.cpp:830 drops with SetCurrentMovie(pClip,true): ask before changing maps.
+        // Ask before changing maps (SetCurrentMovie).
         connect(panel,&Viewport::sequenceDropped,this,[this](QString id){requestSequence(id,true);},Qt::QueuedConnection);
         auto cameras=menu->addMenu(tr("Change Scene Camera"));
         cameras->setProperty("secondary",second);
@@ -201,10 +194,7 @@
             pr->blockSignals(false);
         }
     }
-    // OnCameraAnimationSet (viewport_editor_r5.cpp:221-251) creates the set under
-    // "Create Animation Set" if needed, then roots the Element Viewer on it
-    // (MakeRootInElementViewer 0x9a8f0, ShowElement 0x9a710). x64 also keeps
-    // selecting the Animation Set Editor row.
+    // Creates the animation set if needed, roots Element Viewer on it, and selects the ASE row.
     void activateViewSet(Viewport *panel){
         auto id=viewTargetId(panel);
         if(id.isEmpty())return;

@@ -301,7 +301,6 @@ if(SFM_BUILD_VGUI_FALLBACK)
         "${ED_VGUI}/ifm_src/include"
         "${CMAKE_SOURCE_DIR}/src/games/common/headers/game/shared"
         "${CMAKE_SOURCE_DIR}/src/games/common/headers/game/client"
-        "${ED_VGUI}/dme_controls_hdrs"
         "${ED_VGUI}/toolutils_hdrs"
     )
 
@@ -332,7 +331,7 @@ if(SFM_BUILD_VGUI_FALLBACK)
         viewport/csfmsession/createcamera moviemaker
         document/session_init document/session_lifecycle moviedoc
         src/ifmtool/session_settings src/ifmtool/session_export_defaults
-        src/ifmtool/session_render_settings src/ifmtool/session_time_selection
+        src/ifmtool/session_render_settings
     )
     list(TRANSFORM DOC_UNITS PREPEND "${ED_VGUI}/document/")
     list(TRANSFORM DOC_UNITS APPEND ".cpp")
@@ -341,8 +340,8 @@ if(SFM_BUILD_VGUI_FALLBACK)
 
     # toolutils.lib
     set(TU_UNITS
-        attributeelementchoicelist basepropertiescontainer basestatusbar basetoolsystem
-        choice_bool choice_int choice_string consolepage dmecontrols miniviewport
+        basestatusbar basetoolsystem
+        consolepage dmecontrols miniviewport
         recentfilelist registry savewindowpositions scripteditorpanel
         tool_access tool_connect tool_create tool_globals tool_state
         tooleditmenubutton toolfilemenubutton toolhelpmenubutton toolmenubar
@@ -382,7 +381,7 @@ if(SFM_BUILD_VGUI_FALLBACK)
     target_include_directories(ifm_panels BEFORE PRIVATE "${ED_VGUI}/compat_panels")
 
     # ifm_puppet.lib
-    set(PP_UNITS dmepuppet dmepuppetcollide puppet_bones jigglebones viewport controls panel_settings)
+    set(PP_UNITS dmepuppet dmepuppetcollide jigglebones viewport controls panel_settings)
     list(TRANSFORM PP_UNITS PREPEND "${ED_VGUI}/puppet/")
     list(TRANSFORM PP_UNITS APPEND ".cpp")
     add_library(ifm_puppet STATIC ${PP_UNITS})
@@ -432,7 +431,7 @@ if(SFM_BUILD_VGUI_FALLBACK)
         dmanimutils animationseteditorcontroller animationseteditor
         baseanimationseteditorcontroller baseanimationseteditor
         baseanimsetattributesliderpanel baseanimsetpresetfaderpanel
-        baseanimsetcontrolgrouppanel dmepicker attributeslider presetpicker
+        baseanimsetcontrolgrouppanel attributeslider presetpicker
         animsetpresetfaderpanel animationsetcreatedialog createsfmanimation
         animsetattributesliderpanel scenetokenprocessor callbacks
         dmepresetgroupeditorpanel dmechannel
@@ -456,7 +455,7 @@ if(SFM_BUILD_VGUI_FALLBACK)
 
     # ifm_controls.lib
     set(IC_UNITS
-        controls dmepanel dmepicker soundpicker elementpropertiestree presetpicker
+        controls dmepanel dmepicker soundpicker elementpropertiestree
         attributewidgetfactory baseattributepanel attributetextentry
         attributetextpanel attributebooleanpanel attributeelementpanel
         attributecolorpickerpanel baseattributechoicepanel

@@ -1420,9 +1420,9 @@ void CChoreoEvent::SetParameters2( const char *param )
 	{
 		if ( param[iLength-1] == ' ' )
 		{
-			char tmp[1024];
-			Q_strncpy( tmp, param, sizeof(tmp) );
-			tmp[iLength-1] = 0;
+			// The terminating 0 takes the place of the space
+			char tmp[2048];
+			Q_strncpy( tmp, param, MIN( iLength, (int)sizeof(tmp) ) );
 			m_Parameters2.Set(tmp);
 		}
 	}
@@ -1451,9 +1451,9 @@ void CChoreoEvent::SetParameters3( const char *param )
 	{
 		if ( param[iLength-1] == ' ' )
 		{
-			char tmp[1024];
-			Q_strncpy( tmp, param, sizeof(tmp) );
-			tmp[iLength-1] = 0;
+			// The terminating 0 takes the place of the space
+			char tmp[2048];
+			Q_strncpy( tmp, param, MIN( iLength, (int)sizeof(tmp) ) );
 			m_Parameters3.Set(tmp);
 		}
 	}

@@ -143,6 +143,7 @@ bool CHudHintDisplay::SetHintText( wchar_t *text )
 
 		// replace any key references with bound keys
 		wchar_t buf[512];
+		buf[0] = 0;		// left untouched for an empty line
 		UTIL_ReplaceKeyBindings( line, linelengthbytes, buf, sizeof( buf ) );
 
 		// put it in a label
@@ -456,7 +457,7 @@ bool CHudHintKeyDisplay::SetHintText( const char *text )
 		return false;
 	}
 
-	strcpy( m_szHintText, text );
+	Q_strncpy( m_szHintText, text, sizeof( m_szHintText ) );
 
 	// look up the text string
 	wchar_t *ws = g_pVGuiLocalize->Find( text );
@@ -466,7 +467,7 @@ bool CHudHintKeyDisplay::SetHintText( const char *text )
 	// parse out the text into a label set
 	while ( *ws )
 	{
-		wchar_t token[64];
+		wchar_t token[256];
 		bool isVar = false;
 
 		// check for variables
@@ -478,17 +479,12 @@ bool CHudHintKeyDisplay::SetHintText( const char *text )
 
 		// parse out the string
 		wchar_t *end = wcschr( ws, '%' );
-		if ( end )
-		{
-			wcsncpy( token, ws, end - ws );
-			token[end - ws] = 0;
-		}
-		else
-		{
-			wcscpy( token, ws );
-		}
-		ws += wcslen( token );
-		if ( isVar )
+		int runLength = end ? (int)( end - ws ) : (int)wcslen( ws );
+		int tokenLength = MIN( runLength, (int)ARRAYSIZE( token ) - 1 );
+		wcsncpy( token, ws, tokenLength );
+		token[tokenLength] = 0;
+		ws += runLength;
+		if ( isVar && end )
 		{
 			// move over the end of the variable
 			++ws; 

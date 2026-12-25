@@ -64,10 +64,7 @@ private:
             cameras=group->groups;
             for(auto &c:group->cameras)cameras<<c.name.toLower();
         }
-        // CreateRecordingSceneAndTracks numbers takes with V_GenerateUniqueNameIndex:
-        // one past the highest "take" suffix (case-insensitive prefix, atoi suffix,
-        // bare "take" counts as 1), never reusing a gap. Shot names keep append
-        // takes unique because the x64 appended shot carries the take name.
+        // Number takes one past the highest "take" suffix (bare "take" is 1), never reusing gaps.
         auto nextTake=[](const QSet<QString> &names){
             qint64 freeIndex=0;
             for(const auto &entry:names){
@@ -90,7 +87,7 @@ private:
         };
         const QString currentTake=nextTake(cameras),appendTake=nextTake(shots);
 
-        // Retail CQRecordGameDialog uses Qt::Dialog | WindowTitleHint | CustomizeWindowHint: no close box.
+        // No close box.
         QDialog dialog(this,Qt::Dialog | Qt::WindowTitleHint | Qt::CustomizeWindowHint);
         dialog.setObjectName("RecordGameDialog");dialog.setWindowTitle(tr("Record Game"));
         QFormLayout layout(&dialog);
@@ -117,9 +114,7 @@ private:
             if(name.text()==currentTake || name.text()==appendTake)
                 name.setText(target.currentData().toBool()?appendTake:currentTake);
         });
-        // Retail recordGroupBox and cameraOptionsGroupBox (setupUi 0x102e90,
-        // retranslateUi 0x101e40). The heap boxes belong to the dialog and are
-        // destroyed after the stack widgets they hold.
+        // Heap boxes belong to the dialog so they outlive the stack widgets they hold.
         QCheckBox position(tr("Camera Position")),rotation(tr("Camera Angles")),fov(tr("Camera FOV"));
         QCheckBox players(tr("Players")),combat(tr("Combat Characters")),props(tr("Props")),
                   brushes(tr("Brush Models")),misc(tr("Misc. Ents")),stationary(tr("Skip Stationary Ents"));

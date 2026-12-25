@@ -23,6 +23,7 @@ public:
 	DECLARE_CLIENTCLASS();
 
 	C_InfoOverlayAccessor();
+	virtual ~C_InfoOverlayAccessor();
 
 	virtual void OnDataChanged( DataUpdateType_t updateType );
 	virtual void GetToolRecordingState( KeyValues *msg );
@@ -32,7 +33,12 @@ public:
 
 private:
 
+	// The engine keeps a raw pointer to this entity in the overlay, so it has to be taken out again
+	void BindToOverlay( void );
+	void UnbindFromOverlay( void );
+
 	int		m_iOverlayID;
+	int		m_iBoundOverlayID;	// overlay that points at this entity, -1 if none
 };
 
 // Expose it to the engine.
@@ -50,6 +56,32 @@ END_RECV_TABLE()
 
 C_InfoOverlayAccessor::C_InfoOverlayAccessor()
 {
+	m_iBoundOverlayID = -1;
+}
+
+C_InfoOverlayAccessor::~C_InfoOverlayAccessor()
+{
+	UnbindFromOverlay();
+}
+
+void C_InfoOverlayAccessor::BindToOverlay( void )
+{
+	if ( m_iBoundOverlayID != m_iOverlayID )
+	{
+		UnbindFromOverlay();
+	}
+
+	engine->SetOverlayBindProxy( m_iOverlayID, GetClientRenderable() );
+	m_iBoundOverlayID = m_iOverlayID;
+}
+
+void C_InfoOverlayAccessor::UnbindFromOverlay( void )
+{
+	if ( m_iBoundOverlayID >= 0 )
+	{
+		engine->SetOverlayBindProxy( m_iBoundOverlayID, NULL );
+		m_iBoundOverlayID = -1;
+	}
 }
 
 void C_InfoOverlayAccessor::OnDataChanged( DataUpdateType_t updateType )
@@ -57,7 +89,7 @@ void C_InfoOverlayAccessor::OnDataChanged( DataUpdateType_t updateType )
 	if ( updateType == DATA_UPDATE_CREATED )
 	{
 		// Update overlay's bind proxy
-		engine->SetOverlayBindProxy( m_iOverlayID, GetClientRenderable() );
+		BindToOverlay();
 	}
 }
 
@@ -87,12 +119,12 @@ void C_InfoOverlayAccessor::RestoreToToolRecordedState( KeyValues *pKV )
 {
 	m_iOverlayID = pKV->GetInt( "overlayID" );
 	SetTextureFrameIndex( pKV->GetInt( "textureFrame" ) );
-	engine->SetOverlayBindProxy( m_iOverlayID, GetClientRenderable() );
+	BindToOverlay();
 }
 
 void C_InfoOverlayAccessor::DestroyToolRecording( void )
 {
-	engine->SetOverlayBindProxy( m_iOverlayID, NULL );
+	UnbindFromOverlay();
 }
 
 

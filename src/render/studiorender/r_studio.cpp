@@ -224,7 +224,7 @@ R_StudioSetupModel
 inputs:
 outputs:
 	pstudiomesh
-	pmdl
+	pmdl (NULL if the body part has no models)
 =================
 */
 int R_StudioSetupModel( int bodypart, int entity_body, mstudiomodel_t **ppSubModel, 
@@ -241,10 +241,17 @@ int R_StudioSetupModel( int bodypart, int entity_body, mstudiomodel_t **ppSubMod
 
 	pbodypart = pStudioHdr->pBodypart( bodypart );
 
-	index = entity_body / pbodypart->base;
+	Assert( ppSubModel );
+	if ( pbodypart->nummodels <= 0 )
+	{
+		*ppSubModel = NULL;
+		return 0;
+	}
+
+	// An empty body part leaves a base of 0 in all the parts after it
+	index = ( entity_body > 0 && pbodypart->base > 0 ) ? entity_body / pbodypart->base : 0;
 	index = index % pbodypart->nummodels;
 
-	Assert( ppSubModel );
 	*ppSubModel = pbodypart->pModel( index );
 	return index;
 }

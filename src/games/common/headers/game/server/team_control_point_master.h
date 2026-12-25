@@ -74,7 +74,7 @@ public:
 		Assert( point >= 0 );
 		Assert( point < MAX_CONTROL_POINTS );
 
-		for ( unsigned int i = 0; i < m_ControlPoints.Count(); i++ )
+		FOR_EACH_MAP_FAST( m_ControlPoints, i )
 		{
 			CTeamControlPoint *pPoint = m_ControlPoints[i];
 			if ( pPoint && pPoint->GetPointIndex() == point )
@@ -86,7 +86,7 @@ public:
 	
 	CTeamControlPointRound *GetCurrentRound( void )
 	{
-		if ( !PlayingMiniRounds() || m_iCurrentRoundIndex == -1 )
+		if ( !m_ControlPointRounds.IsValidIndex( m_iCurrentRoundIndex ) )
 		{
 			return NULL;
 		}
@@ -161,11 +161,12 @@ private:
 
 	void RegisterRoundBeingPlayed( void );
 
-	CUtlMap<int, CTeamControlPoint *> m_ControlPoints;
+	// Handles because m_ControlPoints can be sparse after round resets; iterate with FOR_EACH_MAP_FAST.
+	CUtlMap< int, CHandle<CTeamControlPoint> > m_ControlPoints;
 
 	bool m_bFoundPoints;		// true when the control points have been found and the array is initialized
 	
-	CUtlVector<CTeamControlPointRound *> m_ControlPointRounds;
+	CUtlVector< CHandle<CTeamControlPointRound> > m_ControlPointRounds;
 	int m_iCurrentRoundIndex;
 	
 	DECLARE_DATADESC();

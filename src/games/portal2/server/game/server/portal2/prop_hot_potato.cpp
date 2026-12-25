@@ -340,7 +340,7 @@ void CHotPotato::Spawn( void )
 					}
 					else
 					{
-						Warning( "hot_potato has an invalid spawner set (%s: %s). It will not respawn.\n", pSpawner->GetClassname(), pSpawner->GetDebugName() );
+						Warning( "hot_potato has an invalid spawner set (%s: %s). It will not respawn.\n", pEnt->GetClassname(), pEnt->GetDebugName() );
 					}
 				}
 			}
@@ -1129,7 +1129,7 @@ CPropIndicatorPanel* CHotPotatoSpawner::GetTimerPanel( void )
 			}
 			else
 			{
-				Warning( "hot_potato_spawner has an invalid timer set (%s: %s). It will not respawn.\n", pTimerPanel->GetClassname(), pTimerPanel->GetDebugName() );
+				Warning( "hot_potato_spawner has an invalid timer set (%s: %s). It will not respawn.\n", pEnt->GetClassname(), pEnt->GetDebugName() );
 			}
 		}
 	}

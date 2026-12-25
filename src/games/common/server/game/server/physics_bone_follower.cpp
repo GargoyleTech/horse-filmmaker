@@ -115,6 +115,13 @@ bool CBoneFollowerManager::CreatePhysicsFollower( CBaseAnimating *pParentEntity,
 			pSolid = &solidTmp;
 		}
 
+		vcollide_t *pCollide = modelinfo->GetVCollide( pParentEntity->GetModelIndex() );
+		if ( !pCollide || pSolid->index < 0 || pSolid->index >= pCollide->solidCount )
+		{
+			Warning( "ERROR: Bad solid index %d for bone follower %s in %s\n", pSolid->index, pBoneName, STRING(pParentEntity->GetModelName()) );
+			return false;
+		}
+
 		// fixup in case ragdoll is assigned to a parent of the requested follower bone
 		follow.boneIndex = Studio_BoneIndexByName( pStudioHdr, pSolid->name );
 		if ( follow.boneIndex < 0 )

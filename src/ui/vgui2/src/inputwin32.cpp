@@ -2330,10 +2330,10 @@ int CInputSystem::GetIMELanguageList( LanguageItem *dest, int destcount )
 
 				memset( p, 0, sizeof( IInput::LanguageItem ) );
 
-				wcsncpy( p->shortname, info->shortcode, sizeof( p->shortname ) / sizeof( wchar_t ) );
+				wcsncpy( p->shortname, info ? info->shortcode : L"???", sizeof( p->shortname ) / sizeof( wchar_t ) );
 				p->shortname[ sizeof( p->shortname ) / sizeof( wchar_t ) - 1 ] = L'\0';
 
-				wcsncpy( p->menuname, info->displayname, sizeof( p->menuname ) / sizeof( wchar_t ) );
+				wcsncpy( p->menuname, GetLanguageName( LOWORD( hkl ) ), sizeof( p->menuname ) / sizeof( wchar_t ) );
 				p->menuname[ sizeof( p->menuname ) / sizeof( wchar_t ) - 1 ] = L'\0';
 
 				p->handleValue = (int)hkl;
@@ -2530,6 +2530,8 @@ static IMESettingsTransform g_ConversionMode_JP_HalfwidthAlphanumeric(
 	0,
 	0 );
 
+static int GetIMETransformHandle( const IMESettingsTransform *txform );
+
 #endif // DO_IME
 
 int CInputSystem::GetIMEConversionModes( ConversionModeItem *dest, int destcount )
@@ -2552,7 +2554,7 @@ int CInputSystem::GetIMEConversionModes( ConversionModeItem *dest, int destcount
 	}
 
 	LanguageIds *info = GetLanguageInfo( LOWORD( GetKeyboardLayout( 0 ) ) );
-	switch ( info->languageflag )
+	switch ( info ? info->languageflag : UNKNOWN )
 	{
 	default:
 		return 0;
@@ -2564,12 +2566,12 @@ int CInputSystem::GetIMEConversionModes( ConversionModeItem *dest, int destcount
 			int i = 0;
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_Chinese", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_ConversionMode_CHT_ToChinese;
+			item->handleValue = GetIMETransformHandle( &g_ConversionMode_CHT_ToChinese );
 			item->active = g_ConversionMode_CHT_ToChinese.ConvMatches( dwConvMode );
 
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_English", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_ConversionMode_CHT_ToEnglish;
+			item->handleValue = GetIMETransformHandle( &g_ConversionMode_CHT_ToEnglish );
 			item->active = g_ConversionMode_CHT_ToEnglish.ConvMatches( dwConvMode );
 		}
 		return 2;
@@ -2582,32 +2584,32 @@ int CInputSystem::GetIMEConversionModes( ConversionModeItem *dest, int destcount
 			int i = 0;
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_Hiragana", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_ConversionMode_JP_Hiragana;
+			item->handleValue = GetIMETransformHandle( &g_ConversionMode_JP_Hiragana );
 			item->active = g_ConversionMode_JP_Hiragana.ConvMatches( dwConvMode );
 			
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_FullWidthKatakana", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_ConversionMode_JP_FullwidthKatakana;
+			item->handleValue = GetIMETransformHandle( &g_ConversionMode_JP_FullwidthKatakana );
 			item->active = g_ConversionMode_JP_FullwidthKatakana.ConvMatches( dwConvMode );
 			
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_FullWidthAlphanumeric", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_ConversionMode_JP_FullwidthAlphanumeric;
+			item->handleValue = GetIMETransformHandle( &g_ConversionMode_JP_FullwidthAlphanumeric );
 			item->active = g_ConversionMode_JP_FullwidthAlphanumeric.ConvMatches( dwConvMode );
 			
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_HalfWidthKatakana", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_ConversionMode_JP_HalfwidthKatakana;
+			item->handleValue = GetIMETransformHandle( &g_ConversionMode_JP_HalfwidthKatakana );
 			item->active = g_ConversionMode_JP_HalfwidthKatakana.ConvMatches( dwConvMode );
 			
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_HalfWidthAlphanumeric", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_ConversionMode_JP_HalfwidthAlphanumeric;
+			item->handleValue = GetIMETransformHandle( &g_ConversionMode_JP_HalfwidthAlphanumeric );
 			item->active = g_ConversionMode_JP_HalfwidthAlphanumeric.ConvMatches( dwConvMode );
 			
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_English", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_ConversionMode_JP_DirectInput;
+			item->handleValue = GetIMETransformHandle( &g_ConversionMode_JP_DirectInput );
 			item->active = g_ConversionMode_JP_DirectInput.ConvMatches( dwConvMode );
 			
 		}
@@ -2620,12 +2622,12 @@ int CInputSystem::GetIMEConversionModes( ConversionModeItem *dest, int destcount
 			int i = 0;
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_Korean", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_ConversionMode_KO_ToKorean;
+			item->handleValue = GetIMETransformHandle( &g_ConversionMode_KO_ToKorean );
 			item->active = g_ConversionMode_KO_ToKorean.ConvMatches( dwConvMode );
 
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_English", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_ConversionMode_KO_ToEnglish;
+			item->handleValue = GetIMETransformHandle( &g_ConversionMode_KO_ToEnglish );
 			item->active = g_ConversionMode_KO_ToEnglish.ConvMatches( dwConvMode );
 		}
 		return 2;
@@ -2637,12 +2639,12 @@ int CInputSystem::GetIMEConversionModes( ConversionModeItem *dest, int destcount
 			int i = 0;
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_Chinese", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_ConversionMode_CHS_ToChinese;
+			item->handleValue = GetIMETransformHandle( &g_ConversionMode_CHS_ToChinese );
 			item->active = g_ConversionMode_CHS_ToChinese.ConvMatches( dwConvMode );
 
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_English", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_ConversionMode_CHS_ToChinese;
+			item->handleValue = GetIMETransformHandle( &g_ConversionMode_CHS_ToChinese );
 			item->active = g_ConversionMode_CHS_ToChinese.ConvMatches( dwConvMode );
 		}
 		return 2;
@@ -2681,6 +2683,38 @@ static IMESettingsTransform g_SentenceMode_JP_BiasSpeech(
 	IME_SMODE_CONVERSATION
 	);
 
+// A menu item handle is an int and can't hold a pointer, so it is an index into this table plus one.
+// 0 means no transform.
+static IMESettingsTransform *g_IMETransforms[] =
+{
+	&g_ConversionMode_CHT_ToChinese,
+	&g_ConversionMode_CHT_ToEnglish,
+	&g_ConversionMode_CHS_ToChinese,
+	&g_ConversionMode_CHS_ToEnglish,
+	&g_ConversionMode_KO_ToKorean,
+	&g_ConversionMode_KO_ToEnglish,
+	&g_ConversionMode_JP_Hiragana,
+	&g_ConversionMode_JP_DirectInput,
+	&g_ConversionMode_JP_FullwidthKatakana,
+	&g_ConversionMode_JP_HalfwidthKatakana,
+	&g_ConversionMode_JP_FullwidthAlphanumeric,
+	&g_ConversionMode_JP_HalfwidthAlphanumeric,
+	&g_SentenceMode_JP_None,
+	&g_SentenceMode_JP_General,
+	&g_SentenceMode_JP_BiasNames,
+	&g_SentenceMode_JP_BiasSpeech,
+};
+
+static int GetIMETransformHandle( const IMESettingsTransform *txform )
+{
+	for ( int i = 0; i < ARRAYSIZE( g_IMETransforms ); ++i )
+	{
+		if ( g_IMETransforms[ i ] == txform )
+			return i + 1;
+	}
+	return 0;
+}
+
 #endif // !_GAMECONSOLE
 
 int CInputSystem::GetIMESentenceModes( SentenceModeItem *dest, int destcount )
@@ -2703,7 +2737,7 @@ int CInputSystem::GetIMESentenceModes( SentenceModeItem *dest, int destcount )
 	}
 
 	LanguageIds *info = GetLanguageInfo( LOWORD( GetKeyboardLayout( 0 ) ) );
-	switch ( info->languageflag )
+	switch ( info ? info->languageflag : UNKNOWN )
 	{
 	default:
 		return 0;
@@ -2718,22 +2752,22 @@ int CInputSystem::GetIMESentenceModes( SentenceModeItem *dest, int destcount )
 			int i = 0;
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_General", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_SentenceMode_JP_General;
+			item->handleValue = GetIMETransformHandle( &g_SentenceMode_JP_General );
 			item->active = g_SentenceMode_JP_General.SentMatches( dwSentMode );
 			
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_BiasNames", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_SentenceMode_JP_BiasNames;
+			item->handleValue = GetIMETransformHandle( &g_SentenceMode_JP_BiasNames );
 			item->active = g_SentenceMode_JP_BiasNames.SentMatches( dwSentMode );
 			
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_BiasSpeech", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_SentenceMode_JP_BiasSpeech;
+			item->handleValue = GetIMETransformHandle( &g_SentenceMode_JP_BiasSpeech );
 			item->active = g_SentenceMode_JP_BiasSpeech.SentMatches( dwSentMode );
 
 			item = &dest[ i++ ];
 			wcsncpy( item->menuname, L"#IME_NoConversion", sizeof( item->menuname ) / sizeof( wchar_t ) );
-			item->handleValue = (int)&g_SentenceMode_JP_None;
+			item->handleValue = GetIMETransformHandle( &g_SentenceMode_JP_None );
 			item->active = g_SentenceMode_JP_None.SentMatches( dwSentMode );
 		}
 		return 4;
@@ -2748,10 +2782,10 @@ void CInputSystem::OnChangeIMEConversionModeByHandle( int handleValue )
 	ASSERT_IF_IME_NYI();
 
 #ifdef DO_IME
-	if ( handleValue == 0 )
+	if ( handleValue < 1 || handleValue > ARRAYSIZE( g_IMETransforms ) )
 		return;
 
-	IMESettingsTransform *txform = ( IMESettingsTransform * )handleValue;
+	IMESettingsTransform *txform = g_IMETransforms[ handleValue - 1 ];
 	txform->Apply( (HWND)GetIMEWindow() );
 #endif
 }

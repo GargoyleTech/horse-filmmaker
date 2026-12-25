@@ -117,6 +117,7 @@ public:
 
 	void Precache();
 	void Spawn();
+	void Activate();
 	Vector HeadDirection2D();
 
 	int DrawDebugTextOverlays();
@@ -163,6 +164,7 @@ protected:
 
 	bool PreThink(cameraState_e state);
 	void SetEyeState(eyeState_t state);
+	void CreateEyeFlash();
 	void MaintainEye();
 	void Ping();	
 	void Toggle();
@@ -299,6 +301,34 @@ void CNPC_CombineCamera::Precache()
 
 
 //-----------------------------------------------------------------------------
+// Purpose: Create the sprite used when taking pictures
+//-----------------------------------------------------------------------------
+void CNPC_CombineCamera::CreateEyeFlash()
+{
+	m_pEyeFlash = CSprite::SpriteCreate(COMBINE_CAMERA_FLASH_SPRITE, GetLocalOrigin(), FALSE);
+	m_pEyeFlash->SetTransparency(kRenderGlow, 255, 255, 255, 0, kRenderFxNoDissipation);
+	m_pEyeFlash->SetAttachment(this, 2);
+	m_pEyeFlash->SetBrightness(0);
+	m_pEyeFlash->SetScale(1.0);
+}
+
+
+//-----------------------------------------------------------------------------
+// Purpose: 
+//-----------------------------------------------------------------------------
+void CNPC_CombineCamera::Activate()
+{
+	BaseClass::Activate();
+
+	// Sprites do not go across level transitions
+	if (m_pEyeFlash == NULL)
+	{
+		CreateEyeFlash();
+	}
+}
+
+
+//-----------------------------------------------------------------------------
 // Purpose: Spawn the entity
 //-----------------------------------------------------------------------------
 void CNPC_CombineCamera::Spawn()
@@ -307,11 +337,7 @@ void CNPC_CombineCamera::Spawn()
 
 	SetModel(COMBINE_CAMERA_MODEL);
 
-	m_pEyeFlash = CSprite::SpriteCreate(COMBINE_CAMERA_FLASH_SPRITE, GetLocalOrigin(), FALSE);
-	m_pEyeFlash->SetTransparency(kRenderGlow, 255, 255, 255, 0, kRenderFxNoDissipation);
-	m_pEyeFlash->SetAttachment(this, 2);
-	m_pEyeFlash->SetBrightness(0);
-	m_pEyeFlash->SetScale(1.0);
+	CreateEyeFlash();
 
 	BaseClass::Spawn();
 

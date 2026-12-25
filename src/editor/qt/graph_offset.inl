@@ -1,6 +1,4 @@
-    // Offset mode changes the authored graph without discarding recorded
-    // detail between its keys. See ifm/grapheditor/curve_genvalues.cpp,
-    // GenerateOffsetSampleValues and InterleaveGlobalSampleTimes.
+    // Offset mode modifies the graph without discarding detail between authored keys.
     bool graphOffset=false;
     int newKeyMode=0;
     int pasteMode=2; // Retail default is overwrite; merge keeps, insert shifts.
@@ -62,8 +60,7 @@ bool graphOutliner=true;
             include(to.timeAt(it.key(),from));
         if(keyType())for(auto it=data.upperBound(lo);it!=data.constEnd() && it.key()<hi;++it)
             samples.insert(it.key());
-        // A previously prepared drag can have already placed one-tick
-        // cuts and compressed runs. Never overwrite an intervening key.
+        // Never overwrite an intervening key (e.g., 1-tick cuts from an earlier drag).
         const auto &dest=edit.values;
         for(auto it=dest.upperBound(lo);it!=dest.constEnd() && it.key()<hi;++it){
             if(!edit.generated.contains(it.key()))return false;
@@ -86,8 +83,7 @@ bool graphOutliner=true;
                 }
             }
         }
-        // Retail UpdateEditLayer uses twice the movie frame rate. Include
-        // the extra half-intervals near the endpoints and the last tick.
+        // Sample at 2x movie rate, including extra half-intervals near endpoints and last tick.
         double a=to.a.frame,b=to.b.frame;
         if(!qIsFinite(a) || !qIsFinite(b) || b<a || a<=INT_MIN+2. || b>=INT_MAX-2.)return false;
         double firstSample=(std::floor(a*2)+1)*.5;
@@ -122,9 +118,7 @@ bool graphOutliner=true;
         }
         return true;
     }
-    // Paste changes the ordering of knots. Like the reordered branch
-    // of GenerateCurveSamples (0x73ffe0), evaluate the previous guide
-    // piecewise when a replacement crosses deleted destination keys.
+    // Evaluate the prior guide piecewise when a paste crosses deleted destination keys.
     bool offsetPastedKeys(GraphChange &edit)const{
         using Entry=GraphBlock::Entry;
         const auto hidden=sampleMask();
@@ -202,10 +196,7 @@ bool graphOutliner=true;
         if(mode==Linear)shape={double(b.value)-a.value,double(b.value)-a.value};
         return bakeOffset(edit,originalGuide(a,b),OffsetGuide{a,b,shape,mode==Stepped?1:0});
     }
-    // The first/last key may sit inside a longer layer. Translate the
-    // neighboring unkeyed lead-in or tail along with that endpoint, even
-    // when this component has just one authored key. Other components
-    // still sample the unchanged layer at the destination time.
+    // Translate unkeyed lead-in/tail segments along with the first/last key.
     bool offsetTail(GraphChange &edit,int src,int dst,bool lead)const{
         const auto &data=curve->keys;
         int bound=lead?data.constBegin().key():(data.constEnd()-1).key();

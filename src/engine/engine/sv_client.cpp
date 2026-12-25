@@ -1472,7 +1472,7 @@ void CGameClient::ConnectionClosing(const char *reason)
 {
 	SV_RedirectEnd();
 
-	Disconnect( (reason!=NULL)?reason:"Connection closing" );	
+	Disconnect( "%s", (reason!=NULL)?reason:"Connection closing" );	
 }
 
 void CGameClient::ConnectionCrashed(const char *reason)
@@ -1481,7 +1481,7 @@ void CGameClient::ConnectionCrashed(const char *reason)
 	{
 		SV_RedirectEnd();
 
-		Disconnect( (reason!=NULL)?reason:"Connection lost" );	
+		Disconnect( "%s", (reason!=NULL)?reason:"Connection lost" );	
 	}
 }
 

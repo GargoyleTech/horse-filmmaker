@@ -9,7 +9,6 @@ struct matrix3x4_t;
 #include "property_numbers.h"
 #include "color_editor.h"
 #include <QtCore5Compat/QRegExp>
-#include <QtCore/private/qzipwriter_p.h>
 #include <QtCore/QElapsedTimer>
 #include <windows.h>
 #include <psapi.h>
@@ -32,14 +31,8 @@ static QScreen *screenForPoint(QPoint point){
     auto screen=QGuiApplication::screenAt(point);
     return screen?screen:QGuiApplication::primaryScreen();
 }
-// The "geometry" blob holds logical pixels, so a window saved under another
-// display scale (a Remote Desktop session at 200%, a resolution change)
-// comes back covering the wrong share of the screen. Alongside the blob the
-// editor records its normal rectangle as per-mille of the screen it was on
-// (older files: the active layout slot's per-mille rectangle, which is
-// relative to the primary screen). When the restored size is off from that
-// by more than a tenth, or larger than its screen, it is resized from the
-// fraction on the screen it lands on.
+// Also stores normal geometry as per-mille of its screen so restored size
+// adapts when DPI/resolution changes (>10% off or larger than the screen).
 static QRect screenFraction(const QRect &rect,const QRect &area){
     const int w=qMax(1,area.width()),h=qMax(1,area.height());
     return QRect(int(qint64(rect.x()-area.x())*1000/w),int(qint64(rect.y()-area.y())*1000/h),
@@ -200,7 +193,6 @@ void QtOriginalModel(int handle,const char *path,const void *modelId,const void 
 #include "audio.inl"
 #include "clip_thumbnail.inl"
 #include "movie_export.inl"
-#include "workshop_package.inl"
 #include "document.inl"
 #include "field_edits.inl"
 #include "lens_values.inl"
@@ -713,6 +705,18 @@ public:
     QElapsedTimer scrubClock;
     bool recordedRebuildQueued=false;
     static constexpr int RecordedSettleMs=350;
+    void queueRecordedRebuild(){
+        recordedRebuildQueued=true;
+        QTimer::singleShot(RecordedSettleMs,this,[this]{
+            const bool idle=!closed && !openRequested && !movie;
+            // An open menu or dialog can hold rows of the trees this rebuilds.
+            if(idle && (QApplication::activePopupWidget() || QApplication::activeModalWidget())){
+                queueRecordedRebuild();return;
+            }
+            recordedRebuildQueued=false;
+            if(idle)populate();
+        });
+    }
     QMenu *layouts,*scriptMenu;
     QAction *layoutKeys[10]={};
 #include "script_delete.inl"
@@ -1296,9 +1300,7 @@ public:
         timeline->cleanupSounds=[this](int lane){removeMutedSoundsFromTrack(lane);};
         timeline->editTrackStructure=[this](TrackGroupEdit::Op op,QString group,int lane){editTrackStructure(op,group,lane);};
         timeline->dragTrackRow=[this](QString group,int lane,QString anchor,bool after){dragTrackStructure(group,lane,anchor,after);};
-        // Film strip throw (CMovieDoc::StartThrowWithScale): 0 pauses.
-        // A throw never wraps: outside the play range, or at its end in the
-        // throw direction, it pauses instead of using startShuttle's restart.
+        // Film strip throw (0 pauses); pauses at play range bounds instead of wrapping.
         timeline->filmStripThrow=[this](int rate){
             auto bounds=timeline->playBounds();
             const bool inside=rate>0?s.frame>=bounds.first && s.frame<bounds.second-1
@@ -1351,9 +1353,7 @@ public:
         };
         clipUpAction=leave;
         timeline->filmPreview=[this](const QString &id){return browser?browser->preview(id):QPixmap();};
-        // Retail Qt 0xd73a0/0xd74d0: full-width time strips with a fixed 200 px
-        // outliner column between them (230 px was the VGUI SetGraphDisplayArea).
-        // placeGraphOutliner overlays it on the timeline's canvas band.
+        // Fixed 200 px outliner column overlaid between full-width time strips.
         layout->addWidget(timeline,1);
         graphOutliner=new GraphCurveTree;
         graphOutliner->setParent(strip);
@@ -1492,7 +1492,6 @@ if(timeline->graphNewKeyMode()!=savedNewKey)timeline->setNewKeyMode(savedNewKey)
         handlers["ExportMovieSettings"]=[this]{exportSettings(true);};
         handlers["ExportActiveSequence"]=[this]{exportTimelinePart({},ClipBindings::ExportSequence);};
         handlers["ExportEditedSession"]=[this]{exportDmx();};
-        handlers["PackageWorkshopFiles"]=[this]{workshopPackage();};
         handlers["ExportSound"]=[this]{exportSound();};
         handlers["ExportFinalCutProXML"]=[this]{exportSoundXML({});};
         handlers["ExportShotList"]=[this]{exportShotList();};
@@ -1545,19 +1544,6 @@ if(timeline->graphNewKeyMode()!=savedNewKey)timeline->setNewKeyMode(savedNewKey)
         };
         host.community=[this](QMenu *menu){
             WorkshopItems::install(menu,this,settings,[this]{pause();});
-            // Package Workshop Files sits with publishing. It was registered with the
-            // Export group, so only its menu changes.
-            QMenu *community=nullptr,*exportMenu=nullptr;
-            for(auto item:menu->actions())if(item->menu()){
-                if(item->menu()->title()==tr("Community"))community=item->menu();
-                else if(item->menu()->title()==tr("Export"))exportMenu=item->menu();
-            }
-            if(community && exportMenu)for(auto packaged:exportMenu->actions())if(packaged->objectName()=="PackageWorkshopFiles"){
-                exportMenu->removeAction(packaged);
-                community->addSeparator();
-                community->addAction(packaged);
-                break;
-            }
         };
         SharedMenus::buildFile(host,file);
         QMenu *edit=menuBar()->addMenu(tr("&Edit"));
@@ -1600,9 +1586,7 @@ if(timeline->graphNewKeyMode()!=savedNewKey)timeline->setNewKeyMode(savedNewKey)
         installPositionActions(edit);
         edit->addAction(tr("Edit Shot List..."),this,[this]{editShotList();});
         QMenu *viewMenu=menuBar()->addMenu(tr("&View"));
-        // mainwindow_view_r18.cpp: the retail block (Fullscreen | viewport controls)
-        // comes first; the x64 view options follow after a separator.
-        // mainwindow_viewshow_r20.cpp:12 relabels ToggleFullscreen instead of checking it.
+        // ToggleFullscreen relabels rather than checks; extra view options follow separator.
         auto fullscreen=viewMenu->addAction(tr("Show Fullscreen"));
         fullscreen->setObjectName("ToggleFullscreen");fullscreen->setShortcutContext(Qt::ApplicationShortcut);
         connect(viewMenu,&QMenu::aboutToShow,this,[this,fullscreen](){fullscreen->setText(editorFrame->isFullScreen()?tr("Show Normal"):tr("Show Fullscreen"));});
@@ -1791,10 +1775,7 @@ if(timeline->graphNewKeyMode()!=savedNewKey)timeline->setNewKeyMode(savedNewKey)
             addHere->setEnabled(insertKey->isEnabled());deleteHere->setEnabled(removeKey->isEnabled());
         });
         {
-            // CQGraphEditorWindow::Slot50_d4f50, called from OnAboutToShowToolMenu for the
-            // Graph Editor: Show Outliner | Preview Edit Time, Paste Connect Mode, Paste Mode
-            // (Overwrite, Insert, Merge) | Tool, Tangents, Options, checked by live state.
-            // The x64 Graph Tools overflow and transport toggles follow below a separator.
+            // Graph Editor tool menu entries; extra tools and transport toggles follow separator.
             using G=GraphBindings;
             auto top=stripOptions->actions().value(0);
             QList<QAction*> block;
@@ -1964,10 +1945,8 @@ if(timeline->graphNewKeyMode()!=savedNewKey)timeline->setNewKeyMode(savedNewKey)
             action->setShortcut(QKeySequence(Qt::CTRL | (Qt::Key_F1+i-1)));
             action->setShortcutContext(Qt::ApplicationShortcut);
             addAction(action);
-            // Bindings saved under the former "Switch to Layout N" name keep working.
-            // Legacy KeyboardShortcuts/ values move to the ActionBindings path and the
-            // legacy keys are dropped: nameLayoutKeys() renames the binding, so a later
-            // revert could no longer find "KeyboardShortcuts/Layout N".
+            // Migrate legacy "KeyboardShortcuts/Layout N" ("Switch to Layout N") to ActionBindings
+            // before nameLayoutKeys() renames the binding.
             const QString now=QString("ActionBindings/")+tr("Desktop")+"/"+action->text();
             for(const QString &old:{QString("ActionBindings/")+tr("Desktop")+"/"+tr("Switch to Layout %1").arg(i),
                                     QString("KeyboardShortcuts/")+tr("Switch to Layout %1").arg(i),
@@ -2074,9 +2053,8 @@ if(timeline->graphNewKeyMode()!=savedNewKey)timeline->setNewKeyMode(savedNewKey)
         transportKey(tr("Jump to Next Clip Top"),"JumpToNextClipTop",QKeySequence(Qt::Key_Down),[this]{jumpCut(1,true);});
         transportKey(tr("Jump To Previous Edit"),"JumpToPreviousEdit",QKeySequence("Ctrl+Up"),[this]{jumpCut(-1,false);});
         transportKey(tr("Jump To Next Edit"),"JumpToNextEdit",QKeySequence("Ctrl+Down"),[this]{jumpCut(1,false);});
-        // Retail JumpToMovieStart_a18f0/JumpToMovieEnd_a1990 use the strip's visible edges when the head is
-        // unlocked or its lock is overridden, outside AS_PLAYBACK. The Clip Editor is AS_PLAYBACK and the
-        // Motion/Graph editors (AS_RECORD/AS_CURVEEDIT) always override the lock, so only the mode decides.
+        // Clip Editor (AS_PLAYBACK) jumps within visible strip edges when head is unlocked;
+        // Motion/Graph modes always override the lock.
         auto stripEdges=[this]{return timeline->mode!=0;};
         transportKey(tr("Jump To Sequence Top"),"JumpToSequenceTop",QKeySequence(Qt::Key_Home),[this,stripEdges]{
             seek(stripEdges()?qBound(0,timeline->left,s.count-1):0);});
@@ -2224,6 +2202,8 @@ if(timeline->graphNewKeyMode()!=savedNewKey)timeline->setNewKeyMode(savedNewKey)
     }
 
     ~Editor(){
+        // ~QUndoStack still emits indexChanged, after the members its slots read are gone.
+        history.blockSignals(true);
         delete particleTool;particleTool=nullptr;petCamera=nullptr;
         if(elementData)settings.setValue("ElementViewer/DataHeader",elementData->header()->saveState());
         if(running)QtEngineFrameSync(0);
@@ -2359,10 +2339,8 @@ if(timeline->graphNewKeyMode()!=savedNewKey)timeline->setNewKeyMode(savedNewKey)
         }
         if(autoAim->isChecked() && aimAtHandle())request.work=workPose;
     }
-    // r2x_qt.cpp:80-85 (open() without a pause) and viewport_toggle_pr.cpp:19-27:
-    // opening Render Settings and toggling Progressive Refinement leave the
-    // transport running. holdTransport spans a synchronous edit; the
-    // one-shot flag skips only the dialog's opening pause().
+    // Render Settings and Progressive Refinement keep transport running: holdTransport
+    // spans synchronous edits; the one-shot flag skips only the dialog's opening pause().
     bool holdTransport=false,holdTransportOnce=false;
     void pause(){
         if(running && holdTransport)return;
@@ -2521,10 +2499,8 @@ if(timeline->graphNewKeyMode()!=savedNewKey)timeline->setNewKeyMode(savedNewKey)
         }
         syncing=true;
         QByteArray key=QByteArray::number(SceneTree::revision)+"/"+QByteArray::number(ScaleControls::revision)+"/"+QByteArray::number(lockRevision)+"/"+QByteArray::number(eyeRevision)+"/"+QByteArray::number(particleRevision)+"/"+cameraGroups.value(s.uid(s.shotId)).selected.toLatin1();
-        // Recorded game models (projectiles, gibs) come and go from frame to
-        // frame. They only fill the "Recorded models" folder, so keep them
-        // in a separate part of the key and do not rebuild the whole tree
-        // for them while the playhead is moving.
+        // Recorded game models fluctuate per frame; keep them in a separate key
+        // part so playhead scrubbing doesn't rebuild the full tree.
         QByteArray recorded;
         for(const auto &item:s.items)if(item.kind!=3)
             (item.kind==1?recorded:key)+=QByteArray::number(item.id)+item.name.toUtf8()+'\0'+item.animationSet.toLatin1()+'\0';
@@ -2537,13 +2513,7 @@ if(timeline->graphNewKeyMode()!=savedNewKey)timeline->setNewKeyMode(savedNewKey)
         if(rebuild && !recordedOnly)++ShotPresets::epoch();
         if(recordedOnly && (running || (scrubClock.isValid() && scrubClock.elapsed()<RecordedSettleMs))){
             rebuild=false;
-            if(!recordedRebuildQueued){
-                recordedRebuildQueued=true;
-                QTimer::singleShot(RecordedSettleMs,this,[this]{
-                    recordedRebuildQueued=false;
-                    if(!closed && !openRequested && !movie)populate();
-                });
-            }
+            if(!recordedRebuildQueued)queueRecordedRebuild();
         }
         lastLightRevision=lightRevision;
         if(lastClipRevision!=s.clipRevision){timeline->newShot();lastClipRevision=s.clipRevision;}
@@ -3269,10 +3239,7 @@ public slots:
     void viewportMenu(QPoint pos){
         pause();auto panel=sender()==secondary?secondary:viewport;
         QMenu menu(panel);
-        // ShowViewportMenu 0x1ac960 order: Render Settings, Progressive Refinement |
-        // Enable Lighting, Display, Draw Game Entities, Draw Tool Objects | Game,
-        // Delete | Reset Pivot, Center Pivot In View | Load/Unload Map. The x64
-        // control, camera and creation items follow the retail block.
+        // Viewport context menu order; extra control, camera, and creation items follow.
         menu.addAction(panel->viewKeys.caption(RenderView),this,SLOT(refinementDialog()));
         menu.addAction(progressiveAction);
         menu.addSeparator();
@@ -3517,11 +3484,8 @@ public slots:
         return title.isEmpty()?(i==1?tr("Default"):tr("Custom Layout %1").arg(i-1)):title;
     }
     QString numberedLayoutKey(int i)const{return QString("LayoutSlots/%1/").arg(i);}
-    // restorelayout.cpp:36-44: a layout's RecordingState sets the session state.
-    // recordingstate.h AS_RECORD 2, AS_PLAYBACK 3, AS_CURVEEDIT 4 are the Motion,
-    // Clip and Graph editor tabs (ShowEditorTab_9a820 ids). AS_OFF/AS_PREVIEW
-    // (stock Default and Motion Editing store 0) pick no editor tab, so the x64
-    // 'mode' key or the slot's own default applies to them.
+    // RecordingState maps AS_RECORD(2)=Motion, AS_PLAYBACK(3)=Clip, AS_CURVEEDIT(4)=Graph;
+    // AS_OFF/AS_PREVIEW fall back to 'mode' or the slot default.
     static int layoutMode(const QSettings &file,const QString &path,int fallback){
         const int state=file.value(path+"RecordingState",-1).toInt();
         if(state==2)return 1;
@@ -3594,9 +3558,7 @@ public slots:
         writeLayoutWindow(&settings,path);
         settings.setValue("ActiveLayout",i);
     }
-    // layoutio.cpp:91-103 SaveLayout: every layout records the main window's
-    // per-mille desktop rectangle and fullscreen state. x64: the normal
-    // rectangle and isMaximized are kept so a maximized window stays maximized.
+    // Save normal per-mille desktop rectangle, fullscreen, and isMaximized per layout.
     void writeLayoutWindow(QSettings *file,const QString &path){
         const bool full=editorFrame->isFullScreen(),maximized=full?editorFrame->wasMaximized:editorFrame->isMaximized();
         QRect normal=full && editorFrame->pendingNormal.isValid()?editorFrame->pendingNormal:
@@ -3605,11 +3567,8 @@ public slots:
         file->setValue(path+"MainWindow/isFullscreen",full);
         file->setValue(path+"MainWindow/isMaximized",maximized);
     }
-    // layoutio.cpp:37-57 RestoreLayout: fullscreen, otherwise the stored rectangle.
-    // Slots saved before per-layout geometry existed leave the window alone, and
-    // data without isMaximized (stock presets, older files) keeps the current
-    // maximized/fullscreen state. Rectangles off every connected screen are
-    // moved onto the primary one.
+    // Restore fullscreen or stored rect (missing isMaximized keeps current state;
+    // off-screen rects move to primary).
     static QRect onScreenRect(QRect rect){
         if(!rect.isValid())return rect;
         const QRect title(rect.x(),rect.y(),rect.width(),qMin(rect.height(),30));
@@ -3649,9 +3608,7 @@ public slots:
             if(maximized && !editorFrame->isMaximized())editorFrame->showMaximized();
         }
     }
-    // controller.cpp:155-176 LoadLayoutFromFile/ImportLayoutFile: an installed
-    // preset restores its window state, names the active slot after itself and
-    // is saved to it. Slots without a preset get the built-in default unsaved.
+    // Installed preset restores state, names and saves to the active slot; empty slots get default unsaved.
     void loadStockLayout(int i){
         QSettings file(stockContentRoot("platform")+QString("/tools/layouts/sfm/layout%1.ini").arg(i),QSettings::IniFormat);
         const QString name=file.value("Name").toString(),path=QString("Layouts_9/%1/").arg(i);
@@ -3752,9 +3709,7 @@ public slots:
     }
     void showTimeline(){workspace->open(PanelWorkspace::Timeline);}
     void editorMode(int n){
-        // ShowEditorTab_9a820 (sfm_controller_r1b.cpp:7-17): the recording
-        // state only switches when it differs; the active editor's F-key
-        // just shows the Timeline page and playback keeps running.
+        // Only switch recording state when it differs; re-pressing active tab keeps playback running.
         if(n==timeline->mode){showTimeline();modes->button(n)->setChecked(true);return;}
         pause();showTimeline();modes->button(n)->setChecked(true);
         if(n==1 || n==2){preferMotionEditor=n==1;refreshRecordHint();}
@@ -4243,8 +4198,7 @@ public slots:
     }
     void back(){seek(s.frame-1);}
     void forward(){seek(s.frame+1);}
-    // CQSFMController::ToggleMute_a09c0 also sets the engine "volume" convar.
-    // Unlike retail's fixed 1.0, unmuting restores the volume it replaced.
+    // Also toggles engine "volume" convar; unmuting restores the previous level.
     void muteToggle(){
         sound();
         if(!consoleService.submit)return;
@@ -4567,7 +4521,6 @@ private:
 #include "viewport_still.inl"
 #include "movie_export_controls.inl"
 public slots:
-    void workshopPackage(){pause();packageWorkshopFiles(this);}
     void exportMovie(){movieExportDialog();}
     void exportPoster(){posterExportDialog();}
     void copyViewportImage(){copyViewportFrame();}
@@ -5058,7 +5011,9 @@ void QtStartHome(){
 }
 void QtCloseSession(){
     if(!window)return;
-    SessionRecovery::finish();
+    // The host also closes here when neither session could be loaded. Keep
+    // the recovery notice then: unsaved edits exist only in the autosave.
+    if(window->closeRequested)SessionRecovery::finish();
     const auto map=s.map;
     window->settings.setValue("SessionFolder",QFileInfo(s.file).absolutePath());
     for(auto shell:releaseSessionViews())delete shell;
@@ -5141,9 +5096,7 @@ const char *QtCurrentPath(){
     auto &request=ClipHistory::journal.pending;
     path=(request.action?request.rollback.path():s.file).toLocal8Bit();return path.isEmpty()?nullptr:path.constData();
 }
-// The document a File > Open (or Recent, Session Home) request names, for
-// QtOpenError's retail "Document was not opened" box. Empty for close and
-// structural undo/redo reloads.
+// Target document path for "Document was not opened" error; empty on close/undo reloads.
 static QString openErrorDocument;
 const char *QtPendingSession(const char **map,int *frame,const char **operation,const char **document){
     if(sessionHome){
@@ -5489,9 +5442,8 @@ bool QtPump(EditorRequest &request){
                                          request.previewOffset!=oldOffset))))
         ++s.revision;
     if(request.edgeClip)request.refine=request.stereoFlip=request.showViewTargets=false;
-    // moviedoc.cpp:15560-15567: the focal plane, a focal-distance drag or the
-    // Alt pivot depth plane keep the interactive view at one sample (no
-    // progressive refinement or motion blur); re-render once as it engages.
+    // Focal plane, focal-distance drag, or Alt pivot plane keep interactive view
+    // at 1 sample (no PR/motion blur); re-render once when engaging.
     {
         static bool focalGate=false;
         const bool gate=!request.exporting && (window->viewport->showingFocalPlane() || window->secondary->showingFocalPlane());

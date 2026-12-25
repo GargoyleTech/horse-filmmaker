@@ -133,6 +133,9 @@ void C3DCameraTool::Paint()
 	if ( m_bSelecting == false )
 		return;
 
+	// A shot change since the last ToolThink deletes the puppets
+	UpdatePuppetList();
+
 	// Display locators for all of the selecatable puppets
 	int nPuppets = m_PuppetList.Count();
 	for ( int iPuppet = 0; iPuppet < nPuppets; ++iPuppet )
@@ -161,6 +164,7 @@ void C3DCameraTool::OnMousePressed( MouseCode code )
 
 	if ( m_bSelecting  )
 	{
+		UpdatePuppetList();
 		if ( m_pHighlightPuppet )
 		{
 			CDmeDag *pDag = m_pHighlightPuppet->GetDmeModel();
@@ -219,11 +223,16 @@ void C3DCameraTool::UpdatePuppetList()
 {
 	CMovieDoc *pMovieDoc = m_pArea->GetDocument();
 
+	int nPuppets = pMovieDoc ? pMovieDoc->GetPuppetCount() : 0;
+	m_PuppetList.SetCount( nPuppets );
 	if ( pMovieDoc )
 	{
-		int nPuppets = pMovieDoc->GetPuppetCount();
-		m_PuppetList.SetCount( nPuppets );
 		pMovieDoc->GetPuppets( m_PuppetList.Base(), m_PuppetList.Count() );
+	}
+
+	if ( m_PuppetList.Find( m_pHighlightPuppet ) == m_PuppetList.InvalidIndex() )
+	{
+		m_pHighlightPuppet = NULL;
 	}
 }
 

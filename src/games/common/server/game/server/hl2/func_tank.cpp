@@ -2034,7 +2034,8 @@ void CFuncTank::AimFuncTankAtTarget( void )
 
 		if ( m_spawnflags & SF_TANK_LINEOFSIGHT )
 		{
-			AI_TraceLine( barrelEnd, pTarget->WorldSpaceCenter(), MASK_SHOT, this, COLLISION_GROUP_NONE, &tr );
+			// There is no target entity when we've been told to aim at a position
+			AI_TraceLine( barrelEnd, pTarget ? pTarget->WorldSpaceCenter() : worldTargetPosition, MASK_SHOT, this, COLLISION_GROUP_NONE, &tr );
 
 			if ( tr.fraction == 1.0f || (tr.m_pEnt && tr.m_pEnt == pTarget) )
 			{
@@ -4227,7 +4228,7 @@ void CFuncTankCombineCannon::FuncTankPostThink()
 
 			Vector vecTargetPosition = GetTargetPosition();
 			CBasePlayer *pPlayer = AI_GetSinglePlayer();
-			Vector vecToPlayer = pPlayer->WorldSpaceCenter() - GetAbsOrigin();
+			Vector vecToPlayer = pPlayer ? pPlayer->WorldSpaceCenter() - GetAbsOrigin() : vec3_origin;
 			vecToPlayer.NormalizeInPlace();
 
 			bool bHarass = false;
@@ -4373,7 +4374,7 @@ void CFuncTankCombineCannon::Fire( int bulletCount, const Vector &barrelEnd, con
 void CFuncTankCombineCannon::MakeTracer( const Vector &vecTracerSrc, const trace_t &tr, int iTracerType )
 {
 	// If the shot passed near the player, shake the screen.
-	if( AI_IsSinglePlayer() )
+	if( AI_GetSinglePlayer() )
 	{
 		Vector vecPlayer = AI_GetSinglePlayer()->EyePosition();
 

@@ -1,8 +1,4 @@
-// Persistent telemetry lives alongside QStatusBar's temporary hints.
-// CQTabbedMainStatusBar (0x6feca0) shows one permanent group,
-// "[ Mem: n MB | Game: n | fps: n/n | Sample: n of n ]", built from
-// fixed-size literal labels and right-aligned fixed-width value labels sized
-// from template strings, so the readout never jitters as values change.
+// Persistent telemetry group "[ Mem | Game | fps | Sample ]" with fixed-width value labels.
 class EditorStatusBar final : public QStatusBar {
     QLabel *memory,*memoryUnit,*game,*fps,*frameRate,*samples,*build;
     QString gameType;
@@ -66,10 +62,7 @@ class EditorStatusBar final : public QStatusBar {
         const QString text=parts.join(QStringLiteral(" | "));
         build->setText(QStringLiteral("[ %1 ]").arg(text));
     }
-    // Retail warns above 2500 MB on a 64-bit OS, the address-space limit of
-    // the 32-bit large-address-aware process. A 64-bit process is limited by
-    // physical memory instead, so warn at three quarters of installed RAM and
-    // never below the retail threshold.
+    // Warn at 75% of installed RAM, floored at the 32-bit 2500 MB threshold.
     static double warningThreshold(){
         MEMORYSTATUSEX status={};
         status.dwLength=sizeof(status);

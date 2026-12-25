@@ -348,6 +348,11 @@ void C_ClientRagdoll::OnRestore( void )
 	RagdollSetupAnimatedFriction( physenv, pRagdollT, GetModelIndex() );
 
 	m_pRagdoll->BuildRagdollBounds( this );
+	m_bClientSideRagdoll = true;
+
+	// As CRagdoll::Init() leaves it: debris that traces hit
+	SetCollisionGroup( COLLISION_GROUP_DEBRIS );
+	AddEFlags( EFL_USE_PARTITION_WHEN_NOT_SOLID );
 
 	// UNDONE: The shadow & leaf system cleanup should probably be in C_BaseEntity::OnRestore()
 	// this must be recomputed because the model was NULL when this was set up
@@ -368,7 +373,7 @@ void C_ClientRagdoll::OnRestore( void )
 	
 	BaseClass::OnRestore();
 
-	RagdollMoved();
+	VPhysicsUpdate( VPhysicsGetObject() );
 }
 
 void C_ClientRagdoll::ImpactTrace( trace_t *pTrace, int iDamageType, char *pCustomImpactName )
@@ -559,7 +564,7 @@ void C_ClientRagdoll::ClientThink( void )
 		return;
 	}
 
-	if ( g_debug_ragdoll_visualize.GetBool() )
+	if ( m_pRagdoll && g_debug_ragdoll_visualize.GetBool() )
 	{
 		Vector vMins, vMaxs;
 			
@@ -993,6 +998,31 @@ void C_BaseAnimating::UnlockStudioHdr()
 
 
 
+// True if any mesh requires software skinning (no vertex buffer, so fast path can't draw it).
+static bool NeedsSoftwareSkinning( const model_t *pModel, const CStudioHdr *pHdr )
+{
+	if ( pHdr->numbodyparts() == 0 )
+		return false;
+
+	const studiohwdata_t *pHardwareData = mdlcache->GetHardwareData( modelinfo->GetCacheHandle( pModel ) );
+	if ( !pHardwareData )
+		return true;
+
+	for ( int nLOD = pHardwareData->m_RootLOD; nLOD < pHardwareData->m_NumLODs; ++nLOD )
+	{
+		for ( int nMesh = 0; nMesh < pHardwareData->m_NumStudioMeshes; ++nMesh )
+		{
+			const studiomeshdata_t &mesh = pHardwareData->m_pLODs[nLOD].m_pMeshData[nMesh];
+			for ( int nGroup = 0; nGroup < mesh.m_NumGroup; ++nGroup )
+			{
+				if ( !( mesh.m_pMeshGroup[nGroup].m_Flags & MESHGROUP_IS_HWSKINNED ) )
+					return true;
+			}
+		}
+	}
+	return false;
+}
+
 CStudioHdr *C_BaseAnimating::OnNewModel()
 {
 	BaseClass::OnNewModel();
@@ -1027,7 +1057,7 @@ CStudioHdr *C_BaseAnimating::OnNewModel()
 	m_bIsStaticProp = ( hdr->flags() & STUDIOHDR_FLAGS_STATIC_PROP ) ? true : false;
 
 	// Can we use the model fast path?
-	m_bCanUseFastPath = !modelinfo->ModelHasMaterialProxy( GetModel() );
+	m_bCanUseFastPath = !modelinfo->ModelHasMaterialProxy( GetModel() ) && !NeedsSoftwareSkinning( GetModel(), hdr );
 
 	InvalidateBoneCache();
 	if ( m_pBoneMergeCache )
@@ -1074,12 +1104,13 @@ CStudioHdr *C_BaseAnimating::OnNewModel()
 
 	}
 
-	Assert( hdr->GetNumPoseParameters() <= ARRAYSIZE( m_flPoseParameter ) );
+	// The merged count of a model and its include models is not limited to the array size
+	int poseParameterCount = MIN( hdr->GetNumPoseParameters(), ARRAYSIZE( m_flPoseParameter ) );
 
-	m_iv_flPoseParameter.SetMaxCount( gpGlobals->curtime, hdr->GetNumPoseParameters() );
+	m_iv_flPoseParameter.SetMaxCount( gpGlobals->curtime, poseParameterCount );
 	
 	int i;
-	for ( i = 0; i < hdr->GetNumPoseParameters() ; i++ )
+	for ( i = 0; i < poseParameterCount ; i++ )
 	{
 		const mstudioposeparamdesc_t &Pose = hdr->pPoseParameter( i );
 		m_iv_flPoseParameter.SetLooping( Pose.loop != 0.0f, i );
@@ -1344,7 +1375,7 @@ float C_BaseAnimating::GetPoseParameterRaw( int iPoseParameter )
 	if ( pStudioHdr->GetNumPoseParameters() < iPoseParameter )
 		return 0.0f;
 
-	if ( iPoseParameter < 0 )
+	if ( iPoseParameter < 0 || iPoseParameter >= MAXSTUDIOPOSEPARAM )
 		return 0.0f;
 
 	return m_flPoseParameter[iPoseParameter];
@@ -1358,7 +1389,8 @@ void C_BaseAnimating::GetPoseParameters( CStudioHdr *pStudioHdr, float poseParam
 
 	// interpolate pose parameters
 	int i;
-	for( i=0; i < pStudioHdr->GetNumPoseParameters(); i++)
+	int nCount = MIN( pStudioHdr->GetNumPoseParameters(), MAXSTUDIOPOSEPARAM );
+	for( i=0; i < nCount; i++)
 	{
 		poseParameter[i] = m_flPoseParameter[i];
 	}
@@ -3352,6 +3384,19 @@ bool C_BaseAnimating::HitboxToWorldTransforms( matrix3x4_t *pHitboxToWorld[MAXST
 bool C_BaseAnimating::OnPostInternalDrawModel( ClientModelRenderInfo_t *pInfo )
 {
 	return true;
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: The memory for the weights is not cleared. Entities that don't
+//			control the flexes of their model leave all of them at rest.
+//-----------------------------------------------------------------------------
+void C_BaseAnimating::SetupWeights( const matrix3x4_t *pBoneToWorld, int nFlexWeightCount, float *pFlexWeights, float *pFlexDelayedWeights )
+{
+	memset( pFlexWeights, 0, nFlexWeightCount * sizeof(float) );
+	if ( pFlexDelayedWeights )
+	{
+		memset( pFlexDelayedWeights, 0, nFlexWeightCount * sizeof(float) );
+	}
 }
 
 //----------------------------------------------------------------------------
@@ -6188,7 +6233,9 @@ int C_BaseAnimating::LookupPoseParameter( CStudioHdr *pstudiohdr, const char *sz
 	if ( !pstudiohdr )
 		return -1;	
 
-	for (int i = 0; i < pstudiohdr->GetNumPoseParameters(); i++)
+	// Parameters past the limit have no storage, treat them as missing
+	int nCount = MIN( pstudiohdr->GetNumPoseParameters(), MAXSTUDIOPOSEPARAM );
+	for (int i = 0; i < nCount; i++)
 	{
 		if (stricmp( pstudiohdr->pPoseParameter( i ).pszName(), szName ) == 0)
 		{
@@ -6217,7 +6264,7 @@ float C_BaseAnimating::SetPoseParameter( CStudioHdr *pStudioHdr, int iParameter,
 
 	Assert( IsFinite( flValue ) );
 
-	if ( iParameter >= 0 )
+	if ( iParameter >= 0 && iParameter < MAXSTUDIOPOSEPARAM )
 	{
 		float flNewValue;
 		flValue = Studio_SetPoseParameter( pStudioHdr, iParameter, flValue, flNewValue );
@@ -6241,7 +6288,7 @@ float C_BaseAnimating::GetPoseParameter( int iParameter )
 		return 0.0f;
 	}
 
-	if ( iParameter >= 0 )
+	if ( iParameter >= 0 && iParameter < MAXSTUDIOPOSEPARAM )
 	{
 		return Studio_GetPoseParameter( pStudioHdr, iParameter, m_flPoseParameter[ iParameter ] );
 	}
@@ -6845,7 +6892,8 @@ LocalFlexController_t C_BaseAnimating::GetNumFlexControllers( void )
 	if (! pstudiohdr)
 		return LocalFlexController_t(0);
 
-	return pstudiohdr->numflexcontrollers();
+	// the weight arrays only have room for this many
+	return MIN( pstudiohdr->numflexcontrollers(), LocalFlexController_t(MAXSTUDIOFLEXCTRL) );
 }
 
 const char *C_BaseAnimating::GetFlexDescFacs( int iFlexDesc )

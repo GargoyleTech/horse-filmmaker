@@ -5,6 +5,8 @@
 //=============================================================================
 
 #include "cbase.h"
+#include "moviedoc.h"
+#include "moviemaker.h"	// must come before ClipEditorTimelinePage.h, which pulls in an older CIFMTool with a different vtable
 #include "AnimSetPresetFaderPanel.h"
 #include "AnimationSetEditor.h"
 #include "ClipEditorTimelinePage.h"
@@ -12,8 +14,6 @@
 #include "toolframework/ienginetool.h"
 #include "vgui/ILocalize.h"
 #include "vgui/ISystem.h"
-#include "moviedoc.h"
-#include "moviemaker.h"
 #include "AnimSetAttributeSliderPanel.h"
 #include "AnimationSetEditorController.h"
 #include "animsettimelineoverlaypanel.h"

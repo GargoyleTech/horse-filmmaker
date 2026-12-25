@@ -1,7 +1,5 @@
-// A split inside a native spline changes its neighbors even when every
-// original control point stays put. Find independent seams on either side,
-// retain the untouched controls beyond them, and reconstruct the intervening
-// playback from the original session before publishing any drag preview.
+// Reconstruct a spline span between stable seams from the original session
+// before publishing a drag preview so untouched neighbors stay intact.
 static bool prepareMotionSpan(const QtLog &log,int width,Samples &keys,int lo,int hi,SampleMask &mask,int &budget){
     if(lo>hi || lo<=INT_MIN+1 || hi>=INT_MAX-1 || budget<0)return false;
     const bool curved=log.sampleCurve || log.sampleTransform;

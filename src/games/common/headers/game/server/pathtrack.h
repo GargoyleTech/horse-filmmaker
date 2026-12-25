@@ -69,9 +69,9 @@ public:
 	TrackOrientationType_t GetOrientationType();
 	QAngle GetOrientation( bool bForwardDir );
 
-	CPathTrack	*m_pnext;
-	CPathTrack	*m_pprevious;
-	CPathTrack	*m_paltpath;
+	CHandle<CPathTrack>	m_pnext;
+	CHandle<CPathTrack>	m_pprevious;
+	CHandle<CPathTrack>	m_paltpath;
 
 	float GetRadius() const { return m_flRadius; }
 

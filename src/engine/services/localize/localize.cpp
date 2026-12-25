@@ -1189,7 +1189,7 @@ void CLocalize::ConstructString(wchar_t *unicodeOutput, int unicodeBufferSizeInB
 	//assume both are 0 terminated?
 	int unicodeBufferSize = unicodeBufferSizeInBytes / sizeof(wchar_t);
 
-	while ( *searchPos != '\0' && unicodeBufferSize > 0 )
+	while ( *searchPos != '\0' && unicodeBufferSize > 1 )
 	{
 		bool shouldAdvance = true;
 
@@ -1496,7 +1496,7 @@ void ConstructStringKeyValuesInternal_Impl( T *unicodeOutput, int unicodeBufferS
 	//assume both are 0 terminated?
 	int unicodeBufferSize = unicodeBufferSizeInBytes / sizeof(T);
 
-	while ( *formatString != '\0' && unicodeBufferSize > 0 )
+	while ( *formatString != '\0' && unicodeBufferSize > 1 )
 	{
 		bool shouldAdvance = true;
 

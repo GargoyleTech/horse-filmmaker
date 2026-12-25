@@ -232,7 +232,7 @@ static void KVLeak( char const *fmt, ... )
     Q_vsnprintf(data, sizeof( data ), fmt, argptr);
     va_end(argptr);
 
-	Msg( data );
+	Msg( "%s", data );
 }
 
 //-----------------------------------------------------------------------------

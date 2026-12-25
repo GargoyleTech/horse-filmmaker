@@ -24,7 +24,6 @@
 #else
 #error
 #endif
-#include "appframework/ilaunchermgr.h"
 
 #include "igame.h"
 #include "cl_main.h"

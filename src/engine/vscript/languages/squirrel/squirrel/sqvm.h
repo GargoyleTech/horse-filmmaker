@@ -5,6 +5,8 @@
 #include "sqopcodes.h"
 #include "sqobject.h"
 #define MAX_NATIVE_CALLS 100
+#define MAX_SCRIPT_CALLS 10000	// an endless recursion would only end when the memory is used up
+#define MAX_NESTED_EXECUTES 250	// a thread can call another one, and each has its own native calls
 #define MIN_STACK_OVERHEAD 10
 
 #define SQ_SUSPEND_FLAG -666
@@ -35,6 +37,7 @@ typedef int (*SQQuerySuspendFn)( HSQUIRRELVM );
 
 #define _INLINE 
 
+// A call can grow the stack and so move it: don't keep a reference to a slot across a metamethod
 #define STK(a) _stack._vals[_stackbase+(a)]
 #define TARGET _stack._vals[_stackbase+arg0]
 
@@ -116,9 +119,10 @@ public:
 	//return true if the loop is finished
 	bool FOREACH_OP(SQObjectPtr &o1,SQObjectPtr &o2,SQObjectPtr &o3,SQObjectPtr &o4,SQInteger arg_2,int exitpos,int &jump);
 	bool DELEGATE_OP(SQObjectPtr &trg,SQObjectPtr &o1,SQObjectPtr &o2);
-	_INLINE bool LOCAL_INC(SQInteger op,SQObjectPtr &target, SQObjectPtr &a, SQObjectPtr &incr);
-	_INLINE bool PLOCAL_INC(SQInteger op,SQObjectPtr &target, SQObjectPtr &a, SQObjectPtr &incr);
-	_INLINE bool DerefInc(SQInteger op,SQObjectPtr &target, SQObjectPtr &self, SQObjectPtr &key, SQObjectPtr &incr, bool postfix);
+	//target and a are stack slots
+	_INLINE bool LOCAL_INC(SQInteger op,SQInteger target, SQInteger a, SQObjectPtr &incr);
+	_INLINE bool PLOCAL_INC(SQInteger op,SQInteger target, SQInteger a, SQObjectPtr &incr);
+	_INLINE bool DerefInc(SQInteger op,SQInteger target, SQObjectPtr &self, SQObjectPtr &key, SQObjectPtr &incr, bool postfix);
 	void PopVarArgs(VarArgs &vargs);
 	void ClearStack(SQInteger last_top);
 #ifdef _DEBUG_DUMP
@@ -126,7 +130,7 @@ public:
 #endif
 
 #ifndef NO_GARBAGE_COLLECTOR
-	void Mark(SQCollectable **chain);
+	void MarkContents(SQCollectable **chain);
 #endif
 	void Iterate( CSQStateIterator *pIterator );
 
@@ -137,7 +141,7 @@ public:
 		_callsstack = &_callstackdata[0];
 		_alloccallsstacksize = newsize;
 	}
-	void Release(){ sq_delete(this,SQVM); } //does nothing
+	void Destroy(){ sq_delete(this,SQVM); } //does nothing
 ////////////////////////////////////////////////////////////////////////////
 	//stack functions for the api
 	void Remove(SQInteger n);
@@ -177,7 +181,6 @@ public:
 	CallInfo *ci;
 	void *_foreignptr;
 	//VMs sharing the same state
-	SQSharedState *_sharedstate;
 	SQInteger _nnativecalls;
 	//suspend infos
 	SQBool _suspended;

@@ -565,7 +565,7 @@ void CDmxAttribute::GetArrayValue( DmAttributeType_t type, void *pDest, int nDat
 	Assert( nDataTypeSize <= nSrcStride );
 	nDataTypeSize = MIN( nDataTypeSize, nSrcStride );
 
-	int nSrcArrayLength = GetArrayCount();
+	int nSrcArrayLength = MIN( GetArrayCount(), nDestArrayLength );
 	const void *pSrc = GetArrayBase();
 	if ( nSrcArrayLength && pSrc )
 	{

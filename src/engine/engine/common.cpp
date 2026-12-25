@@ -185,10 +185,14 @@ skipwhite:
 			if (c=='\"' || !c)
 			{
 				com_token[len] = 0;
-				return data;
+				// an unclosed quote ends at the terminator, don't step past it
+				return c ? data : data - 1;
 			}
-			com_token[len] = c;
-			len++;
+			if ( len < COM_TOKEN_MAX_LENGTH - 1 )
+			{
+				com_token[len] = c;
+				len++;
+			}
 		}
 	}
 
@@ -204,9 +208,12 @@ skipwhite:
 // parse a regular word
 	do
 	{
-		com_token[len] = c;
+		if ( len < COM_TOKEN_MAX_LENGTH - 1 )
+		{
+			com_token[len] = c;
+			len++;
+		}
 		data++;
-		len++;
 		c = *data;
 		if ( IN_CHARACTERSET( *breaks, c ) )
 			break;
@@ -304,6 +311,10 @@ Returns 1 if additional data is waiting to be processed on this line
 int COM_TokenWaiting( const char *buffer )
 {
 	const char *p;
+
+	// COM_Parse returns NULL at the end of the data
+	if ( !buffer )
+		return 0;
 
 	p = buffer;
 	while ( *p && *p!='\n')

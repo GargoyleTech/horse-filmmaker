@@ -106,11 +106,7 @@ static bool reviewDownload(QWidget *parent,const QString &id,const QString &acco
     }
     return result==QDialog::Accepted && installed;
 }
-// Retail CQWorkshopController runs OnNoRequestsLeft_1b97e0 and then _1b6450
-// once its Steam requests drain. The x64 editor only contacts Steam when the
-// user asks, so both offers follow a successful Read Steam Lists. Retail drops
-// queued ids once shown. Here each id is offered once until the next explicit
-// Read/Refresh Steam Lists.
+// After Read Steam Lists, offer each queued id once until the next Read/Refresh.
 static QSet<QString> offeredDownloads,offeredRemovals;
 static QString nativeMetadata(){
     return QDir::cleanPath(QCoreApplication::applicationDirPath()+"/workshop/metadata");
@@ -232,9 +228,7 @@ static Retirement planRetire(const QString &id){
     plan.files<<dat.absoluteFilePath();
     return plan;
 }
-// OnNoRequestsLeft_1b6450 over the ids gathered by OnSubscribedFilesEnumerated
-// (0x1b6fc0) and OnFileNotFound (0x1b6cd0). Retail deletes the files. The x64
-// editor moves them to the Recycle Bin and never falls back to deletion.
+// Moves unsubscribed/missing workshop files to the Recycle Bin (never hard-deletes).
 static int removalQueue(QWidget *parent,const QJsonObject &subscribed){
     static bool inside=false;
     if(inside)return 0;

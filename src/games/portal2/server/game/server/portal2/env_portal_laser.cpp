@@ -83,8 +83,8 @@ BEGIN_DATADESC( CPortalLaser )
 	DEFINE_FIELD( m_hReflector,			FIELD_EHANDLE ),
 	DEFINE_FIELD( m_pParentLaser,		FIELD_CLASSPTR ),
 	DEFINE_FIELD( m_pChildLaser,		FIELD_CLASSPTR ),
-	DEFINE_AUTO_ARRAY( m_pSoundProxy,	FIELD_CLASSPTR ),
-	DEFINE_FIELD( m_pPlacementHelper,	FIELD_CLASSPTR ),
+	DEFINE_AUTO_ARRAY( m_pSoundProxy,	FIELD_EHANDLE ),
+	DEFINE_FIELD( m_pPlacementHelper,	FIELD_EHANDLE ),
 	DEFINE_FIELD( m_iLaserAttachment,	FIELD_INTEGER ),
 	DEFINE_KEYFIELD( m_ModelName,		FIELD_MODELNAME, "model" ),
 	DEFINE_KEYFIELD( m_bStartOff,		FIELD_BOOLEAN,	"StartState" ),
@@ -309,6 +309,13 @@ void CPortalLaser::UpdateOnRemove( void )
 
 	// turn off the laser so the sprites and beam disappear
 	TurnOff();
+
+	// A map can remove a reflected laser on its own, its parent must not keep it then
+	if ( m_pParentLaser && m_pParentLaser->m_pChildLaser == this )
+	{
+		m_pParentLaser->m_pChildLaser = NULL;
+	}
+	m_pParentLaser = NULL;
 
 	BaseClass::UpdateOnRemove();
 }
@@ -1255,7 +1262,10 @@ void CPortalLaser::UpdateNextLaser( const Vector& vecStart, const Vector& vecDir
 		CPropWeightedCube* pCube = assert_cast< CPropWeightedCube* >( pReflector );
 		m_pChildLaser->m_hReflector = pCube;
 		m_pChildLaser->m_bFromReflectedCube = true;
-		pCube->SetLaser( m_pChildLaser );
+		if ( pCube )
+		{
+			pCube->SetLaser( m_pChildLaser );
+		}
 		m_pChildLaser->TurnOnGlow();
 		m_pChildLaser->m_pParentLaser = this;
 
@@ -1266,10 +1276,13 @@ void CPortalLaser::UpdateNextLaser( const Vector& vecStart, const Vector& vecDir
 	}
 	else
 	{
-		// release the laser from the old cube
+		// release the laser from the old cube, if it still exists
 		CBaseEntity *pOldReflector = m_pChildLaser->m_hReflector.Get();
 		CPropWeightedCube* pOldCube = assert_cast< CPropWeightedCube* >( pOldReflector );
-		pOldCube->SetLaser( NULL );
+		if ( pOldCube )
+		{
+			pOldCube->SetLaser( NULL );
+		}
 
 		m_pChildLaser->TurnOffGlow();
 		m_pChildLaser->m_hReflector = pReflector;
@@ -1278,7 +1291,10 @@ void CPortalLaser::UpdateNextLaser( const Vector& vecStart, const Vector& vecDir
 
 		// set laser for new parent
 		CPropWeightedCube* pNewCube = assert_cast< CPropWeightedCube* >( pReflector );
-		pNewCube->SetLaser( m_pChildLaser );
+		if ( pNewCube )
+		{
+			pNewCube->SetLaser( m_pChildLaser );
+		}
 	}
 
 	m_pChildLaser->m_bAutoAimEnabled = m_bAutoAimEnabled;
@@ -1604,7 +1620,10 @@ void CPortalLaser::StrikeThink( void )
 		if ( pTwin /*FIXME: Bring this back for DLC2 && sv_schrodinger_laser_world_aligned.GetBool()*/ )
 		{
 			m_bUseParentDir = true;
-			m_angParentAngles = m_pParentLaser->m_angPortalExitAngles;
+			if ( m_pParentLaser )
+			{
+				m_angParentAngles = m_pParentLaser->m_angPortalExitAngles;
+			}
 			AngleVectors( m_angParentAngles, &vecDir );
 		}
 		else

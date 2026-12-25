@@ -14,14 +14,10 @@
         const int start=attached?0:binding.tick(binding.film,qRound(frame*10000./s.fps));
 
         pause();
-        // AddEffectClip 0x17cf60 names its undo "Create %s Clip" with the FX
-        // clip type; the attached film overlay commands are x64 additions.
+        // Undo name is "Create %s Clip" for FX clip types.
         QString label=trigger?tr("Add Command Trigger"):remove?tr("Remove Material Overlay"):
             attached?tr("Add Material Overlay Effect"):tr("Create %1 Clip").arg(QStringLiteral("DmeMaterialOverlayFXClip"));
-        // AddEffectClip lists every registered FX clip type through the stock
-        // list dialog 0x6d47d0 (title and settings group "Select Effect",
-        // sorted, no filter, single selection). The material browser after
-        // a Material Overlay pick is an x64 addition: retail leaves it blank.
+        // FX clip list ("Select Effect", sorted, single select); material browser opens for Material Overlay.
         QByteArray fxType="DmeMaterialOverlayFXClip";
         if(!trigger && !remove && !attached){
             static const char *const types[][2]={
@@ -34,8 +30,6 @@
             const int typeCount=int(sizeof(types)/sizeof(types[0]));
             QStandardItemModel model(typeCount,1);
             for(int i=0;i<typeCount;++i){
-                // The x64 runtime (overlays.cpp) renders every type, so the
-                // labels match retail.
                 auto item=new QStandardItem(tr(types[i][1]));
                 item->setData(i,Qt::UserRole+1);item->setEditable(false);
                 model.setItem(i,0,item);
@@ -191,16 +185,13 @@
         QApplication::restoreOverrideCursor();
         if(!error.isEmpty())QMessageBox::warning(this,label,error);
     }
-    // Add Overlay Clip (ImportOverlays, action 0x128) runs
-    // CQVMTPickerDialogHelper::AddOverlayToTrack (dialogs_qt/vmthelper.cpp):
-    // a duration prompt, then a material picker. Each material becomes a new
-    // film clip at the head. See SessionFile::addOverlayClips.
+    // Prompts for duration then materials; each becomes a film clip at the head.
     void importOverlayClips(int frame){
         if(movie || openRequested || frame<0 || frame>=s.count || !(s.fps>0))return;
         pause();
         const QString label=tr("Add Overlays");
         bool ok=false;
-        // Retail allows 0 seconds. A film clip needs a positive duration here.
+        // Film clips require positive duration.
         const double seconds=QInputDialog::getDouble(this,tr("Enter clip duration"),tr("Duration (sec):"),
             5.0,0.001,99999.0,3,&ok,Qt::Dialog|Qt::WindowTitleHint|Qt::CustomizeWindowHint);
         if(!ok || movie || openRequested)return;
@@ -208,10 +199,7 @@
         if(span<=0)return;
         GoboPicker picker(this,{},true,1);
         picker.setWindowTitle(tr("Select overlay material(s)"));
-        // GoboPicker's split hint and its "%n shot(s)" count describe Add Overlay
-        // (one shot split by materials). Match the hint through GoboPicker's own
-        // tr() so a translated UI matches too, then hide the count label that
-        // precedes it in the same layout: here there is no shot to split.
+        // Match GoboPicker's split hint (via tr()) and hide it with the preceding count label.
         const QString splitHint=GoboPicker::tr("Extra materials split the last shot. If there are fewer materials than shots, the last material repeats.");
         std::function<QLayout*(QLayout*,QWidget*)> owner=[&](QLayout *l,QWidget *w)->QLayout*{
             if(!l)return nullptr;

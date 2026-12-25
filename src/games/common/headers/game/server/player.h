@@ -604,6 +604,17 @@ public:
 	CNavArea *GetLastKnownArea( void ) const		{ return m_lastNavArea; }		// return the last nav area the player occupied - NULL if unknown
 	const char *GetLastKnownPlaceName( void ) const	{ return m_szLastPlaceName; }	// return the last nav place name the player occupied
 
+	// the base class only clears its own m_lastNavArea
+	virtual void OnNavAreaRemoved( CNavArea *removedArea )
+	{
+		if ( m_lastNavArea == removedArea )
+		{
+			m_lastNavArea = NULL;
+		}
+
+		BaseClass::OnNavAreaRemoved( removedArea );
+	}
+
 	virtual void			CheckChatText( char *p, int bufsize ) {}
 
 	virtual void			CreateRagdollEntity( void ) { return; }

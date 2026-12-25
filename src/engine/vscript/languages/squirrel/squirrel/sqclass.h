@@ -57,13 +57,13 @@ public:
 	bool SetAttributes(const SQObjectPtr &key,const SQObjectPtr &val);
 	bool GetAttributes(const SQObjectPtr &key,SQObjectPtr &outval);
 	void Lock() { _locked = true; if(_base) _base->Lock(); }
-	void Release() { 
+	void Destroy() { 
 		if (_hook) { _hook(_typetag,0);}
 		sq_delete(this, SQClass);	
 	}
 	void Finalize();
 #ifndef NO_GARBAGE_COLLECTOR
-	void Mark(SQCollectable ** );
+	void MarkContents(SQCollectable ** );
 #endif
 	void Iterate( CSQStateIterator *pIterator );
 
@@ -132,7 +132,7 @@ public:
 		}
 		return false;
 	}
-	void Release() {
+	void Destroy() {
 		SQ_VALIDATE_REF_COUNT( this );
 		_uiRef++;
 		if (_hook) { _hook(_userpointer,0);}
@@ -145,7 +145,7 @@ public:
 	}
 	void Finalize();
 #ifndef NO_GARBAGE_COLLECTOR 
-	void Mark(SQCollectable ** );
+	void MarkContents(SQCollectable ** );
 #endif
 	void Iterate( CSQStateIterator *pIterator );
 

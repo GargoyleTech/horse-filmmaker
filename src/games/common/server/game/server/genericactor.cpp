@@ -226,6 +226,9 @@ public:
 
 	void SetFlexTarget( LocalFlexController_t flexnum, float value );
 	LocalFlexController_t LookupFlex( const char *szTarget );
+
+	// m_flextarget only has room for this many
+	LocalFlexController_t GetNumFlexControllers( void ) { return MIN( BaseClass::GetNumFlexControllers(), LocalFlexController_t( ARRAYSIZE( m_flextarget ) ) ); }
 };
 
 BEGIN_DATADESC( CFlextalkActor )
@@ -286,11 +289,13 @@ void CFlextalkActor::SetFlexTarget( LocalFlexController_t flexnum, float value )
 	// HACK, for now, consider then linked is named "right_" or "left_"
 	if (strncmp( "right_", GetFlexControllerName( flexnum ), 6 ) == 0)
 	{
-		m_flextarget[flexnum+1] = value2;
+		if (flexnum + 1 < GetNumFlexControllers())
+			m_flextarget[flexnum+1] = value2;
 	}
 	else if (strncmp( "left_", GetFlexControllerName( flexnum ), 5 ) == 0)
 	{
-		m_flextarget[flexnum-1] = value2;
+		if (flexnum > 0)
+			m_flextarget[flexnum-1] = value2;
 	}
 }
 
@@ -325,16 +330,22 @@ void CFlextalkActor::ProcessSceneEvents( void )
 		if (pszExpression && pszExpression[0] == '+' && pszExpression[1] != '\0')
 		{
 			int i;
-			int j = atoi( &pszExpression[1] );
+			int j = clamp( atoi( &pszExpression[1] ), 0, (int)ARRAYSIZE( predef_flexcontroller_values ) - 1 );
 			for (i = 0; i < GetNumFlexControllers(); i++)
 			{
-				m_flextarget[m_flexnum] = 0;
+				if (m_flexnum != -1)
+				{
+					m_flextarget[m_flexnum] = 0;
+				}
 			}
 
 			for (i = 0; i < 35 && predef_flexcontroller_names[i]; i++)
 			{
 				m_flexnum = LookupFlex( predef_flexcontroller_names[i] );
-				m_flextarget[m_flexnum] = predef_flexcontroller_values[j][i];
+				if (m_flexnum != -1)
+				{
+					m_flextarget[m_flexnum] = predef_flexcontroller_values[j][i];
+				}
 				// Msg( "%s %.3f\n", predef_flexcontroller_names[i], predef_flexcontroller_values[j][i] );
 			}
 		}

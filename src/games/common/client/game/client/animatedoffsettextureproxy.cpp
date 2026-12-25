@@ -44,7 +44,9 @@ float CAnimatedOffsetTextureProxy::GetAnimationStartTime( void* pArg )
 //-----------------------------------------------------------------------------
 void CAnimatedOffsetTextureProxy::OnBind( void *pBaseEntity )
 {
-	C_BaseEntity* pEntity = (C_BaseEntity*)pBaseEntity;
+	// Renderers bind the IClientRenderable, which need not belong to an entity
+	IClientRenderable *pRend = (IClientRenderable *)pBaseEntity;
+	C_BaseEntity* pEntity = pRend ? pRend->GetIClientUnknown()->GetBaseEntity() : NULL;
 	
 	if ( pEntity )
 	{

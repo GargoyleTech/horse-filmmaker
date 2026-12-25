@@ -161,7 +161,8 @@ void CPropCrane::Activate( void )
 	BaseClass::Activate();
 
 	// If we load a game, we don't need to set this all up again.
-	if ( m_hCraneMagnet )
+	// The tip is still there when the magnet was removed.
+	if ( m_hCraneMagnet || m_hCraneTip )
 		return;
 
 	// Find our magnet
@@ -404,7 +405,7 @@ bool CPropCrane::CanExitVehicle( CBaseEntity *pEntity )
 void CPropCrane::DrawDebugGeometryOverlays(void) 
 {
 	// Draw if BBOX is on
-	if ( m_debugOverlays & OVERLAY_BBOX_BIT )
+	if ( ( m_debugOverlays & OVERLAY_BBOX_BIT ) && m_hCraneMagnet && m_hCraneTip )
 	{
 		Vector vecPoint = m_hCraneMagnet->GetAbsOrigin();
 		int iIndex = m_hCraneMagnet->LookupAttachment("magnetcable_a");
@@ -596,7 +597,7 @@ void CPropCrane::DriveCrane( int iDriverButtons, int iButtonsPressed, float flNP
 	//Msg("Turn: %f\nExtensionRate: %f\n", m_flTurn, m_flExtensionRate );
 
 	//If we're holding down an attack button, update our state
-	if ( iButtonsPressed & (IN_ATTACK | IN_ATTACK2) )
+	if ( ( iButtonsPressed & (IN_ATTACK | IN_ATTACK2) ) && m_hCraneMagnet && m_hCraneTip )
 	{
 		// If we have something on the magnet, turn the magnet off
 		if ( m_hCraneMagnet->GetTotalMassAttachedObjects() )
@@ -662,6 +663,10 @@ void CPropCrane::RecalculateCraneTip( void )
 //-----------------------------------------------------------------------------
 void CPropCrane::RunCraneMovement( float flTime )
 {
+	// The map can remove the magnet
+	if ( !m_hCraneMagnet || !m_hCraneTip )
+		return;
+
 	if ( m_flExtensionRate )
 	{
 		// Extend / Retract the crane
@@ -754,7 +759,7 @@ void CPropCrane::RunCraneMovement( float flTime )
 //-----------------------------------------------------------------------------
 void CPropCrane::TurnMagnetOn( void )
 {
-	if ( !m_hCraneMagnet->IsOn() )
+	if ( m_hCraneMagnet && !m_hCraneMagnet->IsOn() )
 	{
 		variant_t emptyVariant;
 		m_hCraneMagnet->AcceptInput( "Toggle", this, this, emptyVariant, USE_TOGGLE );
@@ -769,7 +774,7 @@ void CPropCrane::TurnMagnetOn( void )
 //-----------------------------------------------------------------------------
 void CPropCrane::TurnMagnetOff( void )
 {
-	if ( m_hCraneMagnet->IsOn() )
+	if ( m_hCraneMagnet && m_hCraneMagnet->IsOn() )
 	{
 		variant_t emptyVariant;
 		m_hCraneMagnet->AcceptInput( "Toggle", this, this, emptyVariant, USE_TOGGLE );
@@ -784,7 +789,7 @@ void CPropCrane::TurnMagnetOff( void )
 //-----------------------------------------------------------------------------
 const Vector &CPropCrane::GetCraneTipPosition( void )
 {
-	return m_hCraneTip->GetAbsOrigin();
+	return m_hCraneTip ? m_hCraneTip->GetAbsOrigin() : GetAbsOrigin();
 }
 
 //-----------------------------------------------------------------------------

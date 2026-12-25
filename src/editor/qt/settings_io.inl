@@ -1,8 +1,5 @@
-// File > Import / Export settings submenus (retail CQSFMController::ExportSettings_9f240,
-// ImportSettings_9e4b0 and CMovieDoc::ImportRenderSettings / ImportMovieSettings).
-// The export file is an sfm_settings DMX whose node 0 is the settings element, rebuilt
-// byte-for-byte with its original name, type and guid so a re-import keeps the identity.
-// Imported elements instead get new guids so the old and new trees stay distinct.
+// File > Import / Export settings (sfm_settings DMX; node 0 is the settings element).
+// Exports keep name/type/guid; imports allocate new guids.
 #include <QFileDialog>
 #include <QFile>
 #include <QTemporaryFile>

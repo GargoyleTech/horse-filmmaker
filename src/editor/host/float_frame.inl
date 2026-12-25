@@ -1,6 +1,4 @@
-// The retail PFM writer walks the D3D surface in readback order. Keep
-// unclipped RGB from the final combine and alpha from the preceding
-// accumulation. They are independent outputs, even for the same frame.
+// Keep unclipped RGB from final combine and alpha from accumulation as separate outputs.
 bool QtFloatOutputAvailable(){
     return filmResolve.floatOutput();
 }

@@ -433,7 +433,8 @@ void CEnvEffectsScript::ParseNewEffect( void )
 
 	while ( 1 )
 	{
-		ParseToken();
+		if ( !ParseToken() )
+			break;
 
 		// Oops, part of next definition
 		if( IsRootCommand() )
@@ -446,7 +447,9 @@ void CEnvEffectsScript::ParseNewEffect( void )
 		{
 			while ( 1 )
 			{
-				ParseToken();
+				if ( !ParseToken() )
+					break;
+
 				if ( !Q_stricmp( token, "}" ) )
 					break;
 

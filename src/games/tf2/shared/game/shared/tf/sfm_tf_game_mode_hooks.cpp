@@ -1,14 +1,4 @@
-//===========================================================================//
-//
-// Purpose: TF Game Mode hooks (sfm_game_mode_hooks.h), registered by both TF profiles.
-//
-// tf and tf_movies share this unit. The modern TF Game Mode (src/games/tf2/modern and
-// src/games/tf2/inventory: weapon sounds, particle packs, viewmodel weapon attachments, live
-// inventory) is linked only into the tf profile (SFM_TF_GAME); tf_movies keeps the original
-// weapon classes and gets the TF-wide part only. The profile split is CMake's (which sources a
-// target links), so it stays compile-time here, in the game tree, and never in common code.
-//
-//===========================================================================//
+// TF Game Mode hooks, shared by tf (SFM_TF_GAME) and tf_movies.
 
 #include "cbase.h"
 #include "sfm_game_mode_hooks.h"
@@ -83,12 +73,8 @@ public:
 	}
 #endif
 
-	// The TF profiles read only the first particles_manifest.txt, SFM's TF manifest.
-	// ParticleEffectNames is 12 bits (4096 names) in every game, but the tf profile mounts retail
-	// TF2, whose manifest marks most of its .pcf files always-precached; Valve's SDK 2013 TF2
-	// needed a 13-bit table for them, so reading every manifest could overflow the table. Widen
-	// this only after counting the combined always-precached systems (or once particles are
-	// recorded by name, REPORT T0-03); then this override goes and TF reads what every game reads.
+	// Read only SFM's TF manifest: ParticleEffectNames is 12-bit (4096) and retail TF2's
+	// always-precached .pcf list could overflow it.
 	virtual void GetParticleManifests( CUtlVector< CUtlString > &files )
 	{
 		GetParticleManifest( files );
@@ -103,9 +89,7 @@ public:
 #endif
 
 #if defined( SFM_TF_GAME )
-	// Client (CParticleMgr::Init) and server (DLLInit) supplement the same manifest list with the
-	// weapon packs. The client additionally imports the Halloween/items_demo packs (model-event
-	// effects the server never dispatches by name), so the dictionaries are a client superset.
+	// Add weapon packs on both sides; client also imports Halloween/items_demo model-event packs.
 	virtual void OnParticleManifestsParsed( const CUtlVector< CUtlString > &files )
 	{
 		SfmTf::LoadWeaponParticles( &files );
@@ -159,8 +143,6 @@ public:
 	// Tint of the local player's painted wearables (live inventory).
 	virtual uint32 GetRecordedItemTint( C_BaseAnimating *pEntity )
 	{
-		// Trace: calls that reached this override, props of the local player it looked up, and
-		// the non-zero tints it returned (the last one's RGB).
 		++m_nTintCalls;
 		C_BaseEntity *pOwner = pEntity->GetOwnerEntity();
 		if ( !pEntity->IsProp() || !pOwner || pOwner->entindex() != SfmTf::LocalPlayerIndex() )
@@ -222,9 +204,7 @@ public:
 	}
 #endif // CLIENT_DLL
 #else
-	// tf_movies reads only the emitter's base manifest (SFM's tf_movies one, first on its GAME
-	// path), as before: the default (SfmLoadAllSoundScripts) is for Portal 2 and HL2, whose own
-	// manifest now comes first and hides SFM's. The TF profiles' search order is unchanged.
+	// tf_movies uses only its base sound manifest.
 	virtual void OnSoundEmitterInit() {}
 #endif // SFM_TF_GAME
 };
@@ -235,13 +215,7 @@ static CSfmGameModeHooksRegistration s_RegisterTFGameModeHooks( &s_TFGameModeHoo
 #if defined( SFM_TF_GAME ) && !defined( CLIENT_DLL )
 #include "multiplay_gamerules.h"
 
-//-----------------------------------------------------------------------------
-// Modern TF Game Mode skips the waiting-for-players period by default: a listen server with one
-// player would otherwise sit in it on every map load. mp_waitingforplayers_cancel defaults to 1
-// here, and CTeamplayRoundBasedRules::CheckWaitingForPlayers reverts it to its default after each
-// cancel, so it stays in effect for every round. "mp_waitingforplayers_cancel 0" restores waiting.
-// Game systems initialise after the DLL registered its ConVars.
-//-----------------------------------------------------------------------------
+// Default mp_waitingforplayers_cancel to 1 so single-player listen servers skip waiting.
 class CTFSkipWaitingForPlayers : public CAutoGameSystem
 {
 public:

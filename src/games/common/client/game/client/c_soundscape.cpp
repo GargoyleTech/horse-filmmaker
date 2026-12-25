@@ -161,10 +161,10 @@ Vector getVectorFromString(const char *pString)
 	char tempString[128];
 	Q_strncpy( tempString, pString, sizeof(tempString) );
 
-	Vector result;
+	Vector result( 0, 0, 0 );
 	int i = 0;
 	char *token = strtok( tempString, "," );
-	while( token )
+	while( token && i < 3 )
 	{
 		result[i] = atof( token );
 		token = strtok( NULL, "," );
@@ -180,6 +180,11 @@ public:
 	C_SoundscapeSystem()
 	{
 		m_nRestoreFrame = -1;
+		for ( int hh = 0; hh < MAX_SPLITSCREEN_PLAYERS; ++hh )
+		{
+			m_PerUser[ hh ].m_params.soundscapeIndex = -1;
+			m_PerUser[ hh ].m_forcedSoundscapeIndex = -1;
+		}
 	}
 
 	~C_SoundscapeSystem() {}
@@ -254,11 +259,13 @@ public:
 
 		Split_t &slot = GetPerUser(GET_ACTIVE_SPLITSCREEN_SLOT());
 
-		if ( slot.m_forcedSoundscapeIndex )
+		if ( slot.m_forcedSoundscapeIndex >= 0 )
 		{
-			Msg( "- PLAYING DEBUG SOUNDSCAPE: %d [%s]\n", slot.m_forcedSoundscapeIndex, SoundscapeNameByIndex(slot.m_forcedSoundscapeIndex) );
+			const char *pForcedName = SoundscapeNameByIndex(slot.m_forcedSoundscapeIndex);
+			Msg( "- PLAYING DEBUG SOUNDSCAPE: %d [%s]\n", slot.m_forcedSoundscapeIndex, pForcedName ? pForcedName : "none" );
 		}
-		Msg( "- CURRENT SOUNDSCAPE: %d [%s]\n", slot.m_params.soundscapeIndex.Get(), SoundscapeNameByIndex(slot.m_params.soundscapeIndex) );
+		const char *pCurrentName = SoundscapeNameByIndex(slot.m_params.soundscapeIndex);
+		Msg( "- CURRENT SOUNDSCAPE: %d [%s]\n", slot.m_params.soundscapeIndex.Get(), pCurrentName ? pCurrentName : "none" );
 		Msg( "----------------------------------\n\n" );
 	}
 
@@ -495,7 +502,7 @@ KeyValues *C_SoundscapeSystem::SoundscapeByIndex( int index )
 
 const char *C_SoundscapeSystem::SoundscapeNameByIndex( int index )
 {
-	if ( index < m_soundscapes.Count() )
+	if ( m_soundscapes.IsValidIndex(index) )
 	{
 		return m_soundscapes[index]->GetName();
 	}

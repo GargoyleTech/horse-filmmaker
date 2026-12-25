@@ -25,6 +25,12 @@ static int FindSpanningLayerAndSetIntensity( DmeLog_TimeSelection_t &ts, LayerSe
 void CopyPasteData( CUtlVector< KeyValues * > &dstList, const CUtlVector< KeyValues * > &srcList );
 void DestroyPasteData( CUtlVector< KeyValues * > &list );
 
+// The from and to indices are saved separately from the arrays that they refer to
+static bool IsValidArrayIndex( const CDmAttribute *pArrayAttr, int nIndex )
+{
+	CDmrGenericArrayConst array( pArrayAttr );
+	return ( nIndex >= 0 ) && ( nIndex < array.Count() );
+}
 
 
 //-----------------------------------------------------------------------------
@@ -1423,6 +1429,10 @@ void CDmeChannelRecordingMgr::UpdateTimeSelection( const TimeSelection_t &timeSe
 	m_TimeSelection.m_nFalloffInterpolatorTypes[ 1 ] = rightFalloff;
 	m_TimeSelection.m_bInfinite[ 0 ] = bLeftInfinite;
 	m_TimeSelection.m_bInfinite[ 1 ] = bRightInfinite;
+
+	// Undo doesn't recreate the modification layer while the layer is disabled
+	if ( m_pModificationLayer == NULL )
+		return;
 	
 	m_bUseTimeSelection = true;
 	m_bModificationLayerDirty = true;
@@ -1634,7 +1644,10 @@ bool CDmeChannelRecordingMgr::ApplyRecordingLayer( CRecordingLayer &recordingLay
 
 				if ( IsArrayType( pFromAttr->GetType() ) )
 				{
-					pFromAttr->UnserializeElement( pChannel->GetFromArrayIndex(), channelInfo.m_FromAttrData );
+					if ( IsValidArrayIndex( pFromAttr, pChannel->GetFromArrayIndex() ) )
+					{
+						pFromAttr->UnserializeElement( pChannel->GetFromArrayIndex(), channelInfo.m_FromAttrData );
+					}
 				}
 				else
 				{
@@ -1650,7 +1663,10 @@ bool CDmeChannelRecordingMgr::ApplyRecordingLayer( CRecordingLayer &recordingLay
 
 				if ( IsArrayType( pToAttr->GetType() ) )
 				{
-					pToAttr->UnserializeElement( pChannel->GetToArrayIndex(), channelInfo.m_ToAttrData );
+					if ( IsValidArrayIndex( pToAttr, pChannel->GetToArrayIndex() ) )
+					{
+						pToAttr->UnserializeElement( pChannel->GetToArrayIndex(), channelInfo.m_ToAttrData );
+					}
 				}
 				else
 				{
@@ -1730,7 +1746,10 @@ void CDmeChannelRecordingMgr::StoreChannelAttributeData( int nChannelIndex, bool
 			if ( IsArrayType( pAttr->GetType() ) )
 			{
 				int nArrayIndex = fromAttr ? pChannel->GetFromArrayIndex() : pChannel->GetToArrayIndex();
-				pAttr->SerializeElement( nArrayIndex, *pBuffer );
+				if ( IsValidArrayIndex( pAttr, nArrayIndex ) )
+				{
+					pAttr->SerializeElement( nArrayIndex, *pBuffer );
+				}
 			}
 			else
 			{
@@ -2460,6 +2479,9 @@ void CDmeChannel::Pass()
 	const void *pValue = NULL;
 	if ( IsArrayType( type ) )
 	{
+		if ( !IsValidArrayIndex( pFromAttr, m_fromIndex.Get() ) )
+			return;
+
 		CDmrGenericArray array( pFromAttr );
 		pValue = array.GetUntyped( m_fromIndex.Get() );
 		type = ArrayTypeToValueType( type );

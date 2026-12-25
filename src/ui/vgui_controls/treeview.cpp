@@ -1932,7 +1932,14 @@ int TreeView::GetNumChildren( int itemIndex )
 
 int TreeView::GetChild( int iParentItemIndex, int iChild )
 {
-	return m_NodeList[iParentItemIndex]->m_Children[iChild]->m_ItemIndex;
+	if ( !m_NodeList.IsValidIndex( iParentItemIndex ) )
+		return -1;
+
+	TreeNode *pParent = m_NodeList[iParentItemIndex];
+	if ( !pParent->m_Children.IsValidIndex( iChild ) )
+		return -1;
+
+	return pParent->m_Children[iChild]->m_ItemIndex;
 }
 
 //-----------------------------------------------------------------------------

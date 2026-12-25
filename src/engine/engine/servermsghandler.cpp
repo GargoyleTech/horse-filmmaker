@@ -634,6 +634,8 @@ bool CClientState::ProcessGameEvent(SVC_GameEvent *msg)
 	if ( length != msg->m_nLength )
 	{
 		DevMsg("CClientState::ProcessGameEvent: KeyValue length mismatch.\n" );
+		if ( event )
+			g_GameEventManager.FreeEvent( event );
 		return true;
 	}
 

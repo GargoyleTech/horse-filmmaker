@@ -1,11 +1,5 @@
-// Right-click menus for shots, sounds and effects or channel clips.
-// Retail (AddCommonClipMenuItems 0x174880, PopulateFilmClipMenu 0x174f90 and
-// PopulateSoundClipMenu 0x174df0) lists nearly every command at the top level.
-// Here the everyday edits stay on top, in the same order for every clip type,
-// and the rest is grouped by task. Retail commands keep their object names.
-//
-// A command can replace the timeline, so it runs after the popup has closed
-// and once the stack menu is out of this widget's child list.
+// Context menus for shots, sounds, and effects/channel clips.
+// Commands run after the popup closes because they can replace the timeline.
     struct ClipMenu {
         QMenu root;
         QStringList ids;

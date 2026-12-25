@@ -17,9 +17,9 @@
 //-----------------------------------------------------------------------------
 BEGIN_DATADESC( CPathTrack )
 
-	DEFINE_FIELD( m_pnext,			FIELD_CLASSPTR ),
-	DEFINE_FIELD( m_pprevious,		FIELD_CLASSPTR ),
-	DEFINE_FIELD( m_paltpath,		FIELD_CLASSPTR ),
+	DEFINE_FIELD( m_pnext,			FIELD_EHANDLE ),
+	DEFINE_FIELD( m_pprevious,		FIELD_EHANDLE ),
+	DEFINE_FIELD( m_paltpath,		FIELD_EHANDLE ),
 
 	DEFINE_KEYFIELD( m_flRadius,	FIELD_FLOAT, "radius" ),
 	DEFINE_FIELD( m_length,			FIELD_FLOAT ),
@@ -132,7 +132,11 @@ void CPathTrack::Link( void  )
 		if ( pTarget )
 		{
 			m_paltpath = dynamic_cast<CPathTrack*>( pTarget );
-			m_paltpath->SetPrevious( this );
+
+			if ( m_paltpath )
+			{
+				m_paltpath->SetPrevious( this );
+			}
 		}
 	}
 }
@@ -397,6 +401,9 @@ CPathTrack *CPathTrack::LookAhead( Vector &origin, float dist, int move, CPathTr
 		bForward = false;
 	}
 
+	const int MAX_STEPS = 100000;
+	int nSteps = 0;
+
 	// Move along the path, until we've gone 'dist' units or run out of path.
 	while ( dist > 0 )
 	{
@@ -442,6 +449,17 @@ CPathTrack *CPathTrack::LookAhead( Vector &origin, float dist, int move, CPathTr
 			}
 
 			return pcurrent;
+		}
+
+		// Tracks at one spot that lead to each other never use up the distance, and a circle never an infinite one.
+		if ( ++nSteps > MAX_STEPS )
+		{
+			if ( pNextNext )
+			{
+				*pNextNext = NULL;
+			}
+
+			return NULL;
 		}
 
 		// We hit the next path track, advance to it.
@@ -529,6 +547,10 @@ QAngle CPathTrack::GetOrientation( bool bForwardDir )
 	{	pPrev = GetNextInDir( !bForwardDir );
 		pNext = this;
 	}
+
+	// Not connected to anything, so there is no path direction to face
+	if ( !pPrev )
+		return GetLocalAngles();
 
 	Vector vecDir = pNext->GetLocalOrigin() - pPrev->GetLocalOrigin();
 

@@ -110,6 +110,8 @@ void CPropTelescopicArm::UpdateOnRemove( void )
 	if ( pPoseController )
 		UTIL_Remove( pPoseController );
 	m_hTelescopicPoseController = 0;
+
+	BaseClass::UpdateOnRemove();
 }
 
 void CPropTelescopicArm::Spawn( void )

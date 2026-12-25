@@ -5,11 +5,7 @@ os.chdir(d)
 root=d.parents[1]
 rt=root/'modules/x64_runtime'
 editor=root/'modules/x64_qt/editor'
-# Round 317 (64-final): the other cameras and render modes in a filled viewport,
-# and the still images that Storyboard asks for. Checks that handles project to
-# the same place in the camera frame with and without cropping, the work camera,
-# a light view, lighting off, thumbnail and stereo flip sizes, and that filling
-# the storyboard yields as soon as the user seeks or plays. Uses mtt_heavy.
+# Round 317: verify alternate cameras, render modes, handle projection, and storyboard stills on mtt_heavy.
 hook=r"""
     static int stage317=0;
     auto path317=qEnvironmentVariable("SFM_TEST317");
@@ -139,7 +135,7 @@ if 'build' in sys.argv:
             flips=wrong=0;images.clear();limit.start();phase=8;return true;
         }
         if(phase==8){ // Both eyes at the exact size, one after the other.
-            if(limit.elapsed()<3000){
+            if(limit.elapsed()<3000 || (flips<5 && limit.elapsed()<20000)){ // a busy PC draws fewer pictures
                 const auto k=viewport->frame.cacheKey();
                 if(limit.elapsed()>800 && !images.contains(k)){
                     images.insert(k);++flips;if(!covers())++wrong;

@@ -50,7 +50,7 @@ class MovieConsole final:public IConsoleDisplayFunc {
     }
 public:
     void Print(const char *message) override{push(message,212,212,212);}
-    // Retail CQConsoleTextEdit::DPrint uses the QColor global initialised to (255,90,90) at 0xa718d0 (read at 0xb7b31).
+    // DPrint error color.
     void DPrint(const char *message) override{push(message,255,90,90);}
     void ColorPrint(const Color &c,const char *message) override{push(message,c.r(),c.g(),c.b());}
     void GetConsoleText(char *dest,size_t size)const override{
@@ -70,9 +70,7 @@ public:
             if(pending.empty())return;
             batch.swap(pending);bytes=0;
         }
-        // ICvar forwards bytes without an encoding tag. Retail
-        // OnColorPrintInternally (0xb8430) decodes with QString::fromUtf8;
-        // x64 keeps the local code page for bytes that are not valid UTF-8.
+        // ICvar forwards raw bytes; decode as UTF-8, falling back to local code page.
         for(const auto &entry:batch)
             QtConsoleLine(entry.text.c_str(),entry.r,entry.g,entry.b,entry.text==startupSignature || utf8Text(entry.text));
     }
@@ -142,10 +140,9 @@ public:
     ConVar *boneDisplay[8]={};
     ConVar *txformSensitivity=nullptr;
     ConCommand *flushSamples=nullptr;
-    // Retail console variables and commands registered by the tool DLL.
+    // Tool DLL console variables and commands.
     std::vector<ConCommandBase*> retailEntries;
-    // CMovieDoc::RunConCommands (moviedoc.cpp:9474). Saved values are keyed by
-    // name, so a closed session never leaves a dangling clip or ConVar pointer.
+    // Saved values are keyed by name so closed sessions never leave dangling pointers.
     std::vector<std::pair<std::string,std::string>> shotSaved;
     const void *appliedFilm=nullptr,*appliedShot=nullptr;
     bool levelDirty=true;
@@ -154,7 +151,7 @@ public:
             if(auto var=vars->FindVar(it->first.c_str()))var->SetValue(it->second.c_str());
         shotSaved.clear();
     }
-    // FindConVar (moviedoc.cpp:9445): the name ends at the first white space.
+    // Name ends at the first whitespace.
     ConVar *shotConVar(const char *text,std::string &value){
         if(!text)return nullptr;
         const char *space=strpbrk(text," \n\t\v\r\f");
@@ -234,7 +231,7 @@ void QtFlySpeeds(float &move,float &rotate){
     if(auto v=g_pCVar->FindVar("sfm_movespeed"))move=v->GetFloat();
     if(auto v=g_pCVar->FindVar("sfm_rotatespeed"))rotate=v->GetFloat();
 }
-// proxies/cvars_a69.cpp:43. A value outside 0..100 falls back to the default.
+// Outside 0..100 falls back to the default.
 float QtTxformSensitivity(){
     float value=.25f;
     if(g_pCVar)if(auto v=g_pCVar->FindVar("sfm_txformsensitivity"))value=v->GetFloat();
@@ -243,7 +240,7 @@ float QtTxformSensitivity(){
 // audio/sfm_flushsoundsamplecache_21fcb0.cpp. The Qt sample cache lives in the editor.
 void QtFlushSoundSampleCache();
 static void FlushSoundSampleCacheCommand(const CCommand &){QtFlushSoundSampleCache();}
-// Retail defaults in proxies/cvars_a69.cpp.
+// Default panel colors and settings.
 static const char *boneVars[]={
     "sfm_bone_display_right_color","sfm_bone_display_left_color","sfm_bone_display_center_color",
     "sfm_bone_display_misc_color","sfm_bone_display_highlight_color","sfm_bone_display_selection_color",
@@ -261,12 +258,12 @@ void QtReadBoneStyle(QtBoneStyle &style){
     }
     if(auto v=g_pCVar->FindVar(boneVars[7]))style.solid=v->GetBool();
 }
-// sfm_drawstereofrustrum (moviedoc.cpp:13748) adds per-eye rays to Show Camera Frustum.
+// Adds per-eye rays to Show Camera Frustum.
 bool QtDrawStereoFrustum(){
     auto v=g_pCVar?g_pCVar->FindVar("sfm_drawstereofrustrum"):nullptr;
     return v && v->GetBool();
 }
-// 3dmovetransformtool.cpp:971: 1 shows the traced triangle, 2 every puppet's wireframe.
+// 1 shows traced triangle, 2 shows every puppet's wireframe.
 int QtPlotPointTriangle(){
     auto v=g_pCVar?g_pCVar->FindVar("sfm_showplotpointtriangle"):nullptr;
     return v?v->GetInt():0;
@@ -327,7 +324,7 @@ void QtApplyMaterialConVars(){
 }
 // The film the Qt editor has open, or null on the home page.
 void *QtSessionFilm();
-// CMovieDoc::BuildModelList (moviedoc.cpp:16765): every game model and sprite in every shot scene.
+// Lists every game model and sprite across shot scenes.
 static void CollectSessionModels(CDmeDag *dag,std::set<std::string> &seen,std::vector<std::string> &out,int depth=0){
     if(!dag || depth>256)return;
     if(dag->IsA("DmeGameModel") || dag->IsA("DmeGameSprite")){
@@ -345,7 +342,7 @@ static void CollectSessionModels(CDmeFilmClip *clip,std::set<std::string> &seen,
     for(int i=0,n=track?track->GetClipCount():0;i<n;++i)
         CollectSessionModels(CastElement<CDmeFilmClip>(track->GetClip(i)),seen,out,visited);
 }
-// CMovieDoc level init (moviedoc.cpp:7226): load .mdl files that only the session references.
+// Loads .mdl files referenced only by the session.
 void MovieConsole::preloadModels(CDmeFilmClip *film){
     auto option=vars->FindVar("sfm_preloadmodels");
     if(!film || !option || !option->GetBool())return;
@@ -361,11 +358,8 @@ void MovieConsole::preloadModels(CDmeFilmClip *film){
     for(const auto &path:models)info->FindOrLoadModel(path.c_str());
     DevMsg("ModelLoad took %.3f msecs\n",1000.0*(Plat_FloatTime()-start));
 }
-// Sim_ChangeClip (moviedoc.cpp:7192) and level init (7188/7202). The movie's own
-// commands run after a level or session change; shot convars are restored and
-// replaced on every shot change. Commands are queued for the next engine frame
-// because this runs inside the render callback, where retail's Execute() could
-// start a level change mid-frame. New shots settle for three frames first.
+// Queues movie commands for the next engine frame (runs inside render callback,
+// where immediate Execute() could change levels mid-frame). New shots settle 3 frames.
 void MovieConsole::shotChanged(CDmeFilmClip *film,CDmeFilmClip *shot){
     if(!vars || !engine || !engine->IsInGame())return;
     const bool reload=levelDirty || film!=appliedFilm;
@@ -374,10 +368,7 @@ void MovieConsole::shotChanged(CDmeFilmClip *film,CDmeFilmClip *shot){
     if(reload && film){
         const int queued=runClipCommands(film);
         if(levelDirty)preloadModels(film);
-        // Retail runs the film commands before the shot convars, so a shot
-        // overrides a film setting and its saved values include the film's.
-        // The film commands only run on the next engine frame: apply the
-        // shot then (appliedShot stays null, so the next call does it).
+        // Defer shot convars until after queued film commands run next frame.
         if(queued && shot && shot!=film){
             appliedFilm=film;appliedShot=nullptr;levelDirty=false;
             return;
@@ -415,8 +406,7 @@ static const char *DiagnosticDXLevel(int level){
     default:return "unknown";
     }
 }
-// sfm_diagnostics (controller_qt/sfm_controller_r8g.cpp). The x64 editor has no
-// Steam controller, so the Steam block always reports no connection.
+// No Steam controller support here; Steam block always reports disconnected.
 static void DiagnosticsCommand(const CCommand &){
     Msg("\n------\nDIAGNOSTICS Source Filmmaker [Alpha] Version %s\n\n",SfmVersionString());
     const char *exe=CommandLine()->GetParm(0);
@@ -495,9 +485,7 @@ void QtGraphicsDiagnostics(char *dxLevel,int dxCap,char *hdrMode,int hdrCap,int 
     }
     if(auto var=g_pCVar?g_pCVar->FindVar("mat_hdr_level"):nullptr)hdrLevel=var->GetInt();
 }
-// GatherMovieDependencies_28b7f0 (document/r11_deps.cpp), first level only: the
-// session's own references. Retail also opens each map, model, material and PCF
-// to list the files those reference; x64 does not parse asset files here.
+// Lists only the session's direct references (does not parse map/model/material/PCF files).
 struct SessionDependencies {
     struct List {
         std::set<std::string> seen;std::vector<std::string> items;
@@ -608,37 +596,29 @@ static void PrintDependenciesCommand(const CCommand &){
 void QtConsoleExportImage(bool clipboard);
 static void ExportImageCommand(const CCommand &){QtConsoleExportImage(false);}
 static void ExportImageToClipboardCommand(const CCommand &){QtConsoleExportImage(true);}
-// sfm_watchfile_add (controller_qt/sfm_controller_r7.cpp) starts a shell command
-// whenever the file changes. x64 accepts it only from the Console window input
-// line (console.h), never from configs, scripts, triggers or shot commands.
+// Accepts sfm_watchfile_add only from the Console input line, not configs/scripts/shot commands.
 static void WatchFileCommand(const CCommand &){
     Warning("sfm_watchfile_add is accepted only when typed in the Console window.\n");
 }
-// sfm_watchfile_remove (shared/sfm_watchfile_remove.cpp:22-39) needs exactly
-// one argument and drops the watch whose file name matches without case. It
-// never starts anything, so configs and binds may use it too.
+// Removes a file watch (case-insensitive); safe from configs and binds.
 void QtConsoleWatchFileRemove(const char *file);
 static void WatchFileRemoveCommand(const CCommand &args){
     if(args.ArgC()!=2)return;
     QtConsoleWatchFileRemove(args.Arg(1));
 }
-// Qt work for the stylesheet commands (cvars_a69.cpp:18-20, r4_stylesheet.cpp)
-// and ifm_releasemousecapture (moviemaker.cpp:136): 0 reload, 1 small.qss, 2 remove.
+// Qt stylesheet commands (0 reload, 1 small.qss, 2 remove) and ifm_releasemousecapture.
 void QtConsoleStyleSheet(int mode);
 void QtConsoleReleaseMouseCapture();
 static void ReloadStyleSheetCommand(const CCommand &){QtConsoleStyleSheet(0);}
 static void SmallStyleSheetCommand(const CCommand &){QtConsoleStyleSheet(1);}
 static void RemoveStyleSheetCommand(const CCommand &){QtConsoleStyleSheet(2);}
 static void ReleaseMouseCaptureCommand(const CCommand &){QtConsoleReleaseMouseCapture();}
-// moviemaker.cpp:179-198. Retail 0 turned off game input and 1 called
-// PerformNew, a VGUI-era path that would replace the open session. The x64
-// editor window stays visible; only the usage check is kept.
+// Keeps only the usage check; editor window stays visible.
 static void VisibleCommand(const CCommand &args){
     if(args.ArgC()!=2){DevMsg("Failed.  Use: sfm_visible <0 or 1>\n");return;}
     DevMsg("sfm_visible: the x64 editor window is always shown.\n");
 }
-// moviemaker.cpp:141-171: datamodel diagnostics. "sfm_memory shots" breaks
-// the totals down by the shots of the open movie.
+// Datamodel memory diagnostics ("sfm_memory shots" breaks down by shot).
 static void SymbolsCommand(const CCommand &){if(g_pDataModel)g_pDataModel->DumpSymbolTable();}
 static void MemoryCommand(const CCommand &args){
     if(!g_pDataModel)return;
@@ -655,7 +635,7 @@ static void MemoryCommand(const CCommand &args){
     }
     g_pDataModel->DisplayMemoryStats();
 }
-// moviedoc.cpp:164-342 debugging utilities, with the retail output layout.
+// Datamodel debugging utilities.
 static void PrintElementSummary(CDmElement *element){
     char id[64];
     UniqueIdToString(element->GetId(),id,sizeof(id));
@@ -676,10 +656,7 @@ static void PrintElementAttribute(CDmAttribute *attr){
         Msg("%s\n",text?text:"");
     }
 }
-// GetElementFromUserString (moviedoc.cpp:218): 8 characters name a handle,
-// anything else a GUID. Retail decoded the handle bytes in memory order, so
-// the 0x%x it prints did not read back; x64 parses it as the printed hex
-// number and also accepts a 0x prefix.
+// 8 chars = handle (parsed as printed hex, optional 0x prefix); otherwise GUID.
 static CDmElement *ElementFromUserString(const char *text){
     if(!g_pDataModel || !text)return nullptr;
     const char *digits=text[0]=='0' && (text[1]=='x' || text[1]=='X')?text+2:text;
@@ -708,7 +685,7 @@ static void PrintElementCommand(const CCommand &args){
     Msg("  id:  \t%s\n",id);
     for(auto attr=element->FirstAttribute();attr;attr=attr->NextAttribute())PrintElementAttribute(attr);
 }
-// Retail prints the sfm_printElement usage text here too.
+// Uses sfm_printElement usage text.
 static void FindReferersCommand(const CCommand &args){
     auto element=ElementArgument(args);
     if(!element)return;
@@ -729,11 +706,8 @@ static void FindReferersCommand(const CCommand &args){
         else Msg("  %s\n",attr->GetName());
     }
 }
-// Retail prints the framework graph that its document code fills with
-// SetOperators. x64 never calls SetOperators: shot evaluation sorts a local
-// CDependencyGraph in x64_movieobjects/shot_operators.inl. The framework list
-// is therefore normally empty, and the command says so rather than printing
-// only the header.
+// Shot evaluation sorts a local CDependencyGraph instead of populating SetOperators,
+// so the framework operator list is normally empty.
 static void OperatorOrderCommand(const CCommand &){
     if(!g_pDmElementFramework)return;
     const auto &operators=g_pDmElementFramework->GetSortedOperators();
@@ -754,7 +728,7 @@ void MovieConsole::start(IEngineTool *owner){
         if(!var->IsRegistered())vars->RegisterConCommand(var);
         return var;
     };
-    // proxies/cvars_a69.cpp:34-41: retail default strings (column-aligned) and help text.
+    // Default strings (column-aligned) and help text.
     static const char *defaults[]={"255  96  96 255","128 255 128 255","255 224 128 255","192  96 192 255","  0 192 255 255","255 255 255 255","2","1"};
     static const char *helps[]={
         "color for the right side of the sfm skeleton display","color for the left side of the sfm skeleton display",
@@ -771,7 +745,7 @@ void MovieConsole::start(IEngineTool *owner){
     rotateSpeed=addSpeed("sfm_rotatespeed","0.1","Camera rotation scale.");
     orbitSpeed=addSpeed("sfm_orbitspeed","0.333","Camera orbit scale.");
     panSpeed=addSpeed("sfm_panspeed","0.1","Camera pan speed");
-    // Retail registers both with no flags; neither is archived.
+    // No flags; neither is archived.
     if(!vars->FindCommandBase("sfm_txformsensitivity")){
         txformSensitivity=new ConVar("sfm_txformsensitivity",".25",FCVAR_UNREGISTERED,"Rotation manipulator mouse sensitivity scale.");
         if(!txformSensitivity->IsRegistered())vars->RegisterConCommand(txformSensitivity);
@@ -780,9 +754,7 @@ void MovieConsole::start(IEngineTool *owner){
         flushSamples=new ConCommand("sfm_flushsoundsamplecache",FlushSoundSampleCacheCommand,"Flushes sfm clip preview sample cache.",FCVAR_UNREGISTERED);
         if(!flushSamples->IsRegistered())vars->RegisterConCommand(flushSamples);
     }
-    // Retail names, defaults, flags and help text. The engine sound prefetch
-    // variables have no x64 consumer: the Qt preview decodes every clip
-    // wave when the session opens. ifm_snapanimtime belonged to the VGUI clip timeline.
+    // Registered for config compatibility; sound prefetch and ifm_snapanimtime are unused here.
     auto addVar=[&](const char *name,const char *value,int flags,const char *help){
         if(vars->FindCommandBase(name))return;
         auto var=new ConVar(name,value,flags|FCVAR_UNREGISTERED,help);
@@ -796,11 +768,7 @@ void MovieConsole::start(IEngineTool *owner){
         retailEntries.push_back(command);
     };
     addVar("sfm_drawstereofrustrum","0",0,"show left and right eye views when drawing camera frustrum");
-    // Debug drawing (ifmtool/console_variables.cpp:42-52, :87). The runtime
-    // reads the puppet and particle variables in models.cpp and capture.inl;
-    // the viewport reads sfm_showplotpointtriangle while plotting.
-    // sfm_drawpuppetblobbyshadows, sfm_axisdepthtest and
-    // sfm_draw_particle_models_wireframe have no x64 consumer and are absent.
+    // Debug drawing convars (read in models.cpp, capture.inl and viewport).
     addVar("sfm_draw_particlesystem_bbox","0",0,"");
     addVar("sfm_drawpuppetbbox","0",0,"");
     addVar("sfm_drawpuppetwireframe","0",0,"");
@@ -811,10 +779,7 @@ void MovieConsole::start(IEngineTool *owner){
     addVar("sfm_preloadmodels","1",0,"After loading level, also load any .mdl files referenced only in the session data");
     addVar("sfm_soundpreloadtime","1",0,"Seconds in advance to preload each sound");
     addVar("ifm_snapanimtime","0.15",FCVAR_ARCHIVE,"How fast manipulated items snap to their new positions.");
-    // proxies/cvars_a69.cpp:28. Its only readers in ifm.dll (0x101e9890,
-    // 0x102e7780/0x102e7e60/0x102e97d0) are the VGUI overlay panel and
-    // CModifyTimeSelectionOperation; the Qt Motion Editor (0x118xxx) keeps
-    // its fixed 10 px edge test, so x64 registers it without a consumer.
+    // Registered for config compatibility; Motion Editor keeps its fixed 10 px edge test.
     addVar("ifm_ts_handle_size","30",0,"Min size of the time selection handles.");
     addCommand("sfm_diagnostics",DiagnosticsCommand,"prints diagnostics about the sfm installation");
     addCommand("sfm_printDependencies",PrintDependenciesCommand,"prints asset dependencies for the session");
@@ -823,17 +788,11 @@ void MovieConsole::start(IEngineTool *owner){
     addCommand("sfm_export_image_to_clipboard",ExportImageToClipboardCommand,"unsupported");
     addCommand("sfm_watchfile_remove",WatchFileRemoveCommand,"unsupported");
     addCommand("sfm_flushsfmsoundsamplecache",FlushSoundSampleCacheCommand,"Flushes sfm clip preview sample cache.");
-    // Puppet render variables (console_variables.cpp:42-46, dmepuppet.cpp). The
-    // runtime reads them in models.cpp: root bone origin and bounds, flex
-    // controller rescaling and the eye view target debug drawing.
+    // Puppet render variables read in models.cpp (origin/bounds, flex rescale, eye view target).
     addVar("sfm_userootbonefororigin","1",0,"Use the root bone of a model as the origin for rendering, culling, shadows, etc.");
     addVar("sfm_norescale","0",0,"Turn off flex controller rescaling in DmePuppets (backward compat hack).");
     addVar("sfm_drawviewtarget","0",0,"Draw viewtarget for dmepuppets");
-    // Retail registrations whose only readers are VGUI-era panels or ortho
-    // views x64 does not reproduce: sfm_ensurefilmcliponframe has no reader in
-    // the reconstructed sources, sfm_quatloglayers and sfm_debugpreviewchanges
-    // belong to the VGUI timeline overlay, sfm_track_cameradist to
-    // CMovieDoc::OrthoOverrideView. They are registered so configs still apply.
+    // Unused legacy convars registered so existing configs still apply.
     addVar("sfm_ensurefilmcliponframe","1",0,"Ensure that interactive film clip operations always stay on frame");
     addVar("sfm_quatloglayers","0",0,"");
     addVar("sfm_track_cameradist","0",0,"");

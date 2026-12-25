@@ -83,6 +83,7 @@ CScriptCreatedAttribute::CScriptCreatedAttribute( void )
 {
 	m_iAttributeDefinitionIndex = 0;
 	m_flValue = 0;
+	m_wszDescription[0] = '\0';
 }
 
 //-----------------------------------------------------------------------------
@@ -95,6 +96,7 @@ CScriptCreatedAttribute::CScriptCreatedAttribute( int iAttributeIndex )
 	// Calculate a random value
 	attribute_scriptfile_data *pData = GetStaticData();
 	m_flValue = ClampToMsec( RandomFloat( pData->m_flMinValue, pData->m_flMaxValue ) );
+	m_wszDescription[0] = '\0';
 }
 
 //-----------------------------------------------------------------------------

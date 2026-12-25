@@ -260,6 +260,8 @@ bool executePython(const std::string &source, const std::string &filename, int f
 
 bool scriptWidgetSignal(int id, const char *name, const ScriptArgs &args) {
     if (!dispatch || GetCurrentThreadId() != owner || !ready) return false;
+    // A blocking native call (ctypes) releases the GIL and can still pump messages here.
+    const PyGILState_STATE gil = PyGILState_Ensure();
     PyObject *api = PyImport_AddModule("_sfm_api");
     PyObject *cb = api ? PyObject_GetAttrString(api, "_widgetSignal") : nullptr;
     ScriptResult data = ScriptResult::array();
@@ -272,12 +274,10 @@ bool scriptWidgetSignal(int id, const char *name, const ScriptArgs &args) {
     PyObject *result = list ? PyObject_CallFunction(cb, const_cast<char *>("isO"), id, name, list) : nullptr;
     Py_XDECREF(list);
     Py_XDECREF(cb);
-    if (!result) {
-        exception();
-        return false;
-    }
+    if (!result) exception();
     const bool ok = (result == Py_True);
-    Py_DECREF(result);
+    Py_XDECREF(result);
+    PyGILState_Release(gil);
     return ok;
 }
 

@@ -11,7 +11,36 @@
 // Prefer the bundled x64 vp and valve_pyd modules with their matching Python runtime.
 void Valve_Py_Initialize()
 {
-    if (!Py_IsInitialized()) Py_InitializeEx(0);
+    if (Py_IsInitialized()) return;
+
+    static char home[MAX_PATH]; // Python keeps this pointer
+    char exe[MAX_PATH], probe[MAX_PATH];
+    const DWORD length = GetModuleFileNameA(NULL, exe, sizeof(exe));
+    char *slash = (length && length < sizeof(exe)) ? strrchr(exe, '\\') : NULL;
+    bool found = false;
+    if (slash) {
+        *slash = 0;
+        Q_snprintf(home, sizeof(home), "%s\\bin\\python27", exe);
+        Q_snprintf(probe, sizeof(probe), "%s\\Lib\\encodings\\__init__.py", home);
+        found = GetFileAttributesA(probe) != INVALID_FILE_ATTRIBUTES;
+    }
+
+    // Py_InitializeEx calls exit(1) when it cannot import the site module.
+    Py_NoSiteFlag = 1;
+    Py_DontWriteBytecodeFlag = 1;
+    if (!found) {
+        Warning("Cannot find the bundled Python 2.7 library, scripts will not run correctly.\n");
+        Py_InitializeEx(0);
+        return;
+    }
+    Py_IgnoreEnvironmentFlag = 1;
+    Py_NoUserSiteDirectory = 1;
+    Py_SetPythonHome(home);
+    Py_InitializeEx(0);
+
+    char paths[MAX_PATH * 2 + 16];
+    Q_snprintf(paths, sizeof(paths), "%s\\Lib;%s\\DLLs", home, home);
+    PySys_SetPath(paths);
 }
 
 bool EmbedPyDataModel_movieobjects_only()

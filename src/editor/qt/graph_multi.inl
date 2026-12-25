@@ -1,6 +1,5 @@
-    // Active graph rows share movie-frame coordinates, but their native
-    // ticks (and the playback samples between authored keys) are independent.
-    // Store layer IDs across events. A live model can be removed by undo.
+    // Rows share movie-frame coordinates but have independent native ticks.
+    // Store layer IDs across events since undo can remove a live model.
     using GraphBlocks=QMap<QString,GraphBlock>;
     using Changes=QMap<QString,GraphChange>;
     QStringList rows;
@@ -162,9 +161,7 @@
         handleSelection.clear();
         applyRows(edits,tr("Add Keys"));
     }
-    // A macro step cannot merge with the next move of the same slider or
-    // preset drag. Undo the previous step of that gesture and push the
-    // rebuilt one, so each gesture leaves one history entry.
+    // Macros cannot merge: undo the prior gesture step and push the rebuilt one.
     const QUndoCommand *gestureStep=nullptr;
     int gestureStepId=0,gestureStepIndex=-1;
     bool reopenGestureStep(int gesture){
@@ -188,10 +185,7 @@
         gestureStep=i>0?history->command(i-1):nullptr;
         gestureStepId=gesture;gestureStepIndex=i;
     }
-    // AnimSetAttributeSliderPanel 1110-1121 -> SetKeysForChannels (0xc4850):
-    // a Graph mode slider drag keys every displayed channel of the control
-    // at the head, the stereo peer and the visible transform components
-    // included. The others keep their value. Single curves use commit().
+    // Graph slider drags key every displayed channel of the control at the head.
     bool keySliderRows(float value,int gesture,const QString &title){
         if(!multi() || !qIsFinite(value) || !rowCurve(curve->id))return false;
         const QString main=curve->id,layer=rowLayer(main);
@@ -245,9 +239,7 @@
         else applyKeys(edits.first(),&label);
         return true;
     }
-    // CQGraphEditorWindow::Paste_d7630 with only bookmarks on the clipboard
-    // adds keys to every active curve at each bookmark time (0xc4340 ->
-    // 0xc40e0), all in one "Paste Bookmarks" step.
+    // With only bookmarks copied, add keys to every active curve at each bookmark time ("Paste Bookmarks").
     int bookmarkKeyFrames(QVector<int> *out=nullptr)const{
         QVector<int> frames;
         for(const auto &item:Transfer::buffer.bookmarks){
@@ -273,9 +265,7 @@
             for(int f:frames){const int t=c->time(f);if(!c->keys.contains(t) || mask.contains(t))needed=true;}
         }
         if(!needed)return true;
-        // beginMacro discards the redo steps, so check every frame against
-        // the current curves first: a paste that cannot apply leaves the
-        // history untouched. The rollback below covers the rest.
+        // Validate before beginMacro so a rejected paste leaves redo history intact.
         auto insertable=[&](int f){
             if(multi()){
                 for(const auto &id:rows){
@@ -483,9 +473,7 @@ private:
         graphRowBeforeIsolation.clear();
     }
 
-    // CQGraphEditorView::mouseDoubleClickEvent (0xd1990) temporarily
-    // focuses one component and restores the previous active curves on
-    // another double-click. The animation-set selection stays intact.
+    // Double-click focuses one component; double-clicking again restores previous active curves.
     void graphDoubleClick(QPointF pos){
         stopKeys();
         scrubbing=false;

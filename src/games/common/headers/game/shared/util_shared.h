@@ -494,6 +494,15 @@ float UTIL_FindWaterSurface( const Vector &position, float minz, float maxz );
 void		UTIL_StringToVector( float *pVector, const char *pString );
 void		UTIL_StringToFloatArray( float *pVector, int count, const char *pString );
 
+// Copies the text up to the next separator into token (cut off if it does not fit) and returns the
+// start of the following token. Pass an array to have its size used as the limit.
+const char *nexttoken( char *token, const char *str, char sep, int nTokenSize );
+template< int nTokenSize >
+inline const char *nexttoken( char (&token)[nTokenSize], const char *str, char sep )
+{
+	return nexttoken( token, str, sep, nTokenSize );
+}
+
 CBasePlayer *UTIL_PlayerByIndex( int entindex );
 
 // decodes/encodes a buffer using a 64bit ICE key (inplace)

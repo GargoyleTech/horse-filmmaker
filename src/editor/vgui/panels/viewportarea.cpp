@@ -434,7 +434,7 @@ void CViewPortArea::PaintText( const char *pText, const Color &color, bool bBott
 		actualText[ nLen - 1 ] = '\0';
 		pText = pCr ? pText + nLen : NULL;
 
-		int nTextWidth = g_pMatSystemSurface->DrawTextLen( m_ClipTextFont, const_cast<char*>( actualText.Base() ) );
+		int nTextWidth = g_pMatSystemSurface->DrawTextLen( m_ClipTextFont, "%s", actualText.Base() );
 		int lx = (cw - nTextWidth) / 2;
 		if ( lx < 10 )
 		{
@@ -444,7 +444,7 @@ void CViewPortArea::PaintText( const char *pText, const Color &color, bool bBott
 		g_pMatSystemSurface->DrawColoredTextRect( m_ClipTextFont, 
 			lx, ly, cw - lx, ch - ly,
 			color.r(), color.g(), color.b(), color.a(),
-			const_cast<char*>( actualText.Base() ) );
+			"%s", actualText.Base() );
 	}
 }
 

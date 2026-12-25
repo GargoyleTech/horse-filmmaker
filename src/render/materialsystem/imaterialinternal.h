@@ -58,6 +58,7 @@ public:
 	static IMaterialInternal* CreateMaterialSubRect( char const* pMaterialName, const char *pTextureGroupName,
 													KeyValues *pKeyValues = NULL, KeyValues *pPatchKeyValues = NULL, bool bAssumeCreateFromFile = false );
 	static void DestroyMaterialSubRect( IMaterialInternal* pMaterial );
+	static void ReleaseMaterialSubRectPages( IMaterialInternal* pMaterial );
 
 	// refcount
 	virtual int		GetReferenceCount( ) const = 0;

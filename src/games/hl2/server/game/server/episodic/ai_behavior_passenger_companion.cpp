@@ -367,6 +367,9 @@ void CAI_PassengerBehaviorCompanion::GatherVehicleStateConditions( void )
 	// Gather the base class
 	BaseClass::GatherVehicleStateConditions();
 
+	if ( m_hVehicle == NULL )
+		return;
+
 	// See if we're going to collide with anything soon
 	GatherVehicleCollisionConditions( m_vehicleState.m_vecLastLocalVelocity );
 
@@ -905,6 +908,10 @@ void CAI_PassengerBehaviorCompanion::EnterVehicleImmediately( void )
 //-----------------------------------------------------------------------------
 int CAI_PassengerBehaviorCompanion::SelectSchedule( void )
 {
+	// Without a vehicle, let the base class shut us down
+	if ( m_hVehicle == NULL )
+		return BaseClass::SelectSchedule();
+
 	// First, keep track of our transition state (enter/exit)
 	int nSched = SelectTransitionSchedule();
 	if ( nSched != SCHED_NONE )
@@ -944,7 +951,7 @@ int CAI_PassengerBehaviorCompanion::SelectFailSchedule( int failedSchedule, int 
 			}
 
 			// If we're not close enough, then get nearer the target
-			if ( UTIL_DistApprox( m_hVehicle->GetAbsOrigin(), GetOuter()->GetAbsOrigin() ) > PASSENGER_NEAR_VEHICLE_THRESHOLD )
+			if ( m_hVehicle != NULL && UTIL_DistApprox( m_hVehicle->GetAbsOrigin(), GetOuter()->GetAbsOrigin() ) > PASSENGER_NEAR_VEHICLE_THRESHOLD )
 				return SCHED_PASSENGER_RUN_TO_ENTER_VEHICLE_FAILED;
 		}
 		

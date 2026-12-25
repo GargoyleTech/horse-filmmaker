@@ -1,9 +1,5 @@
-// Render targets and image layout of the interactive viewports. Included after
-// film_resolve.inl. Exports use ExportCanvas instead.
-//
-// Each image is rendered at its size on screen in private targets, which can
-// be resized without a device reset. A frontend that does not ask for that
-// (VGUI), the CPU resolve and a failed allocation use the backbuffer size.
+// Private interactive viewport render targets (included after film_resolve.inl).
+// Sized to screen without device reset; falls back to backbuffer on failure/VGUI.
 struct ViewPass {
     bool second=false;      // Presented to the secondary viewport.
     bool work=false;        // Shows the work camera or a light.

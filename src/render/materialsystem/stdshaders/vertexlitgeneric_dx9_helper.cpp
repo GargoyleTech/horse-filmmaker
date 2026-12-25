@@ -405,12 +405,6 @@ void InitVertexLitGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, bo
 //
 //extern ConVar mat_bumpmap( "mat_bumpmap", "1" );
 
-class CVertexLitGeneric_DX9_Context : public CBasePerMaterialContextData
-{
-public:
-	CCommandBufferBuilder< CFixedCommandStorageBuffer< 800 > > m_SemiStaticCmdsOut;
-};
-
 
 //-----------------------------------------------------------------------------
 // Draws the shader

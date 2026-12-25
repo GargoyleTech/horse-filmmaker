@@ -544,7 +544,7 @@ public:
 		case DC_FLUSH_DISCARD:
 		case DC_REMOVED:
 			{
-				STORAGE_TYPE *p = (STORAGE_TYPE *)notification.clientId;
+				STORAGE_TYPE *p = (STORAGE_TYPE *)notification.pItemData;	// clientId is only 32 bits wide
 				p->DestroyResource();
 				return true;
 			}

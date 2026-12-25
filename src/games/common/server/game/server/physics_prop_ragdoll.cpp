@@ -164,6 +164,12 @@ void CRagdollProp::Spawn( void )
 	SetModel( STRING( GetModelName() ) );
 
 	CStudioHdr *pStudioHdr = GetModelPtr( );
+	if ( !pStudioHdr )
+	{
+		Warning( "%s at %.0f %.0f %.0f has no model, removing it\n", GetClassname(), GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z );
+		UTIL_Remove( this );
+		return;
+	}
 	if ( pStudioHdr->flags() & STUDIOHDR_FLAGS_NO_FORCED_FADE )
 	{
 		DisableAutoFade();
@@ -446,7 +452,10 @@ void CRagdollProp::OnPhysGunDrop( CBasePlayer *pPhysGunUser, PhysGunDrop_t Reaso
 		}
 	}
 
-	PhysSetGameFlags( VPhysicsGetObject(), FVPHYSICS_WAS_THROWN );
+	if ( VPhysicsGetObject() )
+	{
+		PhysSetGameFlags( VPhysicsGetObject(), FVPHYSICS_WAS_THROWN );
+	}
 	m_bFirstCollisionAfterLaunch = true;
 }
 
@@ -700,7 +709,12 @@ void CRagdollProp::InitRagdoll( const Vector &forceVector, int forceBone, const 
 	params.pCurrentBones = pBoneToWorld;
 	params.jointFrictionScale = 1.0;
 	params.allowStretch = HasSpawnFlags(SF_RAGDOLLPROP_ALLOW_STRETCH);
-	RagdollCreate( m_ragdoll, params, physenv );
+	if ( !RagdollCreate( m_ragdoll, params, physenv ) && m_ragdoll.pGroup )
+	{
+		// RagdollDestroy() does nothing for a ragdoll without elements
+		physenv->DestroyConstraintGroup( m_ragdoll.pGroup );
+		m_ragdoll.pGroup = NULL;
+	}
 	RagdollApplyAnimationAsVelocity( m_ragdoll, pPrevBones, pBoneToWorld, dt );
 	if ( m_anglesOverrideString != NULL_STRING && Q_strlen(m_anglesOverrideString.ToCStr()) > 0 )
 	{
@@ -714,14 +728,13 @@ void CRagdollProp::InitRagdoll( const Vector &forceVector, int forceBone, const 
 			Assert( atof(szToken) == ((float)objectIndex) );
 			pStr = nexttoken(szToken, pStr, ',');
 			Assert( szToken[0] );
-			if ( objectIndex >= m_ragdoll.listCount )
+			if ( objectIndex < 0 || objectIndex >= m_ragdoll.listCount )
 			{
 				Warning("Bad ragdoll pose in entity %s, model (%s) at %s, model changed?\n", GetDebugName(), GetModelName().ToCStr(), VecToString(GetAbsOrigin()) );
 			}
 			else if ( szToken[0] != 0 )
 			{
 				QAngle angles;
-				Assert( objectIndex >= 0 && objectIndex < RAGDOLL_MAX_ELEMENTS );
 				UTIL_StringToVector( angles.Base(), szToken );
 				int boneIndex = m_ragdoll.boneIndex[objectIndex];
 				AngleMatrix( angles, pBoneToWorld[boneIndex] );
@@ -752,6 +765,8 @@ void CRagdollProp::InitRagdoll( const Vector &forceVector, int forceBone, const 
 	for ( int i = 0; i < m_ragdoll.listCount; i++ )
 	{
 		UpdateNetworkDataFromVPhysics( m_ragdoll.list[i].pObject, i );
+		if ( !m_ragdoll.listCount )
+			return;		// it touched a trigger that removes it
 		g_pPhysSaveRestoreManager->AssociateModel( m_ragdoll.list[i].pObject, GetModelIndex() );
 		physcollision->CollideGetAABB( &m_ragdollMins[i], &m_ragdollMaxs[i], m_ragdoll.list[i].pObject->GetCollide(), vec3_origin, vec3_angle );
 	}
@@ -920,6 +935,13 @@ bool CRagdollProp::TestCollision( const Ray_t &ray, unsigned int mask, trace_t& 
 
 void CRagdollProp::Teleport( const Vector *newPosition, const QAngle *newAngles, const Vector *newVelocity, bool bUseSlowHighAccuracyContacts )
 {
+	// No physics objects to move along if the model has no usable ragdoll
+	if ( !m_ragdoll.list[0].pObject )
+	{
+		BaseClass::Teleport( newPosition, newAngles, newVelocity, bUseSlowHighAccuracyContacts );
+		return;
+	}
+
 	// newAngles is a relative transform for the entity
 	// But a ragdoll entity has identity orientation by design
 	// so we compute a relative transform here based on the previous transform
@@ -1374,7 +1396,7 @@ CBaseEntity *CreateServerRagdoll( CBaseAnimating *pAnimating, int forceBone, con
 		}
 	}
 
-	if ( vel.LengthSqr() > 0 )
+	if ( vel.LengthSqr() > 0 && pAnimating->GetModelPtr() )
 	{
 		int numbones = pAnimating->GetModelPtr()->numbones();
 		vel *= dt;
@@ -1414,6 +1436,9 @@ CBaseEntity *CreateServerRagdoll( CBaseAnimating *pAnimating, int forceBone, con
 		for ( int i = 0; i < count; i++ )
 		{
 			int physBone = pAnimating->GetPhysicsBone( pAnimating->GetHitboxBone( boxList[i] ) );
+			if ( physBone < 0 || physBone >= pRagInfo->listCount )
+				continue;
+
 			IPhysicsObject *pPhysics = pRagInfo->list[physBone].pObject;
 			pPhysics->ApplyForceCenter( info.GetDamageForce() * pPhysics->GetMass() * massScale );
 		}
@@ -1508,7 +1533,14 @@ void CRagdollPropAttached::InitRagdollAttached(
 	}
 
 	InitRagdoll( forceVector, forceBone, vec3_origin, pPrevBones, pBoneToWorld, dt, collisionGroup, false );
-	
+	if ( !m_ragdoll.listCount )
+		return;
+
+	if ( ragdollAttachedIndex < 0 || ragdollAttachedIndex >= m_ragdoll.listCount )
+	{
+		ragdollAttachedIndex = 0;
+	}
+
 	IPhysicsObject *pRefObject = m_ragdoll.list[ragdollAttachedIndex].pObject;
 
 	Vector attachmentPointRagdollSpace;
@@ -1570,10 +1602,24 @@ void CRagdollPropAttached::InitRagdollAttached(
 	m_attachmentPointRagdollSpace = vTemp;
 }
 
+//-----------------------------------------------------------------------------
+// Purpose: Does the model have at least one physics object to make a ragdoll of?
+//-----------------------------------------------------------------------------
+bool CanCreateServerRagdoll( CBaseAnimating *pAnimating )
+{
+	vcollide_t *pCollide = modelinfo->GetVCollide( pAnimating->GetModelIndex() );
+	CStudioHdr *pStudioHdr = pAnimating->GetModelPtr();
+	if ( !pCollide || !pCollide->solidCount || pCollide->solidCount > RAGDOLL_MAX_ELEMENTS || !pStudioHdr )
+		return false;
+
+	int boneIndex[RAGDOLL_MAX_ELEMENTS];
+	return RagdollExtractBoneIndices( boneIndex, pStudioHdr, pCollide ) > 0;
+}
+
 CRagdollProp *CreateServerRagdollAttached( CBaseAnimating *pAnimating, const Vector &vecForce, int forceBone, int collisionGroup, IPhysicsObject *pAttached, CBaseAnimating *pParentEntity, int boneAttach, const Vector &originAttached, int parentBoneAttach, const Vector &boneOrigin )
 {
-	// Return immediately if the model doesn't have a vcollide
-	if ( modelinfo->GetVCollide( pAnimating->GetModelIndex() ) == NULL )
+	// There must be something to attach
+	if ( !CanCreateServerRagdoll( pAnimating ) )
 		return NULL;
 
 	CRagdollPropAttached *pRagdoll = (CRagdollPropAttached *)CBaseEntity::CreateNoSpawn( "prop_ragdoll_attached", pAnimating->GetAbsOrigin(), vec3_angle, NULL );
@@ -1583,7 +1629,9 @@ CRagdollProp *CreateServerRagdollAttached( CBaseAnimating *pAnimating, const Vec
 	matrix3x4a_t pBoneToWorld[MAXSTUDIOBONES];
 	pAnimating->SetupBones( pBoneToWorld, BONE_USED_BY_ANYTHING );
 	pRagdoll->InitRagdollAttached( pAttached, vecForce, forceBone, pBoneToWorld, pBoneToWorld, 0.1, collisionGroup, pParentEntity, boneAttach, boneOrigin, parentBoneAttach, originAttached );
-	
+	if ( pRagdoll->IsMarkedForDeletion() )
+		return NULL;
+
 	return pRagdoll;
 }
 

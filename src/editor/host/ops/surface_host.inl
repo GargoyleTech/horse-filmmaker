@@ -1,5 +1,4 @@
-// CQViewportArea::TraceAgainstWorldAndPuppets (0x1aa760).
-// Query the live map first, then restrict studio intersections to that segment.
+// Trace live map first, then restrict studio intersections to that segment.
 #include "toolframework/ienginetool.h"
 #include "worldsize.h"
 #include "cmodel.h"

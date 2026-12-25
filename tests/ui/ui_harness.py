@@ -1,35 +1,26 @@
-"""Harness for the live Qt editor UI probes ported from ``64/build/x64_qt6/roundNNN.py``.
+"""Harness for live Qt editor UI probes in tests/ui/rounds/roundNNN.py.
 
-Each round script (kept verbatim in ``tests/ui/rounds``) patches a ``probeNNN``
-method plus a QtPump hook into ``editor.cpp``. The patched editor is built as a
-probe ``sfm_widgets.dll`` and loaded into a live ``sfm.exe`` session. The probe
-drives the real editor (menus, dialogs, playback, timeline, undo...) and writes
-``CHECK name: PASS|FAIL|SKIP`` / ``PASS ...`` / ``FAIL ...`` lines plus ``DONE``
-to ``report.log``.
-
-The harness runs those scripts against 64-final unchanged except for paths:
-* ``editor``      -> ``src/editor/qt`` (64-final editor sources)
-* ``rt``          -> ``tests/ui/shim`` (stand-in ``stage.py`` / ``launch.py``)
-* ``d.parent/'native'`` -> the folder holding ``qt-layout.ini`` (64-final root)
-* the old ``cl`` + ``link @roundNNN.rsp`` call -> ``build()`` below, which
-  reuses the exact compile and link commands ninja uses for ``sfm_widgets.dll``.
+Rewrites round paths to src/editor/qt and tests/ui/shim, patches all probes into one
+sfm_widgets.dll gated by SFM_TESTNNN, and runs them against a live sfm.exe session.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import msvcrt
 import os
 import re
 import shutil
 import subprocess
 import sys
-import threading
-from concurrent.futures import Future, ThreadPoolExecutor
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
+import desktop  # noqa: E402
+import sandbox  # noqa: E402
 import sfm_game  # noqa: E402
 
 DIST = sfm_game.DIST
@@ -39,17 +30,19 @@ UI = Path(__file__).resolve().parent
 SHIM = UI / "shim"
 ROUNDS = UI / "rounds"
 FIXTURE = UI / "fixtures/scout_history.dmx"
+SETTINGS = DIST.parent  # the editor's settings files are beside dist/
 WORK = Path(os.environ["SFM_UI_WORK"]).resolve() if os.environ.get("SFM_UI_WORK") else ROOT / "build/ui_rounds"
+PROBE = ROOT / "build/ui_rounds/_probe"
 
 
 def _work_dir(n: int, profile: "sfm_game.Profile") -> Path:
     return WORK / (f"round{n}" if profile is sfm_game.TF2 else f"{profile.key}/round{n}")
 # Rounds whose probes need a multi-shot session (scrub past a shot end, shot A -> B):
 # the original author staged retail mtt_heavy.dmx for these (64/build/x64_qt6/round312-fixture).
-HEAVY_ROUNDS = {284, 312, 313, 317, 318}
+HEAVY_ROUNDS = {284, 312, 313, 317, 318, 319}
 HEAVY_SESSION = "tf_movies/elements/sessions/mtt_heavy/mtt_heavy.dmx"
-# Rounds whose probes move the real pointer (SetCursorPos/SendInput): touching the
-# mouse while they run spoils the result, so warn first (see _warn_pointer_takeover).
+# Rounds that move the real pointer (SetCursorPos/SendInput); run only when named in SFM_UI_ROUNDS,
+# on the visible desktop, after _warn_pointer_takeover.
 POINTER_ROUNDS = {312}
 VCVARS = r"C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
 EDITOR_OBJ = r"src\editor\CMakeFiles\sfm_widgets_objs.dir\qt\editor.cpp.obj"
@@ -86,82 +79,123 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(name: str) -> None:
-    """Compile ``<cwd>/<name>.cpp`` into ``<cwd>/<name>.dll`` like ninja builds sfm_widgets.dll."""
-    work = Path.cwd()
-    cpp, dll = work / f"{name}.cpp", work / f"{name}.dll"
-    key = _sha(cpp) + _sha(BUILD / "bin/sfm_widgets.dll")
-    stamp = work / f"{name}.buildkey"
-    if dll.is_file() and stamp.is_file() and stamp.read_text() == key:
-        print(f"{name}: probe DLL up to date", flush=True)
-        return
-    compile_cmd, link_cmd = _ninja_commands()
-    src = str(EDITOR / "editor.cpp")
-    assert f'"{src}"' in compile_cmd
-    compile_cmd = (compile_cmd.replace(f'"{src}"', f'"{cpp}"')
-                   .replace("/Fo" + EDITOR_OBJ, f'/Fo"{work / (name + ".obj")}"')
-                   .replace(" /showIncludes", ""))
-    compile_cmd = re.sub(r"/Fd\S+", lambda m: f'/Fd"{work / (name + "-cl.pdb")}"', compile_cmd)
-    intdir = work / "intdir"
-    intdir.mkdir(exist_ok=True)
-    link_cmd = (link_cmd.replace(EDITOR_OBJ, f'"{work / (name + ".obj")}"')
-                .replace(r"/out:bin\sfm_widgets.dll", f'/out:"{dll}"')
-                .replace(r"/implib:lib\sfm_widgets.lib", f'/implib:"{work / (name + ".lib")}"')
-                .replace(r"/pdb:bin\sfm_widgets.pdb", f'/pdb:"{work / (name + ".pdb")}"'))
-    link_cmd = re.sub(r"--intdir=\S+", lambda m: f'--intdir="{intdir}"', link_cmd)
-    script = work / f"{name}-build.cmd"
-    # A batch file expands %VAR% (empty when unset), unlike ninja's cmd /C;
-    # keep literal percents such as /PDBALTPATH:%_PDB% for the linker.
-    compile_cmd, link_cmd = compile_cmd.replace("%", "%%"), link_cmd.replace("%", "%%")
-    script.write_text(f'@call "{VCVARS}" >nul\r\ncd /d "{BUILD}"\r\n{compile_cmd}\r\nif errorlevel 1 exit /b 1\r\n{link_cmd}\r\n',
-                      encoding="utf8")
-    log = work / f"{name}-build.log"
-    with log.open("w", encoding="utf8") as f:
-        rc = subprocess.run(["cmd", "/d", "/c", str(script)], stdout=f, stderr=subprocess.STDOUT).returncode
-    if rc or not dll.is_file():
-        tail = "\n".join(log.read_text(errors="replace").splitlines()[-25:])
-        raise RuntimeError(f"{name} probe build failed (see {log}):\n{tail}")
-    stamp.write_text(key)
-    # The ~280 MB object (and the compiler's own PDB) is dead weight once linked;
-    # a full run leaves dozens of them behind otherwise.
-    for leftover in (work / f"{name}.obj", work / f"{name}-cl.pdb", work / f"{name}.ilk"):
-        leftover.unlink(missing_ok=True)
-    shutil.rmtree(intdir, ignore_errors=True)
-
-
-def _rewrite(text: str, n: int) -> str:
+def _round_script(n: int, folder: Path, editor: Path) -> Path:
+    """The round script with its paths replaced. Its own build step only patches: the compile and
+    link call is dropped (see build_probe)."""
+    text = (ROUNDS / f"round{n}.py").read_text(encoding="utf8")
     replacements = [
-        ("editor=root/'modules/x64_qt/editor'", f"editor=Path(r'{EDITOR}')"),
+        ("editor=root/'modules/x64_qt/editor'", f"editor=Path(r'{editor}')"),
         ("rt=root/'modules/x64_runtime'", f"rt=Path(r'{SHIM}')"),
-        ("d.parent/'native'", f"Path(r'{ROOT}')"),
+        ("d.parent/'native'", f"Path(r'{SETTINGS}')"),
         (f"subprocess.run(f'call \"{{vc}}\" >nul && {{flags}} /c round{n}.cpp > round{n}-build.log 2>&1 && link @round{n}.rsp',shell=True,check=True)",
-         f"__import__('ui_harness').build('round{n}')"),
+         "pass"),
     ]
     for old, new in replacements:
         if old not in text and old.startswith("d.parent"):
             continue
         assert old in text, f"round{n}: anchor not found: {old[:60]}"
         text = text.replace(old, new)
-    return text
+    script = folder / f"round{n}.py"
+    script.write_text(text, encoding="utf8")
+    return script
+
+
+def _patched_editor(rounds: list[int], folder: Path) -> str:
+    """editor.cpp with the probes of all ``rounds``: each script patches the previous one's result."""
+    source = folder / "editor"
+    source.mkdir(parents=True, exist_ok=True)
+    (source / "editor.cpp").write_bytes((EDITOR / "editor.cpp").read_bytes())
+    (folder / "ifm_host.lib").write_bytes(b"")
+    (folder / "widgets.rsp").write_text("ifm_host.lib qt_shell.obj sfm_widgets.dll sfm_widgets.map\n")
+    for n in rounds:
+        proc = subprocess.run([sys.executable, str(_round_script(n, folder, source)), "build"], cwd=folder,
+                              env=_script_env(), capture_output=True, text=True, errors="replace")
+        if proc.returncode:
+            raise RuntimeError(f"round{n} could not patch editor.cpp:\n{(proc.stdout + proc.stderr)[-3000:]}")
+        shutil.move(folder / f"round{n}.cpp", source / "editor.cpp")
+    return (source / "editor.cpp").read_text(encoding="utf8")
+
+
+def _compile(cpp: Path, dll: Path) -> None:
+    """Compile and link ``cpp`` like ninja builds sfm_widgets.dll."""
+    folder, name = cpp.parent, cpp.stem
+    compile_cmd, link_cmd = _ninja_commands()
+    src = str(EDITOR / "editor.cpp")
+    assert f'"{src}"' in compile_cmd
+    compile_cmd = (compile_cmd.replace(f'"{src}"', f'"{cpp}"')
+                   .replace("/Fo" + EDITOR_OBJ, f'/Fo"{folder / (name + ".obj")}"')
+                   .replace(" /showIncludes", " /cgthreads8"))  # the compiler uses 4 threads by default
+    compile_cmd = re.sub(r"/Fd\S+", lambda m: f'/Fd"{folder / (name + "-cl.pdb")}"', compile_cmd)
+    intdir = folder / "intdir"
+    intdir.mkdir(exist_ok=True)
+    link_cmd = (link_cmd.replace(EDITOR_OBJ, f'"{folder / (name + ".obj")}"')
+                .replace(r"/out:bin\sfm_widgets.dll", f'/out:"{dll}"')
+                .replace(r"/implib:lib\sfm_widgets.lib", f'/implib:"{folder / (name + ".lib")}"')
+                .replace(r"/pdb:bin\sfm_widgets.pdb", f'/pdb:"{folder / (name + ".pdb")}"'))
+    link_cmd = re.sub(r"--intdir=\S+", lambda m: f'--intdir="{intdir}"', link_cmd)
+    script = folder / f"{name}-build.cmd"
+    # A batch file expands %VAR% (empty when unset), unlike ninja's cmd /C;
+    # keep literal percents such as /PDBALTPATH:%_PDB% for the linker.
+    compile_cmd, link_cmd = compile_cmd.replace("%", "%%"), link_cmd.replace("%", "%%")
+    script.write_text(f'@call "{VCVARS}" >nul\r\ncd /d "{BUILD}"\r\n{compile_cmd}\r\nif errorlevel 1 exit /b 1\r\n{link_cmd}\r\n',
+                      encoding="utf8")
+    log = folder / f"{name}-build.log"
+    with log.open("w", encoding="utf8") as f:
+        rc = subprocess.run(["cmd", "/d", "/c", str(script)], stdout=f, stderr=subprocess.STDOUT).returncode
+    if rc or not dll.is_file():
+        lines = [l for l in log.read_text(errors="replace").splitlines() if re.search(r"\berror\b", l)] or \
+            log.read_text(errors="replace").splitlines()
+        raise RuntimeError(f"probe build failed (see {log}):\n" + "\n".join(lines[:25]))
+    # The ~280 MB object (and the compiler's own PDB) is dead weight once linked.
+    for leftover in (folder / f"{name}.obj", folder / f"{name}-cl.pdb", folder / f"{name}.ilk"):
+        leftover.unlink(missing_ok=True)
+    shutil.rmtree(intdir, ignore_errors=True)
+
+
+def build_probe(log=print) -> Path:
+    """The probe DLL with every round in it, built once for each state of the rounds and the editor.
+    Each has a folder of its own, so a run that is using one keeps it when another run builds."""
+    folder = PROBE
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / "lock").open("a+") as lock:  # another test run may be building it
+        while True:
+            try:
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                time.sleep(0.5)
+        text = _patched_editor(available_rounds(), folder)
+        state = hashlib.sha256(text.encode("utf8"))
+        for file in (BUILD / "bin/sfm_widgets.dll", *sorted(p for p in EDITOR.parent.rglob("*") if p.suffix in (".inl", ".h"))):
+            state.update(file.read_bytes())
+        key = state.hexdigest()
+        own = folder / key[:16]
+        cpp, dll, complete = own / "probe.cpp", own / "probe.dll", own / "complete"
+        if dll.is_file() and complete.is_file():
+            complete.touch()
+            return dll
+        used = sorted(folder.glob("*/complete"), key=lambda p: p.stat().st_mtime)[-2:]
+        for old in folder.glob("[0-9a-f]" * 16):
+            if old / "complete" not in used:
+                shutil.rmtree(old, ignore_errors=True)
+        own.mkdir(exist_ok=True)
+        started = time.monotonic()
+        cpp.write_text(text, encoding="utf8")
+        _compile(cpp, dll)
+        complete.touch()
+        log(f"[ui rounds] built the probe for {len(available_rounds())} rounds in {time.monotonic() - started:.0f} s")
+        return dll
 
 
 # The editor keeps its preferences (recent files, window geometry, layouts,
-# options) in these files beside the install. A round must neither see the
-# previous round's leftovers nor leave its own in the user's settings.
+# options) in these files beside dist/. A round must not see the previous one's leftovers.
 USER_SETTINGS = ("qt-layout.ini", "qt-options.ini", "sfm-options.ini", "vgui-layout.ini", "qt-scripts.ini", "qt-script-workspace.ini")
 
 
-def _snapshot_settings() -> dict[str, bytes | None]:
-    return {name: (ROOT / name).read_bytes() if (ROOT / name).is_file() else None for name in USER_SETTINGS}
-
-
-def _put_back_settings(saved: dict[str, bytes | None]) -> None:
-    for name, data in saved.items():
-        path = ROOT / name
-        if data is None:
-            path.unlink(missing_ok=True)
-        elif not path.is_file() or path.read_bytes() != data:
-            path.write_bytes(data)
+def _clear_settings() -> None:
+    for name in USER_SETTINGS:
+        (SETTINGS / name).unlink(missing_ok=True)
 
 
 def _restore_widgets() -> None:
@@ -184,7 +218,8 @@ class RoundResult:
 
     @property
     def finished(self) -> bool:
-        return bool(re.search(r"^(DONE|END)\b", self.report, re.M)) or (bool(self.launch) and not self.launch.get("timed_out"))
+        """The probe wrote its last line."""
+        return bool(re.search(r"^(DONE|END)\b", self.report, re.M))
 
     def problems(self) -> list[str]:
         out = []
@@ -192,6 +227,8 @@ class RoundResult:
             return ["another Source engine game (SFM/TF2/Portal 2) held hl2_singleton_mutex for 2 minutes; close it and rerun"]
         if not self.launch:
             out.append("editor was never launched")
+        if self.launch.get("never_opened"):
+            out.append(f"the editor did not open the session within {self.launch['seconds']:.0f} s")
         if not self.report:
             out.append("no report.log written (probe never ran)")
         fails = [line for _, v, line in self.verdicts if v == "FAIL"]
@@ -199,46 +236,16 @@ class RoundResult:
         if self.report and not any(v == "PASS" for _, v, _ in self.verdicts):
             out.append("report has no PASS verdicts")
         if self.report and not self.finished:
-            out.append(f"probe did not finish (timed out after {self.launch.get('seconds')}s without DONE)")
+            out.append(f"probe did not finish: no DONE after {self.launch.get('seconds')} s")
+        if self.launch and not self.launch.get("timed_out") and self.launch.get("exit_code"):
+            out.append(f"the editor ended with exit code {self.launch['exit_code']:#x}")
         if self.launch.get("new_dumps"):
             out.append(f"crash dump(s) written: {self.launch['new_dumps']}")
         return out
 
 
-def _reuse_probe(n: int, work: Path) -> None:
-    """The probe DLL does not depend on the game profile: seed this work dir with an up-to-date
-    build from another profile's dir so build() can skip the multi-minute editor.cpp compile.
-
-    A build key is sha(patched cpp) + sha(bin/sfm_widgets.dll). Only a key that ends with the
-    current sfm_widgets.dll hash is fresh; a stale key left here by an earlier run must not
-    block reuse (it used to, so every profile recompiled the same probe after each rebuild).
-    """
-    name = f"round{n}"
-    widgets = BUILD / "bin/sfm_widgets.dll"
-    if not widgets.is_file():
-        return
-    current = _sha(widgets)
-
-    def fresh(d: Path) -> bool:
-        key = d / f"{name}.buildkey"
-        return key.is_file() and (d / f"{name}.dll").is_file() and key.read_text().endswith(current)
-
-    if fresh(work):
-        return
-    for other in [_probe_dir(n)] + [_work_dir(n, p) for p in sfm_game.ALL]:
-        if other != work and fresh(other):
-            for suffix in (".cpp", ".dll", ".buildkey"):
-                shutil.copy2(other / f"{name}{suffix}", work / f"{name}{suffix}")
-            return
-
-
 def _warn_pointer_takeover(n: int, profile: "sfm_game.Profile") -> None:
-    """Give whoever is at the machine a visible heads-up before a round grabs the mouse.
-
-    Prints a banner on the real console (unittest may be buffering stdout) and shows a
-    topmost Windows message box that closes on its own after a countdown, so unattended
-    runs never block. ``SFM_UI_POINTER_WARN_SECONDS`` sets the countdown (default 5; 0 = off).
-    """
+    """Warn before a round takes over the real mouse (auto-closes after SFM_UI_POINTER_WARN_SECONDS, default 5)."""
     try:
         secs = int(os.environ.get("SFM_UI_POINTER_WARN_SECONDS", "5"))
     except ValueError:
@@ -257,21 +264,18 @@ def _warn_pointer_takeover(n: int, profile: "sfm_game.Profile") -> None:
         import time
         time.sleep(secs)
         return
-    import ctypes
     MB_OK, MB_ICONWARNING, MB_TOPMOST, MB_SETFOREGROUND = 0x0, 0x30, 0x40000, 0x10000
     flags = MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND
     # MessageBoxTimeoutW (user32, undocumented but stable since XP) closes itself after
     # the countdown; pressing OK just starts the round sooner.
+    show = "import ctypes, sys; ctypes.windll.user32.MessageBoxTimeoutW(None, sys.argv[1], sys.argv[2], {}, 0, {})"
     try:
-        ctypes.windll.user32.MessageBoxTimeoutW(None, msg + f"\n\n(This closes and the test starts in {secs} s.)",
-                                               "SFM tests: mouse takeover", flags, 0, secs * 1000)
+        desktop.run([sys.executable, "-c", show.format(flags, secs * 1000),
+                     msg + f"\n\n(This closes and the test starts in {secs} s.)",
+                     "SFM tests: mouse takeover"], desktop.ON_SCREEN)
     except Exception:
         import time
         time.sleep(secs)
-
-
-def _probe_dir(n: int) -> Path:
-    return WORK / "_probes" / f"round{n}"
 
 
 def _script_env() -> dict[str, str]:
@@ -286,78 +290,21 @@ def _script_env() -> dict[str, str]:
     return env
 
 
-def _write_round_inputs(n: int, work: Path, widgets: Path) -> Path:
-    """The rewritten round script plus the inputs the old scripts expect beside themselves."""
-    work.mkdir(parents=True, exist_ok=True)
-    script = work / f"round{n}.py"
-    script.write_text(_rewrite((ROUNDS / f"round{n}.py").read_text(encoding="utf8"), n), encoding="utf8")
-    (work / "ifm_host.lib").write_bytes(b"")
-    (work / "widgets.rsp").write_text("ifm_host.lib qt_shell.obj sfm_widgets.dll sfm_widgets.map\n")
-    shutil.copy2(widgets, work / "sfm_widgets.dll")
-    return script
-
-
-def _prebuild_one(n: int) -> None:
-    """Run only the round script's ``build`` step, in a folder shared by all profiles."""
-    work = _probe_dir(n)
-    script = _write_round_inputs(n, work, BUILD / "bin/sfm_widgets.dll")
-    # Below-normal priority (inherited by cl/link): the background compiles must not starve
-    # the editor a round is driving, or its load and probe timeouts trip under the build load.
-    flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
-    proc = subprocess.run([sys.executable, "-u", str(script), "build"], cwd=str(work), env=_script_env(),
-                          capture_output=True, text=True, errors="replace", timeout=1800,
-                          creationflags=flags)
-    if proc.returncode:
-        raise RuntimeError(f"round{n} prebuild failed:\n{(proc.stdout + proc.stderr)[-3000:]}")
-
-
-_prebuilds: dict[int, Future] = {}
-_prebuild_lock = threading.Lock()
-
-
-def start_prebuild(rounds: "list[int]") -> None:
-    """Compile the probe DLLs of ``rounds`` in the background, in parallel and in the given
-    order, so each round only waits for its own probe (see run_round). The probe does not
-    depend on the game profile, so one build serves every profile.
-
-    ``SFM_UI_BUILD_JOBS`` sets how many compile at once (default: a quarter of the CPUs,
-    1-4; each editor.cpp compile is large). ``SFM_UI_BUILD_JOBS=0`` turns prebuilding off.
-    """
-    try:
-        jobs = int(os.environ.get("SFM_UI_BUILD_JOBS", ""))
-    except ValueError:
-        jobs = max(1, min(4, (os.cpu_count() or 4) // 4))
-    if jobs <= 0 or not (BUILD / "bin/sfm_widgets.dll").is_file():
-        return
-    _restore_widgets()
-    with _prebuild_lock:
-        todo = [n for n in rounds if n not in _prebuilds]
-        if not todo:
-            return
-        pool = ThreadPoolExecutor(max_workers=jobs, thread_name_prefix="probe-build")
-        for n in todo:
-            _prebuilds[n] = pool.submit(_prebuild_one, n)
-        pool.shutdown(wait=False)
-    print(f"[ui rounds] prebuilding {len(todo)} probe DLL(s), {jobs} at a time", file=sys.__stderr__, flush=True)
-
-
-def _wait_prebuild(n: int) -> None:
-    fut = _prebuilds.get(n)
-    if fut is None:
-        return
-    try:
-        fut.result()
-    except Exception as e:  # the round's own build step retries and reports the error
-        print(f"[ui rounds] {e}", file=sys.__stderr__, flush=True)
-
-
-def run_round(n: int, profile: "sfm_game.Profile | None" = None) -> RoundResult:
+def run_round(n: int, profile: "sfm_game.Profile | None" = None, again: bool = False) -> RoundResult:
+    """Run one round in this process's private dist/ (tests/sandbox.py). ``again`` keeps the
+    settings of the round before it; the caches and config.cfg stay in any case."""
+    if not os.environ.get(sandbox.MARK):
+        raise RuntimeError("UI rounds replace a DLL in dist/: run them through tests/sandbox.py")
     profile = profile or sfm_game.current()
+    probe = Path(os.environ.get("SFM_UI_PROBE") or build_probe())
     work = _work_dir(n, profile)
-    _wait_prebuild(n)
+    work.mkdir(parents=True, exist_ok=True)
     _restore_widgets()
-    script = _write_round_inputs(n, work, DIST / "bin/sfm_widgets.dll")
-    _reuse_probe(n, work)
+    if not again:
+        _clear_settings()
+    script = _round_script(n, work, EDITOR)
+    shutil.copy2(DIST / "bin/sfm_widgets.dll", work / "sfm_widgets.dll")
+    shutil.copy2(probe, work / f"round{n}.dll")
     result_file = work / "launch.json"
     result_file.unlink(missing_ok=True)
     before = {p.name for p in work.glob(f"round{n}-*") if p.is_dir()}
@@ -381,16 +328,19 @@ def run_round(n: int, profile: "sfm_game.Profile | None" = None) -> RoundResult:
     fixture = fixture_dir / source.name
     shutil.copy2(source, fixture)
     env[f"FRAME{n}"] = str(fixture)
-    saved_settings = _snapshot_settings()
+    command = [sys.executable, "-u", str(script), "run"]
     if n in POINTER_ROUNDS:
         _warn_pointer_takeover(n, profile)
+        env["SFM_TEST_DESKTOP"] = "0"
+        command = [sys.executable, desktop.__file__, "--user", *command]
     try:
-        proc = subprocess.run([sys.executable, "-u", str(script), "build", "run"], cwd=str(work), env=env,
+        proc = subprocess.run(command, cwd=str(work), env=env,
                               capture_output=True, text=True, errors="replace", timeout=1800)
         output = proc.stdout + proc.stderr
     finally:
         _restore_widgets()
-        _put_back_settings(saved_settings)
+        for used in (work / "sfm_widgets.dll", work / f"round{n}.dll"):
+            used.unlink(missing_ok=True)
     res = RoundResult(n, output=output)
     if result_file.is_file():
         res.launch = json.loads(result_file.read_text())
@@ -401,6 +351,13 @@ def run_round(n: int, profile: "sfm_game.Profile | None" = None) -> RoundResult:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--build"]:  # tests/run.py: writes the DLL's path, or nothing if the rounds cannot run here
+        sys.path.insert(0, str(UI.parent))
+        from test_qt_editor import find_retail_sfm_game
+        why = missing_prerequisites() or (None if find_retail_sfm_game() else "no retail Source Filmmaker content")
+        Path(sys.argv[2]).write_text("" if why else str(build_probe()), encoding="utf8")
+        sys.exit(0)
+    sandbox.ensure()
     for arg in sys.argv[1:] or [str(n) for n in available_rounds()]:
         r = run_round(int(arg))
         print(f"round{r.round}: launch={r.launch} verdicts={len(r.verdicts)}")

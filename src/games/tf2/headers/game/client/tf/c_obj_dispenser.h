@@ -47,7 +47,9 @@ private:
 	struct healingtargeteffects_t
 	{
 		C_BaseEntity		*pTarget;
-		CUtlReference<CNewParticleEffect> pEffect;
+		// Not a CUtlReference: the vector moves its elements, and the effect keeps the reference's address.
+		// Only hand this to ParticleProp(), which looks it up in its own list first.
+		CNewParticleEffect	*pEffect;
 	};
 	CUtlVector<healingtargeteffects_t> m_hHealingTargetEffects;
 

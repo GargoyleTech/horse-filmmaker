@@ -1,9 +1,7 @@
     QPushButton *properties,*deleteLight;
     QString selectedLight;
     int lastLightRevision=-1;
-    // writeLights runs before SceneTree::write. A new light that Group
-    // Selected Dags moved into a group stays a scene child in the file so
-    // the group op finds it where the tree showed it.
+    // Keep a grouped new light as a scene child in the file so SceneTree::write finds it.
     bool lightTreeHookInstalled=(lightsGroupedInTree=[](const QString &id){
         for(const auto &op:SceneTree::edits.ops)if(!op.anchor.isEmpty() && op.members.contains(id))return true;
         return false;
@@ -68,10 +66,7 @@
         if(attr=="uberlight")return on?tr("Enable Uberlight"):tr("Disable Uberlight");
         return tr("Edit %1").arg(QString::fromUtf8(attr));
     }
-    // CreateAnimationSetAndLight (0x223710) numbers lightN past both the
-    // Lights group children and the clip's animation set names, using
-    // GenerateUniqueNameIndex (0x35fc10): one more than the highest match,
-    // not the first gap. New lights are written into the Lights group.
+    // Number lightN past the highest match across Lights group children and clip animation sets.
     QString nextLightName(const QString &shot)const{
         QStringList names;
         for(const auto &node:hierarchy.nodes)if(node.set!=-1)names<<node.label;
@@ -85,10 +80,7 @@
     }
     // SetFOV(camera FOVx, camera FOVx); the element default is 45 degrees.
     static float retailLightFov(float fov){return qIsFinite(fov) && fov>0 && fov<180?fov:45.f;}
-    // Retail Create Animation Set for New Light has no dialog: the light copies
-    // the shot camera's absolute transform and horizontal FOV and otherwise
-    // keeps CDmeProjectedLight's constructed values (0x722fd0), including the
-    // shipped CDmeLight intensity of 500 (lightConstructed).
+    // Copy the shot camera's transform and horizontal FOV; keep CDmeProjectedLight defaults (intensity 500).
     void createLightAtSceneCamera(){
         pause();
         const auto shot=s.uid(s.shotId);

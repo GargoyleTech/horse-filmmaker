@@ -5,11 +5,8 @@ os.chdir(d)
 root=d.parents[1]
 rt=root/'modules/x64_runtime'
 editor=root/'modules/x64_qt/editor'
-# Round 316 (64-final): viewports render at their exact size on screen. Checks
-# the image size for several panel shapes, one image shared at the larger size,
-# two cameras at their own sizes, crop and fill showing the same camera frame,
-# still images at a size of their own, an export that matches the viewport, and
-# a burst of resizes. Set QT_SCALE_FACTOR=1.5 to cover fractional scaling.
+# Round 316: verify viewport render sizes, crop/fill framing, exports, and resizes.
+# Set QT_SCALE_FACTOR=1.5 to cover fractional scaling.
 hook=r"""
     static int stage316=0;
     auto path316=qEnvironmentVariable("SFM_TEST316");

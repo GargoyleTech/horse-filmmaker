@@ -57,7 +57,8 @@ CTSPool<TraceInfo_t> g_TraceInfoPool;
 TraceInfo_t *BeginTrace()
 {
 	TraceInfo_t *pTraceInfo = g_TraceInfoPool.GetObject();
-	if ( pTraceInfo->m_BrushCounters[0].Count() != GetCollisionBSPData()->numbrushes + 1 )
+	if ( pTraceInfo->m_BrushCounters[0].Count() != GetCollisionBSPData()->numbrushes + 1 ||
+		 pTraceInfo->m_DispCounters[0].Count() != g_DispCollTreeCount )
 	{
 		memset( pTraceInfo->m_Count, 0, sizeof( pTraceInfo->m_Count ) );
 		pTraceInfo->m_nCheckDepth = -1;
@@ -155,7 +156,7 @@ cmodel_t *CM_InlineModelNumber( int index )
 {
 	CCollisionBSPData *pBSPDataData = GetCollisionBSPData();
 
-	if( ( index < 0 ) || ( index > pBSPDataData->numcmodels ) )
+	if( ( index < 0 ) || ( index >= pBSPDataData->numcmodels ) )
 		return NULL;
 
 	return ( &pBSPDataData->map_cmodels[ index ] );
@@ -2370,18 +2371,19 @@ void CM_DecompressVis( CCollisionBSPData *pBSPData, int cluster, int visType, by
 	}
 
 	// no vis info, so make all visible
-	if ( !pBSPData->numvisibility || !pBSPData->map_vis )
+	if ( !pBSPData->numvisibility || !pBSPData->map_vis || cluster >= pBSPData->map_vis->numclusters )
 	{	
 		CM_NullVis( pBSPData, out );
 		return;		
 	}
 
 	byte *in = ((byte *)pBSPData->map_vis) + pBSPData->map_vis->bitofs[cluster][visType];
+	byte *in_end = ((byte *)pBSPData->map_vis) + pBSPData->numvisibility;
 	numClusterBytes = (pBSPData->numclusters+7)>>3;	
 	out_p = out;
 
 	// no vis info, so make all visible
-	if ( !in )
+	if ( in < (byte *)pBSPData->map_vis )
 	{	
 		CM_NullVis( pBSPData, out );
 		return;		
@@ -2389,6 +2391,13 @@ void CM_DecompressVis( CCollisionBSPData *pBSPData, int cluster, int visType, by
 
 	do
 	{
+		// the row runs out of the lump
+		if ( in >= in_end || ( !*in && in + 1 >= in_end ) )
+		{
+			CM_NullVis( pBSPData, out );
+			return;
+		}
+
 		if (*in)
 		{
 			*out_p++ = *in++;

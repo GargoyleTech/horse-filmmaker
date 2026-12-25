@@ -8,6 +8,8 @@
 #include "tier1/utlrbtree.h" // SFM: included ahead of the public headers that pull it in
 #include "tier1/functors.h" // SFM: included ahead of the public headers that pull it in
 #include "tier1/utlbuffer.h" // SFM: included ahead of the public headers that pull it in
+#include "tier1/utlvector.h"
+#include "tier0/threadtools.h"
 #include "tier2/soundutils.h"
 #include "tier2/riff.h"
 #include "tier2/tier2.h"
@@ -28,6 +30,55 @@
 
 
 //-----------------------------------------------------------------------------
+// The RIFF interfaces pass files around as int, which can't hold a FileHandle_t
+// in 64-bit builds. They get a 1-based slot in this table instead, 0 is no file.
+//-----------------------------------------------------------------------------
+class CFSIOFileTable
+{
+public:
+	int Add( FileHandle_t hFile );
+	FileHandle_t Get( int file );
+	FileHandle_t Remove( int file );
+
+private:
+	CThreadFastMutex m_Mutex;
+	CUtlVector< FileHandle_t > m_Files;
+};
+
+int CFSIOFileTable::Add( FileHandle_t hFile )
+{
+	if ( !hFile )
+		return 0;
+
+	AUTO_LOCK( m_Mutex );
+	int nSlot = m_Files.Find( (FileHandle_t)NULL );
+	if ( nSlot == m_Files.InvalidIndex() )
+	{
+		nSlot = m_Files.AddToTail();
+	}
+	m_Files[ nSlot ] = hFile;
+	return nSlot + 1;
+}
+
+FileHandle_t CFSIOFileTable::Get( int file )
+{
+	AUTO_LOCK( m_Mutex );
+	return m_Files.IsValidIndex( file - 1 ) ? m_Files[ file - 1 ] : NULL;
+}
+
+FileHandle_t CFSIOFileTable::Remove( int file )
+{
+	AUTO_LOCK( m_Mutex );
+	if ( !m_Files.IsValidIndex( file - 1 ) )
+		return NULL;
+
+	FileHandle_t hFile = m_Files[ file - 1 ];
+	m_Files[ file - 1 ] = NULL;
+	return hFile;
+}
+
+
+//-----------------------------------------------------------------------------
 // RIFF reader/writers that use the file system
 //-----------------------------------------------------------------------------
 class CFSIOReadBinary : public IFileReadBinary
@@ -40,6 +91,9 @@ public:
 	virtual unsigned int tell( int file );
 	virtual unsigned int size( int file );
 	virtual void close( int file );
+
+private:
+	CFSIOFileTable m_Files;
 };
 
 class CFSIOWriteBinary : public IFileWriteBinary
@@ -50,6 +104,9 @@ public:
 	virtual void close( int file );
 	virtual void seek( int file, int pos );
 	virtual unsigned int tell( int file );
+
+private:
+	CFSIOFileTable m_Files;
 };
 
 
@@ -68,47 +125,52 @@ IFileWriteBinary *g_pFSIOWriteBinary = &s_FSIoOut;
 //-----------------------------------------------------------------------------
 int CFSIOReadBinary::open( const char *pFileName )
 {
-	return (int)g_pFullFileSystem->Open( pFileName, "rb" );
+	return m_Files.Add( g_pFullFileSystem->Open( pFileName, "rb" ) );
 }
 
 int CFSIOReadBinary::read( void *pOutput, int size, int file )
 {
-	if ( !file )
+	FileHandle_t hFile = m_Files.Get( file );
+	if ( !hFile )
 		return 0;
 
-	return g_pFullFileSystem->Read( pOutput, size, (FileHandle_t)file );
+	return g_pFullFileSystem->Read( pOutput, size, hFile );
 }
 
 void CFSIOReadBinary::seek( int file, int pos )
 {
-	if ( !file )
+	FileHandle_t hFile = m_Files.Get( file );
+	if ( !hFile )
 		return;
 
-	g_pFullFileSystem->Seek( (FileHandle_t)file, pos, FILESYSTEM_SEEK_HEAD );
+	g_pFullFileSystem->Seek( hFile, pos, FILESYSTEM_SEEK_HEAD );
 }
 
 unsigned int CFSIOReadBinary::tell( int file )
 {
-	if ( !file )
+	FileHandle_t hFile = m_Files.Get( file );
+	if ( !hFile )
 		return 0;
 
-	return g_pFullFileSystem->Tell( (FileHandle_t)file );
+	return g_pFullFileSystem->Tell( hFile );
 }
 
 unsigned int CFSIOReadBinary::size( int file )
 {
-	if ( !file )
+	FileHandle_t hFile = m_Files.Get( file );
+	if ( !hFile )
 		return 0;
 
-	return g_pFullFileSystem->Size( (FileHandle_t)file );
+	return g_pFullFileSystem->Size( hFile );
 }
 
 void CFSIOReadBinary::close( int file )
 {
-	if ( !file )
+	FileHandle_t hFile = m_Files.Remove( file );
+	if ( !hFile )
 		return;
 
-	g_pFullFileSystem->Close( (FileHandle_t)file );
+	g_pFullFileSystem->Close( hFile );
 }
 
 
@@ -118,27 +180,43 @@ void CFSIOReadBinary::close( int file )
 int CFSIOWriteBinary::create( const char *pFileName )
 {
 	g_pFullFileSystem->SetFileWritable( pFileName, true );
-	return (int)g_pFullFileSystem->Open( pFileName, "wb" );
+	return m_Files.Add( g_pFullFileSystem->Open( pFileName, "wb" ) );
 }
 
 int CFSIOWriteBinary::write( void *pData, int size, int file )
 {
-	return g_pFullFileSystem->Write( pData, size, (FileHandle_t)file );
+	FileHandle_t hFile = m_Files.Get( file );
+	if ( !hFile )
+		return 0;
+
+	return g_pFullFileSystem->Write( pData, size, hFile );
 }
 
 void CFSIOWriteBinary::close( int file )
 {
-	g_pFullFileSystem->Close( (FileHandle_t)file );
+	FileHandle_t hFile = m_Files.Remove( file );
+	if ( !hFile )
+		return;
+
+	g_pFullFileSystem->Close( hFile );
 }
 
 void CFSIOWriteBinary::seek( int file, int pos )
 {
-	g_pFullFileSystem->Seek( (FileHandle_t)file, pos, FILESYSTEM_SEEK_HEAD );
+	FileHandle_t hFile = m_Files.Get( file );
+	if ( !hFile )
+		return;
+
+	g_pFullFileSystem->Seek( hFile, pos, FILESYSTEM_SEEK_HEAD );
 }
 
 unsigned int CFSIOWriteBinary::tell( int file )
 {
-	return g_pFullFileSystem->Tell( (FileHandle_t)file );
+	FileHandle_t hFile = m_Files.Get( file );
+	if ( !hFile )
+		return 0;
+
+	return g_pFullFileSystem->Tell( hFile );
 }
 
 

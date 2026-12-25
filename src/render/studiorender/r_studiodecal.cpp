@@ -38,6 +38,11 @@ enum
 
 #define MAX_DECAL_INDICES_PER_MODEL 2048
 
+// All decals of a material on a model are drawn with one dynamic mesh, more than this doesn't fit into its buffers.
+// No vertex format of a decal needs 96 bytes.
+#define MAX_DECAL_MESH_INDICES INDEX_BUFFER_SIZE
+#define MAX_DECAL_MESH_VERTICES ( DYNAMIC_VERTEX_BUFFER_MEMORY / 96 )
+
 
 //-----------------------------------------------------------------------------
 // Triangle clipping state
@@ -686,6 +691,14 @@ void CStudioRender::AddTriangleToDecal( DecalBuildInfo_t& build, int i1, int i2,
 	if ( (clipFlags[0] & (clipFlags[1] & clipFlags[2]) ) != 0)
 		return;
 
+	// Clipping can turn the triangle into a polygon with 7 corners, that's 5 triangles
+	if ( build.m_pDecalMaterial->m_Indices.Count() + 15 > MAX_DECAL_MESH_INDICES ||
+		 build.m_pDecalMaterial->m_Vertices.Count() + 7 > MAX_DECAL_MESH_VERTICES )
+	{
+		ExecuteOnce( Warning( "A decal on model %s covers too many triangles, only a part of it is shown\n", build.m_pStudioHdr->pszName() ) );
+		return;
+	}
+
 	bool doClip = true;
 	
 	// Trivial accept for skinned polys... if even one vert is inside
@@ -1007,7 +1020,10 @@ int CStudioRender::ComputeTotalMeshCount( int iRootLOD, int iMaxLOD, int body ) 
 	{
 		mstudiomodel_t *pSubModel;
 		R_StudioSetupModel( k, body, &pSubModel, m_pStudioHdr );
-		nMeshCount += pSubModel->nummeshes;
+		if ( pSubModel )
+		{
+			nMeshCount += pSubModel->nummeshes;
+		}
 	}
 
 	nMeshCount *= iMaxLOD-iRootLOD+1;
@@ -1033,6 +1049,8 @@ int CStudioRender::ComputeVertexAllocation( int iMaxLOD, int body, studiohwdata_
 		{
 			mstudiomodel_t *pSubModel;
 			R_StudioSetupModel( k, body, &pSubModel, m_pStudioHdr );
+			if ( !pSubModel )
+				continue;
 
 			for ( int meshID = 0; meshID < pSubModel->nummeshes; ++meshID, ++nCurrMesh)
 			{
@@ -1064,7 +1082,8 @@ int CStudioRender::ComputeVertexAllocation( int iMaxLOD, int body, studiohwdata_
 					}
 				}
 
-				if ( pMaterial->GetMaterialVarFlag( MATERIAL_VAR_SUPPRESS_DECALS ) )
+				// A mesh without vertices would have the same index as the next one, which then looks projected already
+				if ( !pMesh->numvertices || pMaterial->GetMaterialVarFlag( MATERIAL_VAR_SUPPRESS_DECALS ) )
 				{
 					pMeshVertices[nCurrMesh].m_nIndex = -1;
 					continue;
@@ -1216,16 +1235,16 @@ void CStudioRender::AddDecal( StudioDecalHandle_t hDecal, const StudioRenderCont
 	if ( !IsGameConsole() )
 	{
 		buildInfo.m_pMeshVertices = (MeshVertexInfo_t*)stackalloc( nMeshCount * sizeof(MeshVertexInfo_t) );	
-		int nVertexCount = ComputeVertexAllocation( iMaxLOD, body, list.m_pHardwareData, buildInfo.m_pMeshVertices );
-		buildInfo.m_pVertexBuffer = (DecalBuildVertexInfo_t*)stackalloc( nVertexCount * sizeof(DecalBuildVertexInfo_t) );
 	}
 	else
 	{
 		// Don't allocate on the stack
 		buildInfo.m_pMeshVertices = (MeshVertexInfo_t*)malloc( nMeshCount * sizeof(MeshVertexInfo_t) );	
-		int nVertexCount = ComputeVertexAllocation( iMaxLOD, body, list.m_pHardwareData, buildInfo.m_pMeshVertices );
-		buildInfo.m_pVertexBuffer = (DecalBuildVertexInfo_t*)malloc( nVertexCount * sizeof(DecalBuildVertexInfo_t) );
 	}
+
+	// Sized by the vertex count of the whole model, detailed models don't fit on the stack
+	int nVertexCount = ComputeVertexAllocation( iMaxLOD, body, list.m_pHardwareData, buildInfo.m_pMeshVertices );
+	buildInfo.m_pVertexBuffer = (DecalBuildVertexInfo_t*)malloc( nVertexCount * sizeof(DecalBuildVertexInfo_t) );
 
 	// Project all mesh vertices
 	ProjectDecalsOntoMeshes( buildInfo, nMeshCount );
@@ -1304,6 +1323,8 @@ void CStudioRender::AddDecal( StudioDecalHandle_t hDecal, const StudioRenderCont
 		{
 			// Grab the model for this body part
 			int model = R_StudioSetupModel( k, body, &m_pSubModel, m_pStudioHdr );
+			if ( !m_pSubModel )
+				continue;
 			buildInfo.m_Body = k;
 			buildInfo.m_Model = model;
 			if ( !AddDecalToModel( buildInfo ) )
@@ -1353,8 +1374,8 @@ void CStudioRender::AddDecal( StudioDecalHandle_t hDecal, const StudioRenderCont
 	if ( IsGameConsole() )
 	{
 		free( buildInfo.m_pMeshVertices );
-		free( buildInfo.m_pVertexBuffer );
 	}
+	free( buildInfo.m_pVertexBuffer );
 
 	m_pStudioHdr = NULL;
 	m_pRC = NULL;
@@ -2258,6 +2279,9 @@ void CStudioRender::DrawStaticPropDecals( const DrawModelInfo_t &drawInfo, const
 	m_pRC = const_cast< StudioRenderContext_t* >( &rc );
 
 	VPROF("CStudioRender::DrawStaticPropDecals");
+
+	m_VertexCache.StartModel();
+
 	CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
 	PreDrawDecal( pRenderContext, drawInfo );
 

@@ -143,10 +143,6 @@
             if(lens.layer.isEmpty())plain=lens;
             else edit.lenses<<lens;
         }
-        // Retail labels every viewport camera or looked-through light change
-        // "Modify Camera": CUndoScopeGuard in BeginCameraManipulation_1a3080
-        // (viewport_area_r5f.cpp:49), CModifyStaticCameraOperation
-        // (modcam_ctor.cpp:42) and the animated CModifyCameraOperation (camctor.cpp:129).
         const QString title=tr("Modify Camera");
         const bool hasStatic=staticCone || plain.valid || (move && edit.position.isEmpty()) || (rotate && edit.orientation.isEmpty());
         const auto layers=edit.layers();
@@ -236,13 +232,8 @@
         history.endMacro();
         if(!ok)statusBar()->showMessage(tr("Some clipping settings could not be changed."),6000);
     }
-    // CMovieDoc::SetSessionSetting (moviedoc.cpp:1681-1690) writes every
-    // session render setting under CDisableUndoScopeGuard, so retail records
-    // no undo step. The x64 modified flag follows the undo stack, so an
-    // applied setting marks the document unsaved outside it (restoredUnsaved,
-    // cleared by savedProject) and Save, autosave and the close prompt still
-    // see it. key and before return the resolved field and its prior state
-    // (type 0 when the field was created) for a dialog Cancel.
+    // Writes session settings without undo (marks restoredUnsaved outside the undo stack).
+    // key/before return the resolved field and prior state (type 0 if newly created) for Cancel.
     bool setSessionField(int owner,const QByteArray &name,int type,const QString &text,FieldKey &key,FieldChange &before,bool markDirty=true){
         key={{},name,-1};before=FieldChange();
         if(owner==-1)return false;
@@ -266,15 +257,8 @@
         return true;
     }
     void sessionSettingsChanged(){restoredUnsaved=true;dirty(false);markRecovery();}
-    // Retail undo never touches session settings, but x64 structural undo,
-    // redo and history jumps reload DMX snapshots taken before a later
-    // setting change. Every setting written here is read back from the live
-    // film just before such a reload (QtPendingSession) and re-applied once
-    // it finishes (clipsReady), so the reload keeps the current values.
-    // 'p' marks the progressive-refinement element, 'r' renderSettings.
-    // Static: a reload deletes this Editor (releaseSessionViews) and the new
-    // one's clipsReady restores them. A lone "u" entry carries the unsaved
-    // marker (restoredUnsaved), which the new Editor otherwise starts without.
+    // Tracks session settings written outside undo so structural reloads re-apply them.
+    // Static across Editor replacement; 'p'=progressive, 'r'=renderSettings, lone "u"=unsaved.
     static inline QSet<QByteArray> sessionSettingNames;
     static inline QList<QPair<QByteArray,QString>> carriedSessionSettings;
     // The tracked settings as last saved (savedProject), so a reload back to
@@ -334,12 +318,7 @@ private:
     void showRefinement(){
         if(refinementOpen){refinementOpen->show();refinementOpen->raise();refinementOpen->activateWindow();return;}
         pause();
-        // Ui_ProgressiveRefinementDialog (uidialogs.cpp). Every control applies
-        // at once (updateProgressiveRefinementSettings), and Cancel restores.
-        // Retail CQProgressiveRefinementDialog (progressive.cpp:69-70, uidialogs.cpp:766-775):
-        // title-only frame with no close button, no size grip and a fixed-size layout.
-        // r2x_qt.cpp:80-85 opens it with open(): window modal, so QtPump keeps
-        // returning engine frames and playback continues behind it.
+        // Window-modal, title-only fixed dialog; controls apply live and Cancel reverts.
         auto dlg=new QDialog(this,Qt::Dialog|Qt::WindowTitleHint|Qt::CustomizeWindowHint);
         dlg->setAttribute(Qt::WA_DeleteOnClose);refinementOpen=dlg;
         dlg->setWindowTitle(tr("Progressive Refinement Settings"));dlg->setSizeGripEnabled(false);
@@ -368,9 +347,7 @@ private:
             if(f.type==4)return f.value[0]?1.:0.;
             return fieldText(f).toDouble();
         };
-        // The constructor 0x101df0 reads the settings at 0x100510 through
-        // the IsSession*Enabled and SessionOverride*Quality getters, which
-        // all require "on". A disabled session therefore opens unchecked.
+        // All refinement sub-flags require "on"; disabled session opens unchecked.
         const bool on=read("on")!=0;
         st->group->setChecked(on);
         // The uic grid indents the rows with a 16 pixel spacer in column 0.
@@ -396,8 +373,6 @@ private:
         shutter->setValue(read("overrideShutterSpeedValue",.5/(s.fps>0?s.fps:24)));
         st->oldSpeed=shutter->value();
         connect(st->overrideSpeed,SIGNAL(toggled(bool)),shutter,SLOT(setEnabled(bool)));shutter->setEnabled(st->overrideSpeed->isChecked());
-        // Retail lists antialiasing after the sample rows. The shutter
-        // override is an x64 addition, so it follows the retail controls.
         st->aa->setChecked(on && read("useAntialiasing")!=0);settings->addWidget(st->aa,2,1,1,3);
         settings->addWidget(st->overrideSpeed,3,1);settings->addWidget(shutter,3,2,1,2);
         st->group->setEnabled(progressiveHandle!=-1);form->addWidget(st->group);
@@ -412,11 +387,8 @@ private:
         st->only->setChecked(st->oldOnly);
         effects->addWidget(modeLabel,0,1);effects->addWidget(st->mode,0,2);effects->addWidget(st->only,1,2);
         effects->setColumnStretch(2,1);
-        // Retail uidialogs.cpp:825-857 never disables this group; float HDR is
-        // only a render-time test (moviedoc.cpp:14190), so the values stay
-        // editable and saved without --hdr 3.
+        // AO controls stay editable without --hdr 3 (float HDR is checked at render time).
         st->ao->setEnabled(renderHandle!=-1);form->addWidget(st->ao);
-        // x64 additions follow the two retail groups.
         auto exposure=new QFormLayout;
         auto sessionTone=st->sessionTone=new QDoubleSpinBox;
         double sessionValue=read("toneMapScale",1,renderHandle);
@@ -476,13 +448,8 @@ private:
         auto buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
         connect(buttons,SIGNAL(accepted()),dlg,SLOT(accept()));
         connect(buttons,SIGNAL(rejected()),dlg,SLOT(reject()));form->addWidget(buttons);
-        // Session settings apply at once with no undo step, as retail
-        // ApplySettings_1005a0 (progressive.cpp:23-40) writes them through
-        // SetSessionSetting; Cancel restores the opening values like
-        // done(Rejected). The x64 scene camera rows are element edits and
-        // keep one "Render Settings" undo step that each change replaces.
-        // The lambdas hold only this (which owns the dialog) and the shared
-        // state, never stack locals, since the dialog outlives this call.
+        // Session settings apply immediately without undo (Cancel reverts).
+        // Camera rows keep one coalesced "Render Settings" undo step; lambdas capture only this/st.
         auto revert=[this,st]{
             if(st->applied && history.index()==st->appliedIndex && history.canUndo())history.undo();
             st->applied=false;
@@ -507,10 +474,8 @@ private:
             write(prop,4,choice>0);
             if(choice>0)write(prop+"Value",2,choice-1);
         };
-        // Playback continues behind the dialog, so a keyed lens row always
-        // keys the frame named in its label. After a shot change the rows
-        // still name the opening shot's camera: new values are refused,
-        // but values already applied are re-applied rather than dropped.
+        // Playback continues behind dialog: keyed lens rows always key the labeled frame.
+        // After a shot change, refuse new edits but still re-apply prior values.
         auto lens=[&](const LensControl &control,double value){
             // Refuse before opening the macro, so a refused edit adds no undo step.
             if(s.shotId!=st->openShot && !(st->lensApplied.contains(&control) && st->lensApplied.value(&control)==value)){st->ok=false;return;}
@@ -523,9 +488,7 @@ private:
         st->applying=true;
         revert();
         st->started=false;st->ok=true;
-        // The gated initial state differs from the stored flags while
-        // refinement is off, so they are written only after a retail
-        // control changes (updateProgressiveRefinementSettings 0x1007d0).
+        // Only write gated refinement flags once a control actually changes.
         if(st->refinementTouched){
             write("on",4,st->group->isChecked());
             change("DepthOfField",st->dof,st->depthQuality);change("MotionBlur",st->motion,st->blurQuality);
@@ -557,9 +520,7 @@ private:
         if(st->radius->value()!=st->oldRadius)lens(st->width,st->radius->value());
         if(st->started){
             history.endMacro();
-            // A macro whose edits were all refused holds no commands: drop it so a
-            // refused change adds no undo step and leaves the modified flag alone
-            // (Qt 6 deletes an obsolete command on undo).
+            // Drop empty undo macro when all edits were refused (Qt 6 deletes obsolete on undo).
             auto top=const_cast<QUndoCommand*>(history.command(history.index()-1));
             if(top && !top->childCount()){top->setObsolete(true);history.undo();}
             else{st->applied=true;st->appliedIndex=history.index();}

@@ -93,10 +93,8 @@ private:
 #include "clip_scope.inl"
     QMap<QString,double> clipDisplayScales,trackDisplayScales,groupDisplayScales;
     double filmDisplayScale=1.0,pictureDisplayScale=1.0;
-    // Default vertical layout (pixel-measured from the original): 28 px
-    // ruler strip, 20 px "Picture" group row, 94 px film row, 6 px gap,
-    // then track groups of 19 px header rows and 21/53 px track rows with
-    // 6 px between groups.
+    // Vertical layout: 28 px ruler, 20 px Picture header, 94 px film, 6 px gap,
+    // then groups of 19 px headers and 21/53 px tracks with 6 px gaps.
     int clipTop()const{return 28;}
     int clipBottom()const{return height()-19;}
     int picTop()const{return insideClip()?clipTop():clipTop()-clipScroll->value();}
@@ -217,11 +215,8 @@ private:
         height=qMax(1,band-10);
         return collapsedLaneH()+qMin(4,band-1);
     }
-    // CQTimelineTrackView::Slot73 0x18d6f0 with RemoveEndedClipRects 0x18d080
-    // and AssignClipRectRow 0x18c300: in track order, a clip that overlaps an
-    // earlier, still running clip of the same track moves to the first free
-    // row below one of them (s_flRowSpacing 4 px). The track grows to fit.
-    // Rows follow the committed timing, so a drag preview does not restack.
+    // Stack overlapping clips on the same track (4 px row gap) using committed
+    // timing so drag previews do not restack.
     struct ClipStack {
         QHash<QString,int> offsets;
         QHash<int,int> bottoms;
@@ -332,9 +327,7 @@ private:
         const double begin=clipEdgeFrame(c,c.state.start);
         int start=x(begin),end=x(clipEdgeFrame(c,c.state.end()));
         if(!c.lane && begin>=left)start=qMax(start,qMax(gut(),x(0)+20)+1);
-        // HitTest_166990: twice a 5 px margin, or 1 px for clips of 25 px or
-        // less. Clips of 3 px or less have no edge (retail has no hit at all;
-        // x64 keeps them movable).
+        // Edge margin: 5 px (1 px for clips <= 25 px); clips <= 3 px stay movable.
         const int width=qMax(0,end-start);
         // A film clip's cut shared with its neighbour is tested first
         // (FindAdjacentClipAt_1667a0, then GetInOutHit_197c50).
@@ -345,9 +338,7 @@ private:
         if(px>=end-zone)return TrimEnd;
         return clipBodyAction(mods);
     }
-    // Drag status text: GetClipHitName_197e20 plus ", Ripple" as in
-    // GetDescription 0x1983b0 (mode 3 always, film clips without Shift).
-    // The undo step uses the retail operation name from edgeUndoLabel().
+    // Status text appends ", Ripple" for mode 3 or unshifted film edges.
     QString edgeStatusText()const{
         if(parentEdge)return parentHitText(trimMode);
         // In/out cuts (9-13) and the body modes (14-16) use the same table.
@@ -394,12 +385,8 @@ private:
         history->push(new ClipEdit(changes,title));update();
         if(follow>=0)emit seek(s.clips[follow].begin);
     }
-    // The track menu's Mute/Unmute Track both run MuteTrack_17d360, whose
-    // undo scope is always "Mute Track"; the header button names the change.
-    // OnMuteClicked (trackview_buttons_r2g.cpp) applies a Shift click to
-    // every track of the parent group. Retail runs it under
-    // CDisableUndoScopeGuard; x64 keeps one undo step so the change marks
-    // the document modified (see QT_PARITY Track headers).
+    // Track menu uses "Mute Track"; header button names the toggle. Shift applies
+    // to every track in the parent group as a single undo step.
     void toggleTrack(int lane,bool fromMenu=false,bool group=false){
         if(lane>0){
             const bool muted=!trackMix(lane).muted;
@@ -422,9 +409,7 @@ private:
         }
         changeClips(change,fromMenu?tr("Mute Track"):tr("Toggle track mute"));
     }
-    // Lane-level DmeTrack toggles. Retail wraps the sync toggle in undo
-    // ("Toggle Sync") but the collapse arrow in CDisableUndoScopeGuard, so
-    // only synched goes through the history stack.
+    // Only synched goes through undo; collapse is not recorded.
     class LaneToggleEdit:public QUndoCommand {
         QMap<int,QPair<bool,bool>> before,after;
         void apply(const QMap<int,QPair<bool,bool>> &state){
@@ -494,12 +479,8 @@ private:
         changeClips(change,toggle?(on?tr("Mute Clip(s)"):tr("Unmute Clip(s)")):on?tr("Mute Clips"):tr("Unmute Clips"));
     }
     void toggleClip(int i){setSelectedClipsMuted(i,muteClipSelection(),true);}
-    // Mute Clips (0x210) / Unmute Clips (0x214) are always enabled and run
-    // MuteSelectedClips_182d20 over every selected clip type; with nothing
-    // to change they do nothing. A mixed film/sound + aux selection takes
-    // one step for each part.
-    // The aux menu/shortcut toggles (ToggleMuteSelectedClips) pass toggle so
-    // a mixed selection's film/sound part is muted too, as "Mute Clip(s)".
+    // Mute/Unmute Clips always enabled; mixed film/sound + aux takes one step each.
+    // toggle=true also mutes film/sound part of a mixed selection as "Mute Clip(s)".
     void muteSelectedClips(bool on,bool toggle=false){
         int film=-1;
         for(int j=0;j<s.clips.size();++j)if(hasClip(s.clips[j].id) && s.clips[j].state.muted!=on){film=j;break;}
@@ -702,10 +683,7 @@ private:
 #include "aux_selection.inl"
 #include "aux_clip_view.inl"
 #include "clip_menus.inl"
-    // PopulateTrackMenu 0x1733a0, non-film branch after Delete/Rename:
-    // Select, Add Track, Add Clip to Track / Add Command Trigger, Set Volume
-    // and Record Narration (sound), Solo, Mute, then Cleanup with Trim
-    // Handles and Remove Muted Sounds. Returns the add and record actions.
+    // Non-film track context menu; returns the add and record actions.
     QPair<QAction*,QAction*> soundTrackActions(QMenu &menu,int lane,int frame){
         const auto &track=s.tracks[lane];
         if(track.kind==1)clipSelectionMenu(menu,lane);
@@ -757,10 +735,7 @@ private:
     void gapMenu(int lane,int px,QPoint pos){
         emit editing();
         int frame=px<gut()?s.frame:at(px);
-        // PopulateTrackMenu 0x1733a0 takes GetCurrentMediaTime() once and
-        // gives it to AddEffectClip, AddSoundClipToTrackWithDialog and
-        // AddCommandTrigger: Add Clip to Track / Add Command Trigger start
-        // at the playhead. The clicked frame is kept for the x64 paste.
+        // Add Clip / Add Command Trigger use playhead time; paste uses clicked frame.
         const int head=s.frame;
         QMenu menu(this);
         if(!lane && px>=gut()){
@@ -823,11 +798,8 @@ private:
         const auto &c=s.clips[i];emit seek(c.begin);
         span=qBound(1,c.end-c.begin,s.count);left=qBound(0,c.begin,s.count-span);update();
     }
-    // PaintSoundWaveform_167b70: selected clips draw (250,250,250); others
-    // use the clip colour, or the sound track colour (InitColors_171c20 map
-    // +0x300, 0x307930), lightened 200%; a muted clip then darkens 200%.
-    // CWaveFormCache::Rebuild_18dc50 scales to the file's own peak, so the
-    // volume and fade envelope gate the drawn span but not its height.
+    // Selected waveform (250,250,250); else clip/sound color (0x307930) lightened 200%
+    // (muted darkened 200%). Peak-normalized per file; volume/fade gate span only.
     static QColor waveColor(const Clip &c,bool selected,bool muted){
         QColor color=selected?QColor(250,250,250):
             (c.tint.isValid() && c.tint.alpha()>0?c.tint:QColor(0x30,0x79,0x30)).lighter(200);
@@ -861,11 +833,7 @@ private:
             int dy=qRound(amp*qMin(1.,peak*scale));p.drawLine(px,mid-dy,px,mid+dy);
         }
     }
-    // Retail row geometry (pixel-measured): the "Picture" group row is
-    // chevron and name only; the film row is a full-width sprocket strip
-    // with the map name and the shot clips; track rows are a 21 px header
-    // band (chevron, lock, mute checkbox, name, item count) over a 32 px
-    // clip band.
+    // Row layout: Picture header, film sprocket strip, track rows (21 px header + 32 px clips).
     bool offFrameShot(int i)const{
         const auto &c=s.clips[i];
         if(!showOffFrameWarning || c.lane)return false;
@@ -974,10 +942,7 @@ private:
                 }
             }
         }
-        // CQTimelineTrackView::Slot66 0x18ba50: m_n28/m_n2c are the current
-        // clip's (Slot50) start and end pixels, clamped to the view. At movie
-        // level that is the active movie (its film shots' extent); inside a
-        // shot it is that shot.
+        // Active clip pixel span clamped to view (movie's shots or current shot).
         int band0=gut(),band1=gut();
         {
             int first=-1,last=-1;
@@ -1007,10 +972,7 @@ private:
                     fontMetrics().elidedText(previewGroupNames.value(r.group,insideClip()?groupInfo(r.group).name:groupInfo(r.group).title),Qt::ElideRight,qMax(20,width()-gut()-81)));
             }else{
                 const auto &track=s.tracks.value(r.lane);
-                // InitColors 0x171c20 (0x2f8 track, 0x2fc current-clip) and
-                // CQTimelineTrackView::paintEvent: the whole row in the track
-                // colour, the current clip's span in the lighter colour with
-                // its top 21 px darker(120).
+                // Track color across row; lighter current-clip span with top 21 px darker(120).
                 const QColor rowColor=track.kind==0?QColor(0x30,0x2f,0x26):track.kind==2?QColor(0x33,0x2d,0x29):QColor(0x2a,0x2e,0x2a);
                 const QColor clipColor=track.kind==0?QColor(0x3c,0x3a,0x30):track.kind==2?QColor(0x42,0x36,0x30):QColor(0x34,0x3e,0x34);
                 const int rowH=track.collapsed?qMin(r.h,21):r.h;

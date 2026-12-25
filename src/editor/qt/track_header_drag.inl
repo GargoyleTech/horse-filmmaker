@@ -1,11 +1,5 @@
-// Clip Editor header drags. CQTimelineTrackGroupView::mouseMoveEvent
-// (trackgroup_drag_r10.cpp) and CQTimelineTrackView::mouseMoveEvent
-// (trackview_drag_r10.cpp) start a drag once a left press on a group header
-// or a track header band has moved more than 2 px (manhattan length).
-// Retail reorders live (CDragTrackGroupOperation 0x195c50, CDragTrackOperation
-// 0x196100) among the groups of one clip, or among the tracks of the dragged
-// track's own group. x64 draws an insertion line and commits once on release
-// under the same undo labels. A press without movement keeps the old seek.
+// Clip Editor header drags (2 px manhattan threshold) with insertion line;
+// commits once on release within the same clip (groups) or group (tracks).
     std::function<void(QString,int,QString,bool)> dragTrackRow;
     struct HeaderDrag {
         bool pending=false,active=false,after=false;

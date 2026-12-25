@@ -289,7 +289,9 @@ void CSoundPicker::OnGameSoundFilterTextChanged( )
 	m_GameSoundFilter.RemoveAll();
 
 	int nLength = m_pGameSoundFilter->GetTextLength();
-	char *pFilterText = (char*)stackalloc( nLength + 1 );
+	CUtlVector< char > filterText;
+	filterText.SetCount( nLength + 1 );
+	char *pFilterText = filterText.Base();
 	m_pGameSoundFilter->GetText( pFilterText, nLength + 1 );
 
 	char *pContext;

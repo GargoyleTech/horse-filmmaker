@@ -90,9 +90,9 @@ private:
 	void	DamageEntitiesAlongLaser( const PortalLaserInfoList_t& infoList, bool bAutoAim = false );
 
 	Vector					m_vecNearestSoundSource[ MAX_PLAYERS ];
-	CBaseEntity				*m_pSoundProxy[ MAX_PLAYERS ];
+	EHANDLE					m_pSoundProxy[ MAX_PLAYERS ];
 	CSoundPatch				*m_pAmbientSound[ MAX_PLAYERS ];
-	CInfoPlacementHelper	*m_pPlacementHelper;
+	CHandle<CInfoPlacementHelper>	m_pPlacementHelper;
 	int						m_iLaserAttachment;
 	string_t				m_ModelName;
 	bool					m_bStartOff;

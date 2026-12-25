@@ -14,10 +14,8 @@
         return out;
     }
 
-    // CQGraphEditorManipulation::PasteCurves 0xc67a0 chooses a single
-    // matching rule for the entire operation. In particular an exact hit
-    // suppresses a simultaneous broadcast onto unrelated active channels.
-    // The rule indexes MODE_UNDO_NAMES: component, channel, name, type.
+    // Choose one matching rule for the whole paste (exact hit suppresses broadcast).
+    // Indexes MODE_UNDO_NAMES: component, channel, name, type.
     GraphBlocks graphPasteTargets(QMap<QString,QString> *mapping=nullptr,int *rule=nullptr){
         const auto &copy=graphClipboard;
         if(rule)*rule=0;

@@ -42,7 +42,7 @@ struct HierarchicalSpawn_t
 {
 	CBaseEntity *m_pEntity;
 	int			m_nDepth;
-	CBaseEntity	*m_pDeferredParent;			// attachment parents can't be set until the parents are spawned
+	EHANDLE		m_pDeferredParent;			// attachment parents can't be set until the parents are spawned
 	const char	*m_pDeferredParentAttachment; // so defer setting them up until the second pass
 };
 
@@ -69,10 +69,10 @@ public:
 
 private:
 
-	HierarchicalSpawnMapData_t *m_pSpawnMapData;
-	HierarchicalSpawn_t *m_pSpawnList;
+	// Entries can outlive transient entities while map loading reuses edicts.
+	CUtlVector< HierarchicalSpawnMapData_t > m_SpawnMapData;
+	CUtlVector< HierarchicalSpawn_t > m_SpawnList;
 	CUtlVector< CPointTemplate* > m_PointTemplates;
-	int m_nEntities;
 };
 
 void SpawnHierarchicalList( int nEntities, HierarchicalSpawn_t *pSpawnList, bool bActivateEntities );

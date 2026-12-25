@@ -75,6 +75,7 @@ public:
 	void AllocatePaintBlobPool( int nMaxBlobs );
 	CPaintBlob* AllocatePaintBlob( bool bSilent = false );
 	void FreeBlob( CPaintBlob* pBlob );
+	void QueueBlobsForFree( const PaintBlobVector_t &blobs );
 
 private:
 
@@ -91,6 +92,7 @@ private:
 	static const char* GetPaintSoundEffectName( unsigned int impactEffect );
 	static const char* const s_SoundEffectNames[PAINT_IMPACT_EFFECT_COUNT];
 	CClassMemoryPool< CPaintBlob > *m_pBlobPool;
+	PaintBlobVector_t m_BlobsToFree;
 };
 
 extern CPaintStreamManager PaintStreamManager;

@@ -64,8 +64,7 @@ template<class T> static bool Validate(CDmeTypedLog<T> *log,int base,int sharedC
            !layer->HasAttribute("values",ValueTypeToArrayType(log->GetDataType())) ||
            !layer->HasAttribute("curvetypes",AT_INT_ARRAY) || !Encoding(layer))return false;
         int n=layer->GetKeyCount();
-        // ComputeLayerEvents skips blank finite overlays, but the chosen
-        // base is always sampled, even when it used to be an overlay.
+        // Chosen base is always sampled, even if blank or formerly an overlay.
         if(!n && (layer->IsLeftInfinite() || layer->IsRightInfinite() ||
                   (i==base && log->IsUsingCurveTypes())))return false;
         DmeTime_t previous=DMETIME_INVALID;
@@ -256,9 +255,8 @@ template<class T> static bool CompareReducedCurve(CDmeTypedLog<T> *source,
     return true;
 }
 
-// The retail merge changes four-point neighborhoods at layer boundaries.
-// When that happens, bake discrete DmeTime ticks using linear keys, then
-// compare the actual native evaluator before allowing a structural edit.
+// When merging changes boundary neighborhoods, bake linear ticks and
+// compare against the native evaluator before allowing structural edits.
 static float BakeError(float a,float b){return fabsf(a-b);}
 static float BakeError(const Vector &a,const Vector &b){return a.DistTo(b);}
 static float BakeError(const Quaternion &a,const Quaternion &b){return QuaternionAngleDiff(a,b);}

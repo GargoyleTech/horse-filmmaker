@@ -928,7 +928,7 @@ void SetupSingleBoneMatrix(
 		// FIXME: this is the local bone index, not the global bone index
 		while (panim && panim->bone != iBone)
 		{
-			panim = panim->pNext();
+			panim = panim->bone < 255 ? panim->pNext() : NULL;
 		}
 
 		// look up animation if found, if not, initialize
@@ -1144,7 +1144,7 @@ static void CalcVirtualAnimation( virtualmodel_t *pVModel, const CStudioHdr *pSt
 		// FIXME: change encoding so that bone -1 is never the case
 		while (panim && panim->bone < 255)
 		{
-			j = pAnimGroup->masterBone[panim->bone];
+			j = pAnimGroup->masterBone.IsValidIndex( panim->bone ) ? pAnimGroup->masterBone[panim->bone] : -1;
 			if ( j >= 0 && ( pStudioHdr->boneFlags(j) & boneMask ) )
 			{
 				k = pSeqGroup->boneMap[j];
@@ -1187,10 +1187,11 @@ static void CalcVirtualAnimation( virtualmodel_t *pVModel, const CStudioHdr *pSt
 			if ( !pHierarchy )
 				break;
 
-			int iBone = pAnimGroup->masterBone[pHierarchy->iBone];
+			int iBone = pAnimGroup->masterBone.IsValidIndex( pHierarchy->iBone ) ? pAnimGroup->masterBone[pHierarchy->iBone] : -1;
 			if (iBone >= 0 && (pStudioHdr->boneFlags(iBone) & boneMask))
 			{
-				int iNewParent = pAnimGroup->masterBone[pHierarchy->iNewParent];
+				// the parent is -1 in some animations
+				int iNewParent = pAnimGroup->masterBone.IsValidIndex( pHierarchy->iNewParent ) ? pAnimGroup->masterBone[pHierarchy->iNewParent] : -1;
 				if (iNewParent >= 0 && (pStudioHdr->boneFlags(iNewParent) & boneMask))
 				{
 					CalcLocalHierarchyAnimation( pStudioHdr, boneToWorld, boneComputed, pos, q, pbone, pHierarchy, iBone, iNewParent, cycle, iFrame, s, boneMask );
@@ -1412,11 +1413,13 @@ void CalcAnimation( const CStudioHdr *pStudioHdr,	Vector *pos, Quaternion *q,
 			if ( !pHierarchy )
 				break;
 
-			if (pStudioHdr->boneFlags(pHierarchy->iBone) & boneMask)
+			if (pHierarchy->iBone >= 0 && pHierarchy->iBone < pStudioHdr->numbones() && (pStudioHdr->boneFlags(pHierarchy->iBone) & boneMask))
 			{
-				if (pStudioHdr->boneFlags(pHierarchy->iNewParent) & boneMask)
+				// the parent is -1 in some animations
+				if (pHierarchy->iNewParent >= 0 && pHierarchy->iNewParent < pStudioHdr->numbones() && (pStudioHdr->boneFlags(pHierarchy->iNewParent) & boneMask))
 				{
-					CalcLocalHierarchyAnimation( pStudioHdr, boneToWorld, boneComputed, pos, q, pbone, pHierarchy, pHierarchy->iBone, pHierarchy->iNewParent, cycle, iFrame, s, boneMask );
+					// the loops above moved pbone past the last bone
+					CalcLocalHierarchyAnimation( pStudioHdr, boneToWorld, boneComputed, pos, q, pStudioHdr->pBone( 0 ), pHierarchy, pHierarchy->iBone, pHierarchy->iNewParent, cycle, iFrame, s, boneMask );
 				}
 			}
 		}

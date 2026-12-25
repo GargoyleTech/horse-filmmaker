@@ -188,10 +188,7 @@
                 connect(key,&QShortcut::activated,this,action);
             }
         };
-        // Retail registers Group (G, id 0x1a9) and ToggleVisibility (V,
-        // id 0x1a8) as customizable actions (propeditor_actions_r15.cpp
-        // Slot126_1312b0). One QAction attached to both panes keeps the
-        // WidgetShortcut scope while exposing it on Keyboard Shortcuts.
+        // Shared QAction keeps WidgetShortcut scope while appearing in Keyboard Shortcuts.
         auto command=[this](const char *id,const QString &text,QKeySequence shortcut,auto action){
             auto act=new QAction(text,this);act->setObjectName(QString::fromLatin1(id));
             act->setShortcut(shortcut);act->setShortcutContext(Qt::WidgetShortcut);act->setAutoRepeat(false);
@@ -201,9 +198,7 @@
         };
         command("Group",tr("Group"),QKeySequence(Qt::Key_G),[this]{groupElementRows();});
         command("ToggleVisibility",tr("Toggle Visibility"),QKeySequence(Qt::Key_V),[this]{toggleElementVisibility();});
-        // Cut, Copy, Paste, Delete and Add Item are customizable retail
-        // actions too (ids 0x19b-0x19d, 0x19f and 0x1a1). Backspace stays a
-        // fixed second Delete key, a plain QShortcut in retail.
+        // Backspace remains a fixed secondary Delete shortcut.
         command("Copy",tr("Copy"),QKeySequence(QKeySequence::Copy),[this]{copyElementRows();});
         command("Paste",tr("Paste"),QKeySequence(QKeySequence::Paste),[this]{
             const auto rows=elements->selectedItems();

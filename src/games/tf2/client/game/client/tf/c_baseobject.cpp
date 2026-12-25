@@ -773,7 +773,7 @@ void C_BaseObject::GetTargetIDString( wchar_t *sIDString, int iMaxLenInBytes )
 		const char *printFormatString = "#TF_playerid_object";
 
 		g_pVGuiLocalize->ConstructString( sIDString, iMaxLenInBytes, g_pVGuiLocalize->Find(printFormatString),
-			3,
+			2,
 			wszObjectName,
 			wszBuilderName );
 	}

@@ -69,7 +69,8 @@ public:
 	void UpdateBarText( void );
 
 private:
-	CControlPointIcon			*m_pAttachedToIcon;
+	// The icons of a map are deleted before this bar hears of it
+	vgui::DHANDLE< CControlPointIcon > m_pAttachedToIcon;
 	vgui::CircularProgressBar	*m_pBar;
 	vgui::Label					*m_pBarText;
 	CIconPanel					*m_pTeardrop;

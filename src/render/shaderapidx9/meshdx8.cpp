@@ -5294,9 +5294,9 @@ void CMeshMgr::DrawInstances( int nInstanceCount, const MeshInstanceData_t *pIns
 	// can't do these in selection mode!
 	Assert( !ShaderAPI()->IsInSelectionMode() );
 
-	// NOTE: on the 360/PS3, we can't do too many instances at the same time because
+	// NOTE: we can't do too many instances at the same time because
 	// we overflow the stack in the compiled state allocation.
-	int nBatchSize = IsGameConsole() ? MIN( nInstanceCount, CONSOLE_MAX_MODEL_FAST_PATH_BATCH_SIZE ) : nInstanceCount;
+	int nBatchSize = MIN( nInstanceCount, CONSOLE_MAX_MODEL_FAST_PATH_BATCH_SIZE );
 
 	// Compute info necessary for the entire render
 	CompiledLightingState_t *pCompiledState = (CompiledLightingState_t*)stackalloc( nBatchSize * sizeof(CompiledLightingState_t) );

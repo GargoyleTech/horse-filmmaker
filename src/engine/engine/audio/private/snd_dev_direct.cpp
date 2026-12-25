@@ -110,6 +110,7 @@ public:
 private:
 	void		DetectWindowsSpeakerSetup();
 	bool		LockDSBuffer( LPDIRECTSOUNDBUFFER pBuffer, DWORD **pdwWriteBuffer, DWORD *pdwSizeBuffer, const char *pBufferName, int lockFlags = 0 );
+	void		ClearDSBuffer( LPDIRECTSOUNDBUFFER pBuffer, int clear, const char *pBufferName );
 	bool		IsUsingBufferPerSpeaker();
 
 	sndinitstat SNDDMA_InitDirect( void );
@@ -128,6 +129,7 @@ private:
 	DWORD		m_outputBufferStartOffset;						// output buffer playback starting byte offset
 	HINSTANCE	m_hInstDS;
 	bool		m_isInterleaved;
+	bool		m_bReportedLockFailure;				// a buffer that can't be locked fails again on every mix, report it once
 };
 
 CAudioDirectSound *CAudioDirectSound::m_pSingleton = NULL;
@@ -251,7 +253,7 @@ int	CAudioDirectSound::GetOutputPosition( void )
 {
 	int samp16;
 	int start, current;
-	DWORD dwCurrent;
+	DWORD dwCurrent = 0;
 
 	// get size in bytes of output buffer
 	const int size_bytes = m_bufferSizeBytes; 
@@ -455,173 +457,42 @@ void CAudioDirectSound::PaintEnd( void )
 }
 
 
+void CAudioDirectSound::ClearDSBuffer( LPDIRECTSOUNDBUFFER pBuffer, int clear, const char *pBufferName )
+{
+	DWORD *pData = NULL;
+	DWORD dwSize = 0;
+
+	// Don't shut down the sound system from here if the lock fails, S_Shutdown clears the buffers first
+	if ( LockDSBuffer( pBuffer, &pData, &dwSize, pBufferName ) )
+	{
+		Q_memset( pData, clear, dwSize );
+		pBuffer->Unlock( pData, dwSize, NULL, 0 );
+	}
+}
+
 void CAudioDirectSound::ClearBuffer( void )
 {
 	int		clear;
 
-	DWORD	dwSizeFL, dwSizeFR, dwSizeRL, dwSizeRR, dwSizeFC;
-	char	*pDataFL, *pDataFR, *pDataRL, *pDataRR, *pDataFC;
-
-	dwSizeFC = 0;		// compiler warning
-	pDataFC = NULL;
-
 	if ( IsUsingBufferPerSpeaker() )
 	{
-		int		SURROUNDreps;
-		HRESULT	SURROUNDhresult;
-		SURROUNDreps = 0;
+		ClearDSBuffer( pDSBufFL, 0, "FL" );
+		ClearDSBuffer( pDSBufFR, 0, "FR" );
+		ClearDSBuffer( pDSBufRL, 0, "RL" );
+		ClearDSBuffer( pDSBufRR, 0, "RR" );
 
-		if ( !pDSBufFL && !pDSBufFR && !pDSBufRL && !pDSBufRR && !pDSBufFC )
-			return;
-
-		while ((SURROUNDhresult = pDSBufFL->Lock(0, m_bufferSizeBytes, (void**)&pDataFL, &dwSizeFL, NULL, NULL, 0)) != DS_OK)
-		{
-			if (SURROUNDhresult != DSERR_BUFFERLOST)
-			{
-				Msg ("S_ClearBuffer: DS::Lock FL Sound Buffer Failed\n");
-				S_Shutdown ();
-				return;
-			}
-
-			if (++SURROUNDreps > 10000)
-			{
-				Msg ("S_ClearBuffer: DS: couldn't restore FL buffer\n");
-				S_Shutdown ();
-				return;
-			}
-		}
-
-		SURROUNDreps = 0;
-		while ((SURROUNDhresult = pDSBufFR->Lock(0, m_bufferSizeBytes, (void**)&pDataFR, &dwSizeFR, NULL, NULL, 0)) != DS_OK)
-		{
-			if (SURROUNDhresult != DSERR_BUFFERLOST)
-			{
-				Msg ("S_ClearBuffer: DS::Lock FR Sound Buffer Failed\n");
-				S_Shutdown ();
-				return;
-			}
-
-			if (++SURROUNDreps > 10000)
-			{
-				Msg ("S_ClearBuffer: DS: couldn't restore FR buffer\n");
-				S_Shutdown ();
-				return;
-			}
-		}
-
-		SURROUNDreps = 0;
-		while ((SURROUNDhresult = pDSBufRL->Lock(0, m_bufferSizeBytes, (void**)&pDataRL, &dwSizeRL, NULL, NULL, 0)) != DS_OK)
-		{
-			if (SURROUNDhresult != DSERR_BUFFERLOST)
-			{
-				Msg ("S_ClearBuffer: DS::Lock RL Sound Buffer Failed\n");
-				S_Shutdown ();
-				return;
-			}
-
-			if (++SURROUNDreps > 10000)
-			{
-				Msg ("S_ClearBuffer: DS: couldn't restore RL buffer\n");
-				S_Shutdown ();
-				return;
-			}
-		}
-
-		SURROUNDreps = 0;
-		while ((SURROUNDhresult = pDSBufRR->Lock(0, m_bufferSizeBytes, (void**)&pDataRR, &dwSizeRR, NULL, NULL, 0)) != DS_OK)
-		{
-			if (SURROUNDhresult != DSERR_BUFFERLOST)
-			{
-				Msg ("S_ClearBuffer: DS::Lock RR Sound Buffer Failed\n");
-				S_Shutdown ();
-				return;
-			}
-
-			if (++SURROUNDreps > 10000)
-			{
-				Msg ("S_ClearBuffer: DS: couldn't restore RR buffer\n");
-				S_Shutdown ();
-				return;
-			}
-		}
-
-		if (m_bSurroundCenter)
-		{
-			SURROUNDreps = 0;
-			while ((SURROUNDhresult = pDSBufFC->Lock(0, m_bufferSizeBytes, (void**)&pDataFC, &dwSizeFC, NULL, NULL, 0)) != DS_OK)
-			{
-				if (SURROUNDhresult != DSERR_BUFFERLOST)
-				{
-					Msg ("S_ClearBuffer: DS::Lock FC Sound Buffer Failed\n");
-					S_Shutdown ();
-					return;
-				}
-
-				if (++SURROUNDreps > 10000)
-				{
-					Msg ("S_ClearBuffer: DS: couldn't restore FC buffer\n");
-					S_Shutdown ();
-					return;
-				}
-			}
-		}
-
-		Q_memset(pDataFL, 0, m_bufferSizeBytes);
-		Q_memset(pDataFR, 0, m_bufferSizeBytes);
-		Q_memset(pDataRL, 0, m_bufferSizeBytes);
-		Q_memset(pDataRR, 0, m_bufferSizeBytes);
-
-		if (m_bSurroundCenter)
-			Q_memset(pDataFC, 0, m_bufferSizeBytes);
-
-		pDSBufFL->Unlock(pDataFL, dwSizeFL, NULL, 0);
-		pDSBufFR->Unlock(pDataFR, dwSizeFR, NULL, 0);
-		pDSBufRL->Unlock(pDataRL, dwSizeRL, NULL, 0);
-		pDSBufRR->Unlock(pDataRR, dwSizeRR, NULL, 0);
-
-		if (m_bSurroundCenter)
-			pDSBufFC->Unlock(pDataFC, dwSizeFC, NULL, 0);
+		if ( m_bSurroundCenter )
+			ClearDSBuffer( pDSBufFC, 0, "FC" );
 
 		return;
 	}
-		
-	if ( !pDSBuf )
-		return;
 
 	if ( DeviceSampleBits() == 8 )
 		clear = 0x80;
 	else
 		clear = 0;
 
-	if (pDSBuf)
-	{
-		DWORD	dwSize;
-		DWORD	*pData;
-		int		reps;
-		HRESULT	hresult;
-
-		reps = 0;
-		while ((hresult = pDSBuf->Lock(0, m_bufferSizeBytes, (void**)&pData, &dwSize, NULL, NULL, 0)) != DS_OK)
-		{
-			if (hresult != DSERR_BUFFERLOST)
-			{
-				Msg("S_ClearBuffer: DS::Lock Sound Buffer Failed\n");
-				S_Shutdown();
-				return;
-			}
-
-			if (++reps > 10000)
-			{
-				Msg("S_ClearBuffer: DS: couldn't restore buffer\n");
-				S_Shutdown();
-				return;
-			}
-		}
-
-		Q_memset(pData, clear, dwSize);
-
-		pDSBuf->Unlock(pData, dwSize, NULL, 0);
-	}
+	ClearDSBuffer( pDSBuf, clear, "DS_STEREO" );
 }
 
 void CAudioDirectSound::StopAllSounds( void )
@@ -784,6 +655,7 @@ sndinitstat CAudioDirectSound::SNDDMA_InitDirect( void )
 	m_bSurroundCenter = false;
 	m_bHeadphone = false;
 	m_isInterleaved = false;
+	m_bReportedLockFailure = false;
 
 	switch ( snd_surround.GetInt() )
 	{
@@ -1708,8 +1580,7 @@ void CAudioDirectSound::TransferSamples( int end )
 		DWORD dwSize = 0;
 		if ( !LockDSBuffer( pDSBuf, &pBuffer, &dwSize, "DS_STEREO" ) )
 		{
-			S_Shutdown();
-			S_Startup();
+			// drop this block of audio
 			return;
 		}
 		if ( pBuffer )
@@ -1737,22 +1608,21 @@ bool CAudioDirectSound::LockDSBuffer( LPDIRECTSOUNDBUFFER pBuffer, DWORD **pdwWr
 {
 	if ( !pBuffer )
 		return false;
-	HRESULT hr;
-	int reps = 0;
-	while ((hr = pBuffer->Lock(0, m_bufferSizeBytes, (void**)pdwWriteBuffer, pdwSizeBuffer, 
-		NULL, NULL, lockFlags)) != DS_OK)
-	{
-		if (hr != DSERR_BUFFERLOST)
-		{
-			Msg ("DS::Lock Sound Buffer Failed %s\n", pBufferName);
-			return false;
-		}
 
-		if (++reps > 10000)
+	HRESULT hr = pBuffer->Lock( 0, m_bufferSizeBytes, (void**)pdwWriteBuffer, pdwSizeBuffer, NULL, NULL, lockFlags );
+	if ( hr == DSERR_BUFFERLOST && pBuffer->Restore() == DS_OK )
+	{
+		hr = pBuffer->Lock( 0, m_bufferSizeBytes, (void**)pdwWriteBuffer, pdwSizeBuffer, NULL, NULL, lockFlags );
+	}
+
+	if ( hr != DS_OK )
+	{
+		if ( !m_bReportedLockFailure )
 		{
-			Msg ("DS:: couldn't restore buffer %s\n", pBufferName);
-			return false;
+			m_bReportedLockFailure = true;
+			Msg ("DS::Lock Sound Buffer Failed %s\n", pBufferName);
 		}
+		return false;
 	}
 	return true;
 }
@@ -1777,17 +1647,18 @@ void CAudioDirectSound::S_TransferSurround16( portable_samplepair_t *pfront, por
 	if ( !LockDSBuffer( pDSBufFL, &pdwWriteFL, &dwSizeFL, "FL" ) ||
 		!LockDSBuffer( pDSBufFR, &pdwWriteFR, &dwSizeFR, "FR" ) ||
 		!LockDSBuffer( pDSBufRL, &pdwWriteRL, &dwSizeRL, "RL" ) ||
-		!LockDSBuffer( pDSBufRR, &pdwWriteRR, &dwSizeRR, "RR" ) )
+		!LockDSBuffer( pDSBufRR, &pdwWriteRR, &dwSizeRR, "RR" ) ||
+		( cchan == 5 && !LockDSBuffer( pDSBufFC, &pdwWriteFC, &dwSizeFC, "FC" ) ) )
 	{
-		S_Shutdown();
-		S_Startup();
-		return;
-	}
-
-	if (cchan == 5 && !LockDSBuffer( pDSBufFC, &pdwWriteFC, &dwSizeFC, "FC" ))
-	{
-		S_Shutdown ();
-		S_Startup ();
+		// drop this block of audio and release the buffers that did get locked
+		if ( pdwWriteFL )
+			pDSBufFL->Unlock( pdwWriteFL, dwSizeFL, NULL, 0 );
+		if ( pdwWriteFR )
+			pDSBufFR->Unlock( pdwWriteFR, dwSizeFR, NULL, 0 );
+		if ( pdwWriteRL )
+			pDSBufRL->Unlock( pdwWriteRL, dwSizeRL, NULL, 0 );
+		if ( pdwWriteRR )
+			pDSBufRR->Unlock( pdwWriteRR, dwSizeRR, NULL, 0 );
 		return;
 	}
 
@@ -1962,8 +1833,7 @@ void CAudioDirectSound::S_TransferSurround16Interleaved_FullLock( const portable
 	// lock single interleaved buffer
 	if ( !LockDSBuffer( pDSBuf, &pdwWrite, &dwSize, "DS_INTERLEAVED" ) )
 	{
-		S_Shutdown ();
-		S_Startup ();
+		// drop this block of audio
 		return;
 	}
 
@@ -2074,16 +1944,21 @@ void CAudioDirectSound::S_TransferSurround16Interleaved( const portable_samplepa
 
 	int offset = lpos*2*channelCount;
 	int lockSize = transfer.linearCount*2*channelCount;
-	int reps = 0;
+	bool bRestored = false;
 	HRESULT hr;
 	while ( (hr = pDSBuf->Lock( offset, lockSize, &pBuffer0, &size0, &pBuffer1, &size1, 0 )) != DS_OK )
 	{
-		if ( hr == DSERR_BUFFERLOST )
+		if ( hr == DSERR_BUFFERLOST && !bRestored )
 		{
-			if ( ++reps < 10000 )
+			bRestored = true;
+			if ( pDSBuf->Restore() == DS_OK )
 				continue;
 		}
-		Msg ("DS::Lock Sound Buffer Failed\n");
+		if ( !m_bReportedLockFailure )
+		{
+			m_bReportedLockFailure = true;
+			Msg ("DS::Lock Sound Buffer Failed\n");
+		}
 		return;
 	}
 

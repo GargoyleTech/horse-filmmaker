@@ -2116,14 +2116,11 @@ void PaintBlobUpdate( const PaintBlobVector_t& blobList )
 	BlobsInStreakUpdate_SIMD blobStreakSIMD( blobsInStreak );
 
 
-	int nSecondPassCount = 0;
+	// The beams can hold blobs that aren't in firstPass, so this has to be able to grow
 	PaintBlobVector_t secondPass;
-	secondPass.EnsureCount( firstPass.Count() );
-
-	V_memcpy( secondPass.Base(), blobsInAir.Base(), blobsInAir.Count() * sizeof( CBasePaintBlob* ) );
-	nSecondPassCount += blobsInAir.Count();
-	V_memcpy( secondPass.Base() + nSecondPassCount, blobsInStreak.Base(), blobsInStreak.Count() * sizeof( CBasePaintBlob* ) );
-	nSecondPassCount += blobsInStreak.Count();
+	secondPass.EnsureCapacity( firstPass.Count() );
+	secondPass.AddVectorToTail( blobsInAir );
+	secondPass.AddVectorToTail( blobsInStreak );
 
 
 	int totalBlobsInBeams = 0;
@@ -2215,8 +2212,7 @@ void PaintBlobUpdate( const PaintBlobVector_t& blobList )
 
 			if ( flFractionOnLine < 0.f || flFractionOnLine > 1.f )
 			{
-				secondPass[nSecondPassCount] = pBlob;
-				++nSecondPassCount;
+				secondPass.AddToTail( pBlob );
 				continue;
 			}
 
@@ -2227,8 +2223,7 @@ void PaintBlobUpdate( const PaintBlobVector_t& blobList )
 				if ( flFractionOnLine >= badSection.first && flFractionOnLine <= badSection.second )
 				{
 					bIsInBadSection = true;
-					secondPass[nSecondPassCount] = pBlob;
-					++nSecondPassCount;
+					secondPass.AddToTail( pBlob );
 					break;
 				}
 			}
@@ -2247,7 +2242,7 @@ void PaintBlobUpdate( const PaintBlobVector_t& blobList )
 
 	// do collision
 	MDLCACHE_CRITICAL_SECTION_( g_pMDLCache );
-	for ( int i=0; i<nSecondPassCount; ++i )
+	for ( int i=0; i<secondPass.Count(); ++i )
 	{
 		CBasePaintBlob *pBlob = secondPass[i];
 

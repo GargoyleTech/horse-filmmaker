@@ -163,6 +163,9 @@ bool CFuncMoveLinear::CreateVPhysics( void )
 		//SETBITS( m_spawnflags, SF_DOOR_SILENT );	// water is silent for now
 
 		IPhysicsObject *pPhysics = VPhysicsInitShadow( false, false );
+		if ( !pPhysics )
+			return false;
+
 		fluidparams_t fluid;
 		
 		Assert( CollisionProp()->GetCollisionAngles() == vec3_angle );

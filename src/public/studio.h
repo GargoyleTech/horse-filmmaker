@@ -65,7 +65,7 @@ struct studiohdr_t;
 
 #define MAXSTUDIOTRIANGLES	65536	// TODO: tune this
 #define MAXSTUDIOVERTS		65536	// TODO: tune this
-#define	MAXSTUDIOFLEXVERTS	10000	// max number of verts that can be flexed per mesh.  TODO: tune this
+#define	MAXSTUDIOFLEXVERTS	65536	// max number of verts that can be flexed per model draw (as in stock SFM)
 #define MAXSTUDIOSKINS		32		// total textures
 #define MAXSTUDIOBONES		256		// total bones actually used
 #define MAXSTUDIOFLEXDESC	1024	// maximum number of low level flexes (actual morph targets)
@@ -3427,7 +3427,8 @@ inline void Studio_SetRootLOD( studiohdr_t *pStudioHdr, int rootLOD )
 				mstudiomesh_t *pMesh = pModel->pMesh( meshID );
 
 				// get the fixup, vertexes are reduced
-				pMesh->numvertices  = pMesh->vertexdata.numLODVertexes[rootLOD];
+				// A mesh that studiomdl emptied by splitting the model keeps the counts of another one
+				pMesh->numvertices  = pMesh->numvertices ? pMesh->vertexdata.numLODVertexes[rootLOD] : 0;
 				pMesh->vertexoffset = totalMeshVertexes;
 				totalMeshVertexes += pMesh->numvertices;
 			}

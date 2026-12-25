@@ -458,8 +458,7 @@ void CPropVehicleDriveable::Spawn( void )
 	if ( m_pServerVehicle->Initialize( STRING(m_vehicleScript) ) == false )
 	{
 		Warning( "Vehicle (%s) unable to properly initialize due to script error in (%s)!\n", GetEntityName().ToCStr(), STRING( m_vehicleScript ) );
-		SetThink( &CBaseEntity::SUB_Remove );
-		SetNextThink( gpGlobals->curtime + 0.1f );
+		UTIL_Remove( this );	// most vehicles have a Think() of their own
 		return;
 	}
 
@@ -645,7 +644,11 @@ void CPropVehicleDriveable::ExitVehicle( int nRole )
 
 	StopEngine();
 
-	m_VehiclePhysics.GetVehicle()->OnVehicleExit();
+	// There is none yet when a level transition removes the vehicle again
+	if ( m_VehiclePhysics.GetVehicle() )
+	{
+		m_VehiclePhysics.GetVehicle()->OnVehicleExit();
+	}
 
 	// Clear our state
 	m_pServerVehicle->InitViewSmoothing( vec3_origin, vec3_angle );

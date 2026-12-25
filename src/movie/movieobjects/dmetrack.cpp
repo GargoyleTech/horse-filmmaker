@@ -199,21 +199,36 @@ void CDmeTrack::RemoveAllClips()
 
 
 //-----------------------------------------------------------------------------
+// The clip type of a track is read from the file, it may not be a real one
+//-----------------------------------------------------------------------------
+static inline bool IsValidClipType( DmeClipType_t clipType )
+{
+	return ( clipType >= DMECLIP_FIRST ) && ( clipType <= DMECLIP_LAST );
+}
+
+
+//-----------------------------------------------------------------------------
 // Returns the solo track, if any
 //-----------------------------------------------------------------------------
 CDmeTrack *CDmeTrack::GetSoloTrack( DmeClipType_t clipType )
 {
+	if ( !IsValidClipType( clipType ) )
+		return NULL;
+
 	return GetElement< CDmeTrack >( m_hSoloTrack[ clipType ] );
 }
 
 void CDmeTrack::SetSoloTrack( DmeClipType_t clipType, CDmeTrack *pTrack )
 {
+	if ( !IsValidClipType( clipType ) )
+		return;
+
 	m_hSoloTrack[ clipType ] = pTrack ? pTrack->GetHandle() : DMELEMENT_HANDLE_INVALID;
 }
 
 bool CDmeTrack::IsSoloTrack() const
 {
-	return m_hSoloTrack[ GetClipType() ] == GetHandle();
+	return IsValidClipType( GetClipType() ) && ( m_hSoloTrack[ GetClipType() ] == GetHandle() );
 }
 
 CDmeTrack *CDmeTrack::GetSoloTrack() const
@@ -223,7 +238,7 @@ CDmeTrack *CDmeTrack::GetSoloTrack() const
 
 void CDmeTrack::SetSoloTrack( )
 {
-	m_hSoloTrack[ GetClipType() ] = GetHandle();
+	SetSoloTrack( GetClipType(), this );
 }
 
 

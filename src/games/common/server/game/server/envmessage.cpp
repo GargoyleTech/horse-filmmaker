@@ -224,6 +224,8 @@ void CCredits::RollOutroCredits()
 	sv_unlockedchapters.SetValue( "15" );
 	
 	CBasePlayer *pPlayer = UTIL_GetLocalPlayer();
+	if ( !pPlayer )
+		return;
 
 	CSingleUserRecipientFilter user( pPlayer );
 	user.MakeReliable();
@@ -248,6 +250,8 @@ void CCredits::InputRollOutroCredits( inputdata_t &inputdata )
 void CCredits::InputShowLogo( inputdata_t &inputdata )
 {
 	CBasePlayer *pPlayer = UTIL_GetLocalPlayer();
+	if ( !pPlayer )
+		return;
 
 	CSingleUserRecipientFilter user( pPlayer );
 	user.MakeReliable();
@@ -274,6 +278,8 @@ void CCredits::InputSetLogoLength( inputdata_t &inputdata )
 void CCredits::InputRollCredits( inputdata_t &inputdata )
 {
 	CBasePlayer *pPlayer = UTIL_GetLocalPlayer();
+	if ( !pPlayer )
+		return;
 
 	CSingleUserRecipientFilter user( pPlayer );
 	user.MakeReliable();

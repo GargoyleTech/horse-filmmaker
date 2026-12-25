@@ -153,7 +153,19 @@ CTimedEventMgr g_NetworkPropertyEventMgr;
 ISaveRestoreBlockHandler *GetEventQueueSaveRestoreBlockHandler();
 ISaveRestoreBlockHandler *GetCommentarySaveRestoreBlockHandler();
 
-CUtlLinkedList<CMapEntityRef, unsigned short> g_MapEntityRefs;
+CUtlLinkedList<CMapEntityRef, int> g_MapEntityRefs;
+
+// Keep the restart list aligned with the lump when skipping unknown map entities.
+bool CMapLoadEntityFilter::ShouldCreateEntity( const char *name )
+{
+	if ( CanCreateEntityClass( name ) )
+		return true;
+	CMapEntityRef unused = { -1, -1 };
+	g_MapEntityRefs.AddToTail( unused );
+	if ( ++m_nUnregistered <= 16 )
+		Warning( "Skipping unknown map entity %s\n", name );
+	return false;
+}
 
 // Engine interfaces.
 IVEngineServer	*engine = NULL;
@@ -1121,6 +1133,8 @@ CEG_NOINLINE bool CServerGameDLL::LevelInit( const char *pMapName, char const *p
 		g_MapEntityRefs.Purge();
 		CMapLoadEntityFilter filter;
 		MapEntity_ParseAllEntities( pMapEntities, &filter );
+		Msg( "BSP: parsed %d map entity records (%d unregistered)\n",
+			g_MapEntityRefs.Count(), filter.m_nUnregistered );
 
 		g_pServerBenchmark->StartBenchmark();
 

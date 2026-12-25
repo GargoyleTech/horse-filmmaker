@@ -29,7 +29,8 @@ union compressed_value_t
 
 struct compressed_stream_t
 {
-	const compressed_value_t *Get( int index ) const
+	// pEnd is the end of the block that holds the stream, returns NULL if the data doesn't start inside of it
+	const compressed_value_t *Get( int index, const compressed_value_t *pEnd ) const
 	{
 		// the offset for data 0 is right after the structure, so no need to store/retrieve it
 		unsigned int offset;
@@ -41,6 +42,9 @@ struct compressed_stream_t
 		{
 			offset = m_Offset[ index - 1 ];
 		}
+
+		if ( ( offset % sizeof( compressed_value_t ) ) != 0 || offset >= (size_t)( (const byte *)pEnd - (const byte *)this ) )
+			return NULL;
 		
 		return (compressed_value_t *)((byte *)this + offset );
 	}
@@ -1148,7 +1152,7 @@ private:
 	CDmeTypedLogLayer< T > *m_pLayer;
 
 	// For combination, we build out a full list on Init
-	CUtlRBTree< DmeTime_t >	m_rbKeyTimes;
+	CUtlRBTree< DmeTime_t, int >	m_rbKeyTimes;
 };
 
 template< class T >
@@ -1904,9 +1908,17 @@ private:
 };
 
 //-----------------------------------------------------------------------------
+// Purpose: read a value of a compressed stream, zero past the end of the block
+//-----------------------------------------------------------------------------
+static inline float GetStreamValue( const compressed_value_t *panimvalue, const compressed_value_t *pEnd, float scale )
+{
+	return ( panimvalue < pEnd ) ? panimvalue->value * scale : 0.0f;
+}
+
+//-----------------------------------------------------------------------------
 // Purpose: return a sub frame rotation for a single bone
 //-----------------------------------------------------------------------------
-void ExtractAnimValue( int frame, const compressed_value_t *panimvalue, float scale, float &v1, float &v2 )
+void ExtractAnimValue( int frame, const compressed_value_t *panimvalue, const compressed_value_t *pEnd, float scale, float &v1, float &v2 )
 {
 	if ( !panimvalue )
 	{
@@ -1918,7 +1930,7 @@ void ExtractAnimValue( int frame, const compressed_value_t *panimvalue, float sc
 	// There is probably a better long-term solution; Ken is going to look into it.
 	if ( ( panimvalue->num.total == 1 ) && ( panimvalue->num.valid == 1 ) )
 	{
-		v1 = v2 = panimvalue[1].value * scale;
+		v1 = v2 = GetStreamValue( panimvalue + 1, pEnd, scale );
 		return;
 	}
 
@@ -1929,7 +1941,7 @@ void ExtractAnimValue( int frame, const compressed_value_t *panimvalue, float sc
 	{
 		k -= panimvalue->num.total;
 		panimvalue += panimvalue->num.valid + 1;
-		if ( panimvalue->num.total == 0 )
+		if ( panimvalue >= pEnd || panimvalue->num.total == 0 )
 		{
 			Assert( 0 ); // running off the end of the animation stream is bad
 			v1 = v2 = 0;
@@ -1939,12 +1951,12 @@ void ExtractAnimValue( int frame, const compressed_value_t *panimvalue, float sc
 	if (panimvalue->num.valid > k)
 	{
 		// has valid animation data
-		v1 = panimvalue[k+1].value * scale;
+		v1 = GetStreamValue( panimvalue + k + 1, pEnd, scale );
 
 		if (panimvalue->num.valid > k + 1)
 		{
 			// has valid animation blend data
-			v2 = panimvalue[k+2].value * scale;
+			v2 = GetStreamValue( panimvalue + k + 2, pEnd, scale );
 		}
 		else
 		{
@@ -1956,14 +1968,14 @@ void ExtractAnimValue( int frame, const compressed_value_t *panimvalue, float sc
 			else
 			{
 				// pull blend from first data block in next list
-				v2 = panimvalue[panimvalue->num.valid+2].value * scale;
+				v2 = GetStreamValue( panimvalue + panimvalue->num.valid + 2, pEnd, scale );
 			}
 		}
 	}
 	else
 	{
 		// get last valid data block
-		v1 = panimvalue[panimvalue->num.valid].value * scale;
+		v1 = GetStreamValue( panimvalue + panimvalue->num.valid, pEnd, scale );
 		if (panimvalue->num.total > k + 1)
 		{
 			// data repeats, no blend
@@ -1972,13 +1984,13 @@ void ExtractAnimValue( int frame, const compressed_value_t *panimvalue, float sc
 		else
 		{
 			// pull blend from first data block in next list
-			v2 = panimvalue[panimvalue->num.valid + 2].value * scale;
+			v2 = GetStreamValue( panimvalue + panimvalue->num.valid + 2, pEnd, scale );
 		}
 	}
 }
 
 
-void ExtractAnimValue( int frame, const compressed_value_t *panimvalue, float scale, float &v1 )
+void ExtractAnimValue( int frame, const compressed_value_t *panimvalue, const compressed_value_t *pEnd, float scale, float &v1 )
 {
 	if ( !panimvalue )
 	{
@@ -1992,7 +2004,7 @@ void ExtractAnimValue( int frame, const compressed_value_t *panimvalue, float sc
 	{
 		k -= panimvalue->num.total;
 		panimvalue += panimvalue->num.valid + 1;
-		if ( panimvalue->num.total == 0 )
+		if ( panimvalue >= pEnd || panimvalue->num.total == 0 )
 		{
 			Assert( 0 ); // running off the end of the animation stream is bad
 			v1 = 0;
@@ -2001,12 +2013,12 @@ void ExtractAnimValue( int frame, const compressed_value_t *panimvalue, float sc
 	}
 	if (panimvalue->num.valid > k)
 	{
-		v1 = panimvalue[k+1].value * scale;
+		v1 = GetStreamValue( panimvalue + k + 1, pEnd, scale );
 	}
 	else
 	{
 		// get last valid data block
-		v1 = panimvalue[panimvalue->num.valid].value * scale;
+		v1 = GetStreamValue( panimvalue + panimvalue->num.valid, pEnd, scale );
 	}
 }
 
@@ -2207,6 +2219,42 @@ void CDmeTypedLogLayer< T >::OnConstruction()
 {
 	m_values.Init( this, "values" );
 	m_Compressed.Init( this, "compressed", FATTRIB_HIDDEN );
+}
+
+//-----------------------------------------------------------------------------
+// Key indices are looked up in the times and then used for the values, so a file
+// that doesn't have one value for each time is cut to the shorter of the two
+//-----------------------------------------------------------------------------
+template< class T >
+void CDmeTypedLogLayer< T >::OnElementUnserialized()
+{
+	BaseClass::OnElementUnserialized();
+
+	int nTimes = m_times.Count();
+	int nValues = m_values.Count();
+	if ( IsCompressed() || nTimes == nValues )
+		return;
+
+	// Valid sessions contain layers with a value and no time
+	if ( nTimes )
+	{
+		Warning( "Log layer \"%s\" has %d times and %d values, removing the unmatched ones\n", GetName(), nTimes, nValues );
+	}
+
+	CDisableUndoScopeGuard guard;
+	int nKeys = MIN( nTimes, nValues );
+	if ( nTimes > nKeys )
+	{
+		m_times.RemoveMultiple( nKeys, nTimes - nKeys );
+	}
+	if ( nValues > nKeys )
+	{
+		m_values.RemoveMultiple( nKeys, nValues - nKeys );
+	}
+	if ( m_CurveTypes.Count() > nKeys )
+	{
+		m_CurveTypes.RemoveMultiple( nKeys, m_CurveTypes.Count() - nKeys );
+	}
 }
 
 template< class T >
@@ -2609,8 +2657,10 @@ template< class T >
 const T& CDmeTypedLogLayer< T >::GetValue( DmeTime_t time ) const
 {
 	// Curve Interpolation only for 1-D float data right now!!!
+	// With no keys there is only a curve to evaluate if the right edge is set
 	if ( IsUsingCurveTypes() && 
-		CanInterpolateType( GetDataType() ) )
+		CanInterpolateType( GetDataType() ) &&
+		( m_times.Count() > 0 || GetRightEdgeTime() != DmeTime_t( 0 ) ) )
 	{
 		static T out;
 		GetValueUsingCurveInfo( time, out );
@@ -2667,7 +2717,10 @@ void CDmeTypedLogLayer< T >::SetKey( DmeTime_t time, const CDmAttribute *pAttr, 
 	{
 		Assert( ArrayTypeToValueType( type ) == GetDataType() );
 		CDmrArrayConst<T> array( pAttr );
-		SetKey( time, array[ index ], curveType );
+		if ( array.IsValidIndex( index ) )
+		{
+			SetKey( time, array[ index ], curveType );
+		}
 	}
 	else
 	{
@@ -2706,27 +2759,28 @@ void CDmeTypedLogLayer< T >::GetKeyValue( int nKeyIndex, LogKeyValue_t< T > &key
 }
 
 template< class T >
-void CalcDecompressedAnimation( const compressed_stream_t &stream, int iFrame, T &out )
+void CalcDecompressedAnimation( const compressed_stream_t &stream, const compressed_value_t *pEnd, int iFrame, T &out )
 {
 	Assert( 0 );
+	CDmAttributeInfo< T >::SetDefaultValue( out );
 }
 
 template<>
-void CalcDecompressedAnimation( const compressed_stream_t &stream, int iFrame, Vector &out  )
+void CalcDecompressedAnimation( const compressed_stream_t &stream, const compressed_value_t *pEnd, int iFrame, Vector &out  )
 {
-	ExtractAnimValue( iFrame, stream.Get( 0 ), stream.m_vecScale[0], out.x );
-	ExtractAnimValue( iFrame, stream.Get( 1 ), stream.m_vecScale[1], out.y );
-	ExtractAnimValue( iFrame, stream.Get( 2 ), stream.m_vecScale[2], out.z );
+	ExtractAnimValue( iFrame, stream.Get( 0, pEnd ), pEnd, stream.m_vecScale[0], out.x );
+	ExtractAnimValue( iFrame, stream.Get( 1, pEnd ), pEnd, stream.m_vecScale[1], out.y );
+	ExtractAnimValue( iFrame, stream.Get( 2, pEnd ), pEnd, stream.m_vecScale[2], out.z );
 	out += stream.m_vecBaseValue;
 }
 
 template<>
-void CalcDecompressedAnimation( const compressed_stream_t &stream, int iFrame, Quaternion &out )
+void CalcDecompressedAnimation( const compressed_stream_t &stream, const compressed_value_t *pEnd, int iFrame, Quaternion &out )
 {
 	RadianEuler			angle;
-	ExtractAnimValue( iFrame, stream.Get( 0 ), stream.m_vecScale[0], angle.x );
-	ExtractAnimValue( iFrame, stream.Get( 1 ), stream.m_vecScale[1], angle.y );
-	ExtractAnimValue( iFrame, stream.Get( 2 ), stream.m_vecScale[2], angle.z );
+	ExtractAnimValue( iFrame, stream.Get( 0, pEnd ), pEnd, stream.m_vecScale[0], angle.x );
+	ExtractAnimValue( iFrame, stream.Get( 1, pEnd ), pEnd, stream.m_vecScale[1], angle.y );
+	ExtractAnimValue( iFrame, stream.Get( 2, pEnd ), pEnd, stream.m_vecScale[2], angle.z );
 
 	for ( int i = 0 ;i < 3; ++i )
 	{
@@ -2737,28 +2791,30 @@ void CalcDecompressedAnimation( const compressed_stream_t &stream, int iFrame, Q
 }
 
 template< class T >
-void CalcDecompressedAnimations( const compressed_stream_t &stream, int iFrame, T &out1, T &out2 )
+void CalcDecompressedAnimations( const compressed_stream_t &stream, const compressed_value_t *pEnd, int iFrame, T &out1, T &out2 )
 {
 	Assert( 0 );
+	CDmAttributeInfo< T >::SetDefaultValue( out1 );
+	CDmAttributeInfo< T >::SetDefaultValue( out2 );
 }
 
 template<>
-void CalcDecompressedAnimations( const compressed_stream_t &stream, int iFrame, Vector &out1, Vector &out2  )
+void CalcDecompressedAnimations( const compressed_stream_t &stream, const compressed_value_t *pEnd, int iFrame, Vector &out1, Vector &out2  )
 {
-	ExtractAnimValue( iFrame, stream.Get( 0 ), stream.m_vecScale[0], out1.x, out2.x );
-	ExtractAnimValue( iFrame, stream.Get( 1 ), stream.m_vecScale[1], out1.y, out2.y );
-	ExtractAnimValue( iFrame, stream.Get( 2 ), stream.m_vecScale[2], out1.z, out2.z );
+	ExtractAnimValue( iFrame, stream.Get( 0, pEnd ), pEnd, stream.m_vecScale[0], out1.x, out2.x );
+	ExtractAnimValue( iFrame, stream.Get( 1, pEnd ), pEnd, stream.m_vecScale[1], out1.y, out2.y );
+	ExtractAnimValue( iFrame, stream.Get( 2, pEnd ), pEnd, stream.m_vecScale[2], out1.z, out2.z );
 	out1 += stream.m_vecBaseValue;
 	out2 += stream.m_vecBaseValue;
 }
 
 template<>
-void CalcDecompressedAnimations( const compressed_stream_t &stream, int iFrame, Quaternion &out1, Quaternion &out2 )
+void CalcDecompressedAnimations( const compressed_stream_t &stream, const compressed_value_t *pEnd, int iFrame, Quaternion &out1, Quaternion &out2 )
 {
 	RadianEuler			angle1, angle2;
-	ExtractAnimValue( iFrame, stream.Get( 0 ), stream.m_vecScale[0], angle1.x, angle2.x );
-	ExtractAnimValue( iFrame, stream.Get( 1 ), stream.m_vecScale[1], angle1.y, angle2.y );
-	ExtractAnimValue( iFrame, stream.Get( 2 ), stream.m_vecScale[2], angle1.z, angle2.z );
+	ExtractAnimValue( iFrame, stream.Get( 0, pEnd ), pEnd, stream.m_vecScale[0], angle1.x, angle2.x );
+	ExtractAnimValue( iFrame, stream.Get( 1, pEnd ), pEnd, stream.m_vecScale[1], angle1.y, angle2.y );
+	ExtractAnimValue( iFrame, stream.Get( 2, pEnd ), pEnd, stream.m_vecScale[2], angle1.z, angle2.z );
 
 	for ( int i = 0 ;i < 3; ++i )
 	{
@@ -2770,22 +2826,48 @@ void CalcDecompressedAnimations( const compressed_stream_t &stream, int iFrame, 
 	AngleQuaternion( angle2, out2 );
 }
 
+//-----------------------------------------------------------------------------
+// Returns the stream stored in a block and the end of its values, or NULL if the block is too short
+//-----------------------------------------------------------------------------
+static const compressed_stream_t *GetCompressedStream( const CUtlBinaryBlock &block, const compressed_value_t *&pEnd )
+{
+	int nLength = block.Length();
+	if ( nLength < (int)sizeof( compressed_stream_t ) )
+		return NULL;
+
+	pEnd = ( const compressed_value_t * )block.Get() + nLength / sizeof( compressed_value_t );
+	return ( const compressed_stream_t * )block.Get();
+}
+
 template< class T >
 void CDmeTypedLogLayer< T >::GetCompressedValue( int nKeyIndex, T &value ) const
 {
-	const compressed_stream_t *pStream = ( const compressed_stream_t * )m_Compressed->Get();
+	const compressed_value_t *pEnd;
+	const compressed_stream_t *pStream = GetCompressedStream( m_Compressed.Get(), pEnd );
 	Assert( pStream );
+	if ( !pStream )
+	{
+		CDmAttributeInfo< T >::SetDefaultValue( value );
+		return;
+	}
 
-	CalcDecompressedAnimation( *pStream, nKeyIndex, value );
+	CalcDecompressedAnimation( *pStream, pEnd, nKeyIndex, value );
 }
 
 template< class T >
 void CDmeTypedLogLayer< T >::GetCompressedValues( int nKeyIndex, T &value1, T &value2 )	const
 {
-	const compressed_stream_t *pStream = ( const compressed_stream_t * )m_Compressed->Get();
+	const compressed_value_t *pEnd;
+	const compressed_stream_t *pStream = GetCompressedStream( m_Compressed.Get(), pEnd );
 	Assert( pStream );
+	if ( !pStream )
+	{
+		CDmAttributeInfo< T >::SetDefaultValue( value1 );
+		CDmAttributeInfo< T >::SetDefaultValue( value2 );
+		return;
+	}
 
-	CalcDecompressedAnimations( *pStream, nKeyIndex, value1, value2 );
+	CalcDecompressedAnimations( *pStream, pEnd, nKeyIndex, value1, value2 );
 }
 
 //-----------------------------------------------------------------------------
@@ -2797,14 +2879,22 @@ const T& CDmeTypedLogLayer< T >::GetKeyValue( int nKeyIndex ) const
 	Assert( IsCompressed() || m_values.Count() == m_times.Count() );
 	Assert( !IsUsingCurveTypes() || ( m_CurveTypes.Count() == m_times.Count() ) );
 
-	if ( !IsCompressed() )
+	bool bCompressed = IsCompressed();
+	if ( !bCompressed && m_values.IsValidIndex( nKeyIndex ) )
 	{
 		return m_values[ nKeyIndex ];
 	}
 
-	// Get compressed value
 	static T value;
-	GetCompressedValue( nKeyIndex, value );
+	if ( bCompressed )
+	{
+		GetCompressedValue( nKeyIndex, value );
+	}
+	else
+	{
+		// There are more times than values
+		CDmAttributeInfo< T >::SetDefaultValue( value );
+	}
 	return value;
 }
 
@@ -2816,8 +2906,8 @@ void CDmeTypedLogLayer< T >::GetTwoKeyValues( int keyindex, T &v1, T &v2 ) const
 
 	if ( !IsCompressed() )
 	{
-		v1 = m_values[ keyindex ];
-		v2 = m_values[ keyindex + 1 ];
+		v1 = GetKeyValue( keyindex );
+		v2 = GetKeyValue( keyindex + 1 );
 		return;
 	}
 
@@ -2838,7 +2928,10 @@ void CDmeTypedLogLayer< T >::GetValue( DmeTime_t time, CDmAttribute *pAttr, uint
 	{
 		Assert( ArrayTypeToValueType( attrtype ) == GetDataType() );
 		CDmrArray<T> array( pAttr );
-		array.Set( index, GetValue( time ) );
+		if ( array.IsValid() )
+		{
+			array.Set( index, GetValue( time ) );
+		}
 	}
 	else
 	{
@@ -4331,13 +4424,15 @@ void CDmeLog::FindLayersForTime( DmeTime_t time, CUtlVector< int >& list ) const
 	list.RemoveAll();
 	int c = m_Layers.Count();
 	// The base layer is always available!!!
-	if ( c > 0 )
+	if ( c > 0 && m_Layers[ 0 ] )
 	{
 		list.AddToTail( 0 );
 	}
 	for ( int i = 1; i < c; ++i )
 	{
 		CDmeLogLayer* layer = m_Layers[ i ];
+		if ( !layer )
+			continue;
 		DmeTime_t layerStart = layer->GetBeginTime( true );
 		if ( layerStart == DmeTime_t::InvalidTime() )
 			continue;
@@ -4358,9 +4453,13 @@ void CDmeLog::FindLayersForTime( DmeTime_t time, CUtlVector< int >& list ) const
 int CDmeLog::FindLayerForTimeBelowLayer( DmeTime_t time, int topLayerIndex ) const
 {
 	int c = topLayerIndex;
+	int nLowestLayer = -1;
 	for ( int i = c - 1; i >= 0; --i )
 	{
 		CDmeLogLayer* layer = m_Layers[ i ];
+		if ( !layer )
+			continue;
+		nLowestLayer = i;
 		DmeTime_t layerStart = layer->GetBeginTime( true );
 		if ( layerStart == DmeTime_t::InvalidTime() )
 			continue;
@@ -4371,7 +4470,7 @@ int CDmeLog::FindLayerForTimeBelowLayer( DmeTime_t time, int topLayerIndex ) con
 		if ( time >= layerStart && time <= layerEnd )
 			return i;
 	}
-	return ( c > 0 ) ? 0 : -1;
+	return nLowestLayer;
 }
 
 
@@ -4385,9 +4484,13 @@ int CDmeLog::FindLayerForTimeSkippingTopmost( DmeTime_t time ) const
 int CDmeLog::FindLayerForTime( DmeTime_t time ) const
 {
 	int c = m_Layers.Count();
+	int nLowestLayer = -1;
 	for ( int i = c - 1; i >= 0; --i )
 	{
 		CDmeLogLayer* layer = m_Layers[ i ];
+		if ( !layer )
+			continue;
+		nLowestLayer = i;
 		DmeTime_t layerStart = layer->GetBeginTime( true );
 		if ( layerStart == DmeTime_t::InvalidTime() )
 			continue;
@@ -4398,7 +4501,7 @@ int CDmeLog::FindLayerForTime( DmeTime_t time ) const
 		if ( time >= layerStart && time <= layerEnd )
 			return i;
 	}
-	return ( c > 0 ) ? 0 : -1;
+	return nLowestLayer;
 }
 
 DmeTime_t CDmeLog::GetBeginTime() const
@@ -4411,6 +4514,8 @@ DmeTime_t CDmeLog::GetBeginTime() const
 	for ( int i = 0; i < c; ++i )
 	{
 		CDmeLogLayer* layer = m_Layers[ i ];
+		if ( !layer )
+			continue;
 		DmeTime_t layerStart = layer->GetBeginTime( false );
 		if ( layerStart == DmeTime_t::InvalidTime() )
 			continue;
@@ -4438,6 +4543,8 @@ DmeTime_t CDmeLog::GetEndTime() const
 	for ( int i = 0; i < c; ++i )
 	{
 		CDmeLogLayer *layer = m_Layers[ i ];
+		if ( !layer )
+			continue;
 		DmeTime_t layerEnd = layer->GetEndTime( false );
 		if ( layerEnd == DmeTime_t::InvalidTime() )
 			continue;
@@ -4460,10 +4567,10 @@ DmeTime_t CDmeLog::GetEndTime() const
 //-----------------------------------------------------------------------------
 int CDmeLog::GetKeyCount() const
 {
-	int bestLayer = GetTopmostLayer();
-	if ( bestLayer < 0 )
+	const CDmeLogLayer *pLayer = GetLayer( GetTopmostLayer() );
+	if ( !pLayer )
 		return 0;
-	return GetLayer( bestLayer )->GetKeyCount();
+	return pLayer->GetKeyCount();
 }
 
 
@@ -4480,6 +4587,8 @@ void CDmeLog::ScaleBiasKeyTimes( double flScale, DmeTime_t nBias )
 	for ( int i = 0; i < nCount; ++i )
 	{
 		CDmeLogLayer *pLayer = GetLayer( i );
+		if ( !pLayer )
+			continue;
 		pLayer->ScaleBiasKeyTimes( flScale, nBias );
 	}
 }
@@ -4500,6 +4609,56 @@ void CDmeLog::Resolve()
 	}
 }
 
+//-----------------------------------------------------------------------------
+// Repairs what the rest of the log code relies on and a damaged file may not have
+//-----------------------------------------------------------------------------
+void CDmeLog::OnElementUnserialized()
+{
+	BaseClass::OnElementUnserialized();
+
+	CDisableUndoScopeGuard guard;
+
+	// The typed logs cast their curve info and their layers to their own type
+	CDmeCurveInfo *pCurveInfo = m_CurveInfo.GetElement();
+	if ( pCurveInfo && !pCurveInfo->HasAttribute( "defaultEdgeZeroValue", GetDataType() ) )
+	{
+		Warning( "Log \"%s\" (%s) has a curve info of the wrong type (%s), removing it\n", GetName(), GetTypeString(), pCurveInfo->GetTypeString() );
+		m_CurveInfo.Set( NULL );
+	}
+
+	bool bRemovedLayer = false;
+	for ( int i = m_Layers.Count() - 1; i >= 0; --i )
+	{
+		CDmeLogLayer *pLayer = m_Layers[ i ];
+		if ( pLayer && pLayer->GetDataType() != GetDataType() )
+		{
+			Warning( "Log \"%s\" (%s) has a layer of the wrong type (%s), removing it\n", GetName(), GetTypeString(), pLayer->GetTypeString() );
+			pLayer = NULL;
+		}
+		if ( !pLayer )
+		{
+			m_Layers.Remove( i );
+			bRemovedLayer = true;
+			continue;
+		}
+
+		// The keys are edited by index in the curve types too
+		if ( IsUsingCurveTypes() )
+		{
+			for ( int nKey = pLayer->m_CurveTypes.Count(); nKey < pLayer->m_times.Count(); ++nKey )
+			{
+				pLayer->m_CurveTypes.AddToTail( GetDefaultCurveType() );
+			}
+		}
+	}
+
+	// There is always a base layer
+	if ( bRemovedLayer && m_Layers.Count() == 0 )
+	{
+		AddNewLayer();
+	}
+}
+
 void CDmeLog::OnAttributeChanged( CDmAttribute *pAttribute )
 {
 	if ( pAttribute == m_CurveInfo.GetAttribute() )
@@ -4513,7 +4672,10 @@ void CDmeLog::OnUsingCurveTypesChanged()
 	int c = m_Layers.Count();
 	for ( int i = 0; i < c; ++i )
 	{
-		GetLayer( i )->OnUsingCurveTypesChanged();
+		CDmeLogLayer *pLayer = GetLayer( i );
+		if ( !pLayer )
+			continue;
+		pLayer->OnUsingCurveTypesChanged();
 	}
 }
 
@@ -4567,20 +4729,20 @@ void CDmeLog::SetMaxValue( float val )
 
 void CDmeLog::SetKeyCurveType( int nKeyIndex, int curveType )
 {
-	int bestLayer = GetTopmostLayer();
-	if ( bestLayer < 0 )
+	CDmeLogLayer *pLayer = GetLayer( GetTopmostLayer() );
+	if ( !pLayer )
 		return;
 
-	GetLayer( bestLayer )->SetKeyCurveType( nKeyIndex, curveType );
+	pLayer->SetKeyCurveType( nKeyIndex, curveType );
 }
 
 int CDmeLog::GetKeyCurveType( int nKeyIndex ) const
 {
-	int bestLayer = GetTopmostLayer();
-	if ( bestLayer < 0 )
+	const CDmeLogLayer *pLayer = GetLayer( GetTopmostLayer() );
+	if ( !pLayer )
 		return CURVE_DEFAULT;
 
-	return GetLayer( bestLayer )->GetKeyCurveType( nKeyIndex );
+	return pLayer->GetKeyCurveType( nKeyIndex );
 }
 
 
@@ -4590,6 +4752,8 @@ int CDmeLog::GetKeyCurveType( int nKeyIndex ) const
 bool CDmeLog::RemoveKeys( DmeTime_t tStartTime, DmeTime_t tEndTime )
 {
 	CDmeLogLayer *pLayer = GetLayer( GetTopmostLayer() );
+	if ( !pLayer )
+		return false;
 
 	int nKeyCount = pLayer->GetKeyCount();
 	int nFirstRemove = -1;
@@ -5412,7 +5576,10 @@ void CDmeTypedLog< T >::StampKeyAtHead( DmeTime_t tHeadPosition, DmeTime_t tPrev
 	{
 		Assert( ArrayTypeToValueType( type ) == GetDataType() );
 		CDmrArrayConst<T> array( pAttr );
-		StampKeyAtHead( tHeadPosition, tPreviousHeadPosition, params, transformParams, array[ arrayIndex ], bTimeFilter, layerIndex );
+		if ( array.IsValidIndex( arrayIndex ) )
+		{
+			StampKeyAtHead( tHeadPosition, tPreviousHeadPosition, params, transformParams, array[ arrayIndex ], bTimeFilter, layerIndex );
+		}
 	}
 	else
 	{
@@ -6053,9 +6220,9 @@ void CDmeTypedLog< T >::_StampKeyAtHeadResample( DmeTime_t tHeadPosition, const 
 	T oldHeadValue;
 	if ( params.m_pOldHeadValue )
 	{
-		if ( params.m_OldHeadValueIndex >= 0 )
+		CDmrArrayConst<T> headValueArray( params.m_pOldHeadValue );
+		if ( headValueArray.IsValid() && headValueArray.IsValidIndex( params.m_OldHeadValueIndex ) )
 		{
-			CDmrArrayConst<T> headValueArray( params.m_pOldHeadValue );
 			oldHeadValue = headValueArray[ params.m_OldHeadValueIndex ];
 		}
 		else

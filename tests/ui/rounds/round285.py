@@ -292,6 +292,7 @@ if 'build' in sys.argv:
             report(verdict(!popup && !modal)+QString("no popup/modal left open: popup=%1 modal=%2").arg(popup?popup->metaObject()->className():"none").arg(modal?modal->windowTitle():QString("none")));
             if(popup)popup->close();
             if(auto d=qobject_cast<QDialog*>(modal))d->reject();
+            report("DONE");
             return false;
         }
         return false;

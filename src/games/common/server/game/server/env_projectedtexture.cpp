@@ -142,7 +142,7 @@ bool CEnvProjectedTexture::KeyValue( const char *szKeyName, const char *szValue 
 	}
 	else if ( FStrEq( szKeyName, "texturename" ) )
 	{
-		Q_strcpy( m_SpotlightTextureName.GetForModify(), szValue );
+		Q_strncpy( m_SpotlightTextureName.GetForModify(), szValue, MAX_PATH );
 	}
 	else
 	{

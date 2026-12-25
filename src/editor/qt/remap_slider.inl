@@ -1,5 +1,4 @@
-    // Retail 0x83130 changes an existing normalized control -> expression
-    // channel. A direct float channel has no conversion to reparameterize.
+    // Reparameterizes a normalized control->expression channel (no-op for direct floats).
     struct SliderBinding {
         QByteArray control,op;
         float initialValue=0,initialDefault=0;
@@ -170,10 +169,7 @@
         QString layer=c->id;
         float lo=sliderFloat(fields.value(b.low())),hi=sliderFloat(fields.value(b.high()));
         float span=hi-lo,def=lo+span*sliderFloat(fields.value(b.neutral()));
-        // CQtMultiInputDialog 0xfe840: title-only frame, fixed-size form,
-        // QDoubleValidator line edits and Ok/Cancel buttons. x64 shows nine
-        // significant digits instead of retail's 'f',3 so small ranges
-        // (e.g. 0.0005) survive an unedited Ok.
+        // Fixed-size form with double validators; 9 sig digits preserve small ranges on Ok.
         QDialog dialog(this,Qt::Dialog|Qt::WindowTitleHint|Qt::CustomizeWindowHint);
         dialog.setWindowTitle(tr("Edit Min/Max/Default"));
         QFormLayout form(&dialog);

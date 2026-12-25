@@ -25,13 +25,13 @@
 #include "datacache/idatacache.h"
 #include "studio.h"
 #include "vcollide.h"
+#include "vcollide_check.h"
 #include "utldict.h"
 #include "convar.h"
 #include "datacache_common.h"
 #include "mempool.h"
 #include "vphysics_interface.h"
 #include "phyfile.h"
-#include "studiobyteswap.h"
 #include "tier2/fileutils.h"
 #include "filesystem/iqueuedloader.h"
 #include "tier1/lzmadecoder.h"
@@ -71,7 +71,7 @@ enum
 	STUDIODATA_ERROR_MODEL				= 0x0004,
 	STUDIODATA_FLAGS_NO_STUDIOMESH		= 0x0008,
 	STUDIODATA_FLAGS_NO_VERTEX_DATA		= 0x0010,
-//										= 0x0020,	// unused
+	STUDIODATA_FLAGS_VCOLLISION_SCANNING = 0x0020,
 	STUDIODATA_FLAGS_PHYSICS2COLLISION_LOADED = 0x0040,
 	STUDIODATA_FLAGS_VCOLLISION_SCANNED	= 0x0080,
 };
@@ -99,7 +99,7 @@ struct studiodata_t
 	// The .mdl file
 	DataCacheHandle_t	m_MDLCache;
 	// Reference count
-	short				m_nRefCount;
+	int					m_nRefCount;
 	// User data associated with handle
 	void				*m_pUserData;
 	// the VPhysics collision model
@@ -355,11 +355,8 @@ static ConVar mod_dont_load_vertices("mod_dont_load_vertices", "0", 0, "For the 
 // Utility functions
 //-----------------------------------------------------------------------------
 
-// An included animation model has its original retail path embedded in
-// the parent MDL. Resolve it against the same mount as the parent. Sharing
-// SFM's older model would silently discard activities added to the TF2 arms.
-// Profile-independent: only a models/__sfm_tf2/ parent (a recorded modern TF2
-// weapon) redirects, so playback resolves identically in every game.
+// Resolve embedded retail paths for models/__sfm_tf2/ parents against the same mount,
+// so TF2 weapon activities are preserved across every profile.
 static const char *TfModelDependency( IMDLCache &cache, MDLHandle_t parent, const char *name, char (&mounted)[MAX_PATH] )
 {
 	if ( Q_strnicmp( name, "models", 6 ) || ( name[6] != '/' && name[6] != '\\' ) ||
@@ -641,6 +638,9 @@ public:
 
 	virtual bool ReleaseAnimBlockAllocator();
 
+	virtual void AddFlushFunc( MDLCacheFlushFunc_t func );
+	virtual void RemoveFlushFunc( MDLCacheFlushFunc_t func );
+
 private:
 	// Inits, shuts downs studiodata_t
 	void InitStudioData( MDLHandle_t handle );
@@ -654,6 +654,8 @@ private:
 
 	void FlushImmediate( studiodata_t *pStudioData, MDLCacheFlush_t nFlushFlags = MDLCACHE_FLUSH_ALL );
 	void Flush( studiodata_t *pStudioData, MDLCacheFlush_t nFlushFlags = MDLCACHE_FLUSH_ALL );
+	void CallFlushFuncs( int nFlushFlags );
+	bool IsStudioHdrInUse( studiodata_t *pStudioData );
 
 	// Unserializes the VCollide file associated w/ models (the vphysics representation)
 	void UnserializeVCollide( MDLHandle_t handle, bool bUseAsync, bool synchronousLoad );
@@ -707,10 +709,7 @@ private:
 	virtual bool GetAsyncLoad( MDLCacheDataType_t type );
 	virtual bool SetAsyncLoad( MDLCacheDataType_t type, bool bAsync );
 
-	// Creates the 360 file if it doesn't exist or is out of date
-	int UpdateOrCreate( studiohdr_t *pHdr, const char *pFilename, char *pX360Filename, int maxLen, const char *pPathID, bool bForce = false );
-
-	// Attempts to read the platform native file - on 360 it can read and swap Win32 file as a fallback
+	// Reads a model file, applying any model name swap
 	bool ReadFileNative( char *pFileName, const char *pPath, CUtlBuffer &buf, int nMaxBytes = 0 );
 
 	// Creates a thin cache entry (to be used for model decals) from fat vertex data
@@ -738,6 +737,7 @@ private:
 	CUtlDict< studiodata_t*, MDLHandle_t > m_MDLDict;
 
 	IMDLCacheNotify *m_pCacheNotify;
+	CUtlVector< MDLCacheFlushFunc_t > m_FlushFuncs;
 
 	CUtlFixedLinkedList< AsyncInfo_t > m_PendingAsyncs;
 
@@ -1119,12 +1119,6 @@ InitReturnVal_t CMDLCache::Init()
 		m_pAnimBlocksCacheSection = g_pDataCache->AddSection( this, MODEL_CACHE_ANIMBLOCK_SECTION_NAME, limits );
 	}
 
-	if ( IsGameConsole() )
-	{
-		// By default, source data is assumed to be non-native to the 360.
-		StudioByteSwap::ActivateByteSwapping( true );
-		StudioByteSwap::SetCollisionInterface( g_pPhysicsCollision );
-	}
 	m_bLostVideoMemory = false;
 	m_bInitialized = true;
 
@@ -1198,11 +1192,60 @@ void CMDLCache::FlushImmediate( studiodata_t *pStudioData, MDLCacheFlush_t nFlus
 	}
 }
 
+void CMDLCache::AddFlushFunc( MDLCacheFlushFunc_t func )
+{
+	if ( m_FlushFuncs.Find( func ) == m_FlushFuncs.InvalidIndex() )
+	{
+		m_FlushFuncs.AddToTail( func );
+	}
+}
+
+void CMDLCache::RemoveFlushFunc( MDLCacheFlushFunc_t func )
+{
+	m_FlushFuncs.FindAndRemove( func );
+}
+
+void CMDLCache::CallFlushFuncs( int nFlushFlags )
+{
+	if ( nFlushFlags & MDLCACHE_FLUSH_STUDIOHDR )
+	{
+		FOR_EACH_VEC( m_FlushFuncs, i )
+		{
+			m_FlushFuncs[i]();
+		}
+	}
+}
+
+//-----------------------------------------------------------------------------
+// Returns true if somebody holds a lock from LockStudioHdr. The virtual lock
+// count goes with the forced lock, which is a real one but not a user.
+//-----------------------------------------------------------------------------
+bool CMDLCache::IsStudioHdrInUse( studiodata_t *pStudioData )
+{
+	IDataCacheSection *pSection = GetCacheSection( MDLCACHE_STUDIOHDR );
+	if ( !pStudioData || pStudioData->m_MDLCache == DC_INVALID_HANDLE || !pSection->IsPresent( pStudioData->m_MDLCache ) )
+		return false;
+
+	int nLocks = pSection->GetLockCount( pStudioData->m_MDLCache );
+	if ( pStudioData->m_pForceLockedStudioHdr )
+	{
+		nLocks += pStudioData->m_iStudioHdrVirtualLock - 1;
+	}
+	return nLocks > 0;
+}
+
 void CMDLCache::Flush( studiodata_t *pStudioData, MDLCacheFlush_t nFlushFlags )
 {
 	Assert( pStudioData != NULL );
 
 	bool bIgnoreLock = ( nFlushFlags & MDLCACHE_FLUSH_IGNORELOCK ) != 0;
+
+	// Users of a locked header also hold on to its virtual model, and the
+	// autoplay list is only built when the header is loaded
+	if ( !bIgnoreLock && IsStudioHdrInUse( pStudioData ) )
+	{
+		nFlushFlags = (MDLCacheFlush_t)( nFlushFlags & ~( MDLCACHE_FLUSH_STUDIOHDR | MDLCACHE_FLUSH_VIRTUALMODEL | MDLCACHE_FLUSH_AUTOPLAY ) );
+	}
 
 	// release the hardware portion
 	if ( nFlushFlags & MDLCACHE_FLUSH_STUDIOHWDATA )
@@ -1239,6 +1282,12 @@ void CMDLCache::Flush( studiodata_t *pStudioData, MDLCacheFlush_t nFlushFlags )
 
 		if ( pStudioData->m_pForceLockedStudioHdr )
 		{
+			// Real locks that were released while the forced lock was in place
+			while ( !bIgnoreLock && pStudioData->m_iStudioHdrVirtualLock < 0 )
+			{
+				++pStudioData->m_iStudioHdrVirtualLock;
+				GetCacheSection( MDLCACHE_STUDIOHDR )->Unlock( pStudioData->m_MDLCache );
+			}
 			GetCacheSection( MDLCACHE_STUDIOHDR )->Unlock( pStudioData->m_MDLCache );
 			pStudioData->m_pForceLockedStudioHdr = NULL;
 		}
@@ -1268,6 +1317,8 @@ void CMDLCache::Flush( studiodata_t *pStudioData, MDLCacheFlush_t nFlushFlags )
 //-----------------------------------------------------------------------------
 void CMDLCache::Flush( MDLHandle_t handle, int nFlushFlags )
 {
+	CallFlushFuncs( nFlushFlags );
+
 	studiodata_t *pStudioData = m_MDLDict[handle];
 
 	Flush( pStudioData, ( MDLCacheFlush_t )nFlushFlags );
@@ -1302,7 +1353,7 @@ void CMDLCache::ShutdownStudioData( MDLHandle_t handle, bool bImmediate )
 	else
 	{
 		FlushImmediate( m_MDLDict[ handle ] );
-		Flush( handle );
+		Flush( m_MDLDict[ handle ] );
 
 		studiodata_t *pStudioData = m_MDLDict[handle];
 		Assert( pStudioData != NULL );
@@ -1315,7 +1366,7 @@ void CMDLCache::ShutdownStudioData( MDLHandle_t handle, bool bImmediate )
 #else
 
 	FlushImmediate( m_MDLDict[ handle ] );
-	Flush( handle );
+	Flush( m_MDLDict[ handle ] );
 
 	studiodata_t *pStudioData = m_MDLDict[handle];
 	Assert( pStudioData != NULL );
@@ -1469,9 +1520,12 @@ void CMDLCache::UnserializeVCollide( MDLHandle_t handle, bool bUseAsync, bool sy
 				{
 					MDLHandle_t sharedHandle = VoidPtrToMDLHandle( pVirtualModel->m_group[i].cache );
 					studiodata_t *pData = m_MDLDict[sharedHandle];
-					if ( !(pData->m_nFlags & STUDIODATA_FLAGS_VCOLLISION_LOADED) )
+					// models can include each other, don't go back into one that is waiting for this one
+					if ( !(pData->m_nFlags & ( STUDIODATA_FLAGS_VCOLLISION_LOADED | STUDIODATA_FLAGS_VCOLLISION_SCANNING )) )
 					{
+						pStudioData->m_nFlags |= STUDIODATA_FLAGS_VCOLLISION_SCANNING;
 						UnserializeVCollide( sharedHandle, bUseAsync, synchronousLoad );
+						pStudioData->m_nFlags &= ~STUDIODATA_FLAGS_VCOLLISION_SCANNING;
 					}
 					if ( pData->m_pVCollide != NULL )
 					{
@@ -1491,13 +1545,6 @@ void CMDLCache::UnserializeVCollide( MDLHandle_t handle, bool bUseAsync, bool sy
 #ifdef POSIX
 		Q_strlower( pFileName );
 #endif
-		if ( IsGameConsole() )
-		{
-			char pX360Filename[MAX_PATH];
-			UpdateOrCreate( NULL, pFileName, pX360Filename, sizeof( pX360Filename ), "GAME" );
-			Q_strncpy( pFileName, pX360Filename, sizeof(pX360Filename) );
-		}
-
 		bool bAsyncLoad = bUseAsync && !synchronousLoad;
 
 		MdlCacheMsg( "MDLCache: %s load vcollide %s\n", bAsyncLoad ? "Async" : "Sync", GetModelName( handle ) );
@@ -1571,7 +1618,12 @@ void CMDLCache::ReloadVCollide( MDLHandle_t handle )
 		for ( int i = 1; i < pVirtualModel->m_group.Count(); i++ )
 		{
 			MDLHandle_t sharedHandle = VoidPtrToMDLHandle( pVirtualModel->m_group[i].cache );
-			ReloadVCollide( sharedHandle );
+			if ( !(m_MDLDict[sharedHandle]->m_nFlags & STUDIODATA_FLAGS_VCOLLISION_SCANNING) )
+			{
+				pStudioData->m_nFlags |= STUDIODATA_FLAGS_VCOLLISION_SCANNING;
+				ReloadVCollide( sharedHandle );
+				pStudioData->m_nFlags &= ~STUDIODATA_FLAGS_VCOLLISION_SCANNING;
+			}
 		}
 	}
 
@@ -1727,13 +1779,6 @@ unsigned char *CMDLCache::UnserializeAnimBlock( MDLHandle_t handle, bool bUseAsy
 #ifdef POSIX
 		Q_strlower( pFileName );
 #endif
-		if ( IsGameConsole() )
-		{
-			char pX360Filename[MAX_PATH];
-			UpdateOrCreate( pStudioHdr, pFileName, pX360Filename, sizeof( pX360Filename ), "GAME" );
-			Q_strncpy( pFileName, pX360Filename, sizeof(pX360Filename) );
-		}
-
 		MdlCacheMsg( "MDLCache: Begin load Anim Block %s (block %i, bytes %d)\n", GetModelName( handle ), nBlock, nSize );
 
 		AsyncInfo_t info;
@@ -1944,19 +1989,21 @@ void CMDLCache::FreeVirtualModel( studiodata_t *pStudioData )
 {
 	if ( pStudioData && pStudioData->m_pVirtualModel )
 	{
-		int nGroupCount = pStudioData->m_pVirtualModel->m_group.Count();
-		Assert( (nGroupCount >= 1) && pStudioData->m_pVirtualModel->m_group[0].cache == (void*)pStudioData->m_Handle );
+		virtualmodel_t *pVirtualModel = pStudioData->m_pVirtualModel;
+		pStudioData->m_pVirtualModel = NULL;
 
+		int nGroupCount = pVirtualModel->m_group.Count();
+		Assert( (nGroupCount >= 1) && pVirtualModel->m_group[0].cache == (void*)pStudioData->m_Handle );
+
+		// An included model keeps its own virtual model until its last reference goes. It may
+		// be in use, and if the two include each other it may even be under construction.
 		// NOTE: Start at *1* here because the 0th element contains a reference to *this* handle
 		for ( int i = 1; i < nGroupCount; ++i )
 		{
-			MDLHandle_t h = VoidPtrToMDLHandle( pStudioData->m_pVirtualModel->m_group[i].cache );
-			FreeVirtualModel( m_MDLDict[ h ] );
-			Release( h );
+			Release( VoidPtrToMDLHandle( pVirtualModel->m_group[i].cache ) );
 		}
 
-		delete pStudioData->m_pVirtualModel;
-		pStudioData->m_pVirtualModel = NULL;
+		delete pVirtualModel;
 	}
 }
 
@@ -2107,13 +2154,6 @@ bool CMDLCache::UnserializeHardwareData( MDLHandle_t handle, bool bUseAsync )
 		// use model name for correct path
 		char pFileName[MAX_PATH];
 		MakeFilename( pFileName, pStudioHdr, GetActualModelName( handle ), GetVTXExtension() );
-		if ( IsGameConsole() )
-		{
-			char pX360Filename[MAX_PATH];
-			UpdateOrCreate( pStudioHdr, pFileName, pX360Filename, sizeof( pX360Filename ), "GAME" );
-			Q_strncpy( pFileName, pX360Filename, sizeof(pX360Filename) );
-		}
-
 		MdlCacheMsg("MDLCache: Begin load VTX %s\n", GetModelName( handle ) );
 
 		AsyncInfo_t info;
@@ -2246,6 +2286,17 @@ bool CMDLCache::BuildHardwareData( MDLHandle_t handle, studiodata_t *pStudioData
 	{
 		Warning( "Invalid or unsupported VTX strip layout for '%s'\n", pStudioHdr->pszName() );
 		pVtxHdr = NULL;
+	}
+	if ( pVtxHdr )
+	{
+		// The lod fixups have already reduced the first count to what was loaded
+		vertexFileHeader_t *pVvdHdr = GetVertexData( handle );
+		int nVtxBytes = converted.Count() ? converted.Count() : cacheData.DataSize();
+		if ( !pVvdHdr || !LegacyVtx::Matches( pVtxHdr, nVtxBytes, pStudioHdr, pVvdHdr->numLODVertexes[0] ) )
+		{
+			Warning( "The .mdl, .vvd and .vtx files of '%s' do not match or are damaged\n", pStudioHdr->pszName() );
+			pVtxHdr = NULL;
+		}
 	}
 #endif
 
@@ -2454,78 +2505,17 @@ void CMDLCache::MarkAsLoaded(MDLHandle_t handle)
 
 
 //-----------------------------------------------------------------------------
-// Callback for UpdateOrCreate utility function - swaps any studiomdl file type.
-//-----------------------------------------------------------------------------
-static bool MdlcacheCreateCallback( const char *pSourceName, const char *pTargetName, const char *pPathID, void *pHdr )
-{
-	// Missing studio files are permissible and not spewed as errors
-	bool retval = false;
-	CUtlBuffer sourceBuf;
-	bool bOk = g_pFullFileSystem->ReadFile( pSourceName, NULL, sourceBuf );
-	if ( bOk )
-	{
-		CUtlBuffer targetBuf;
-		targetBuf.EnsureCapacity( sourceBuf.TellPut() + BYTESWAP_ALIGNMENT_PADDING );
-
-		int bytes = StudioByteSwap::ByteswapStudioFile( pTargetName, targetBuf.Base(), targetBuf.Size(), sourceBuf.Base(), sourceBuf.TellPut(), (studiohdr_t*)pHdr );
-		if ( bytes )
-		{
-			// If the file was an .mdl, attempt to swap the .ani as well
-			if ( Q_stristr( pSourceName, ".mdl" ) )
-			{
-				char szANISourceName[ MAX_PATH ];
-				Q_StripExtension( pSourceName, szANISourceName, sizeof( szANISourceName ) );
-				Q_strncat( szANISourceName, ".ani", sizeof( szANISourceName ), COPY_ALL_CHARACTERS );
-				UpdateOrCreate( szANISourceName, NULL, 0, pPathID, MdlcacheCreateCallback, true, targetBuf.Base() );
-			}
-
-			targetBuf.SeekPut( CUtlBuffer::SEEK_HEAD, bytes );
-			g_pFullFileSystem->WriteFile( pTargetName, pPathID, targetBuf );
-			retval = true;
-		}
-		else
-		{
-			Warning( "Failed to create %s\n", pTargetName );
-		}
-	}
-	return retval;
-}
-
-//-----------------------------------------------------------------------------
-// Calls utility function to create .360 version of a file.
-//-----------------------------------------------------------------------------
-int CMDLCache::UpdateOrCreate( studiohdr_t *pHdr, const char *pSourceName, char *pTargetName, int targetLen, const char *pPathID, bool bForce )
-{
-	return ::UpdateOrCreate( pSourceName, pTargetName, targetLen, pPathID, MdlcacheCreateCallback, bForce, pHdr );
-}
-
-//-----------------------------------------------------------------------------
-// Purpose: Attempts to read a file native to the current platform
+// Purpose: Reads a model file, applying any model name swap
 //-----------------------------------------------------------------------------
 bool CMDLCache::ReadFileNative( char *pFileName, const char *pPath, CUtlBuffer &buf, int nMaxBytes )
 {
-	bool bOk = false;
-
-	if ( IsGameConsole() )
+	const char *pActualFilename = pFileName;
+	if ( IsPC() )
 	{
-		// Read the 360 version
-		char pX360Filename[ MAX_PATH ];
-		UpdateOrCreate( NULL, pFileName, pX360Filename, sizeof( pX360Filename ), pPath );
-		bOk = g_pFullFileSystem->ReadFile( pX360Filename, pPath, buf, nMaxBytes );
-	}
-	else
-	{
-		const char *pActualFilename = pFileName;
-		if ( IsPC() )
-		{
-			pActualFilename = m_ModelSwapper.TranslateModelName( pFileName );
-		}
-
-		// Read the PC version
-		bOk = g_pFullFileSystem->ReadFile( pActualFilename, pPath, buf, nMaxBytes );
+		pActualFilename = m_ModelSwapper.TranslateModelName( pFileName );
 	}
 
-	return bOk;
+	return g_pFullFileSystem->ReadFile( pActualFilename, pPath, buf, nMaxBytes );
 }
 
 //-----------------------------------------------------------------------------
@@ -2543,6 +2533,9 @@ static bool StudioHeaderFits( const studiohdr_t *hdr, int bytes )
 		( hdr->studiohdr2index >= (int)sizeof( studiohdr_t ) &&
 		  hdr->studiohdr2index <= hdr->length - (int)sizeof( studiohdr2_t ) );
 }
+
+#include "studiohdr_check.h"
+#include "animation_check.h"
 
 studiohdr_t *CMDLCache::UnserializeMDL( MDLHandle_t handle, CMDLCacheData &cacheData )
 {
@@ -2604,6 +2597,12 @@ studiohdr_t *CMDLCache::UnserializeMDL( MDLHandle_t handle, CMDLCacheData &cache
 		pHdr->flags |= STUDIOHDR_FLAGS_FLEXES_CONVERTED;
 	}
 
+	// Assigned at runtime and used as an array index, so don't take it from the file
+	for ( int i = 0; i < pHdr->numflexcontrollers; i++ )
+	{
+		pHdr->pFlexcontroller( LocalFlexController_t( i ) )->localToGlobal = -1;
+	}
+
 	if ( m_pCacheNotify )
 	{
 		m_pCacheNotify->OnDataLoaded( MDLCACHE_STUDIOHDR, handle );
@@ -2649,6 +2648,12 @@ bool CMDLCache::ReadMDLFile( MDLHandle_t handle, const char *pMDLFileName, CMDLC
 	if ( !StudioHeaderFits( pStudioHdr, cacheData.DataSize() ) )
 	{
 		DevWarning( "Model %s not a .MDL format file!\n", pMDLFileName );
+		return false;
+	}
+
+	if ( !StudioHdrCheck::TablesFit( pStudioHdr ) )
+	{
+		Warning( "Model %s is damaged, its tables do not fit the file\n", pMDLFileName );
 		return false;
 	}
 
@@ -2921,11 +2926,13 @@ void CMDLCache::TouchAllData( MDLHandle_t handle )
 //-----------------------------------------------------------------------------
 void CMDLCache::Flush( MDLCacheFlush_t nFlushFlags )
 {
+	CallFlushFuncs( nFlushFlags );
+
 	// Free all MDLs that haven't been cleaned up
 	MDLHandle_t i = m_MDLDict.First();
 	while ( i != m_MDLDict.InvalidIndex() )
 	{
-		Flush( i, nFlushFlags );
+		Flush( m_MDLDict[i], nFlushFlags );
 		i = m_MDLDict.Next( i );
 	}
 }
@@ -3207,7 +3214,7 @@ void CMDLCache::EndMapLoad()
 			pStudioData = m_MDLDict[i];
 			if ( bLockMdls && !m_MDLDict[i]->m_pForceLockedStudioHdr )
 			{
-				Flush( i, MDLCACHE_FLUSH_STUDIOHDR );
+				Flush( pStudioData, MDLCACHE_FLUSH_STUDIOHDR );
 			}
 			if ( bLockMeshes && !( m_MDLDict[i]->m_nFlags & STUDIODATA_FLAGS_NO_VERTEX_DATA ) && !m_MDLDict[i]->m_pForceLockedVertexFileHeader )
 			{
@@ -3584,6 +3591,11 @@ bool CMDLCache::ProcessDataIntoCache( MDLHandle_t handle, CMDLCacheData &cacheDa
 				Warning( "MDLCache: %s needs to be recompiled\n", pStudioHdrCurrent->pszName() );
 			}
 
+			if ( const int nDamaged = AnimationCheck::CheckHeader( pStudioHdrCurrent ) )
+			{
+				Warning( "MDLCache: %d animations of %s are damaged, they are not played\n", nDamaged, pStudioHdrCurrent->pszName() );
+			}
+
 			if ( pStudioHdrCurrent->numincludemodels == 0 )
 			{
 				// perf optimization, calculate once and cache off the autoplay sequences
@@ -3671,6 +3683,19 @@ bool CMDLCache::ProcessDataIntoCache( MDLHandle_t handle, CMDLCacheData &cacheDa
 			{
 				MdlCacheMsg( "MDLCache: Finish load anim block %s (block %i)\n", pStudioHdrCurrent->pszName(), iAnimBlock );
 
+				mstudioanimblock_t *pBlock = iAnimBlock < pStudioHdrCurrent->numanimblocks ? pStudioHdrCurrent->pAnimBlock( iAnimBlock ) : NULL;
+				if ( !pBlock || cacheData.DataSize() < int64( pBlock->dataend ) - pBlock->datastart )
+				{
+					Warning( "MDLCache: The .ANI file of %s is too short for its animation block %d\n", pStudioHdrCurrent->pszName(), iAnimBlock );
+					if ( pBlock )
+						pBlock->dataend = pBlock->datastart;	// don't read it again
+					return false;
+				}
+				if ( !AnimationCheck::CheckBlock( pStudioHdrCurrent, iAnimBlock, cacheData.Data(), cacheData.DataSize() ) )
+				{
+					Warning( "MDLCache: Animation block %d of %s is damaged, its animations are not played\n", iAnimBlock, pStudioHdrCurrent->pszName() );
+				}
+
 				char pCacheName[MAX_PATH];
 				Q_snprintf( pCacheName, MAX_PATH, "%s (block %i)", pStudioHdrCurrent->pszName(), iAnimBlock );
 
@@ -3715,10 +3740,27 @@ bool CMDLCache::ProcessDataIntoCache( MDLHandle_t handle, CMDLCacheData &cacheDa
 				if ( ( header.size == sizeof( header ) ) && header.solidCount > 0 )
 				{
 					int nBufSize = buf.TellMaxPut() - buf.TellGet();
+					if ( !VCollideSolidsFit( (const char*)buf.PeekGet(), nBufSize, header.solidCount ) )
+					{
+						Warning( "MDLCache: The .PHY file of %s is damaged\n", pStudioHdrCurrent->pszName() );
+						break;
+					}
 					pStudioDataCurrent->m_pVCollide = new CStudioVCollide;
 					vcollide_t *pCollide = pStudioDataCurrent->m_pVCollide->GetVCollide();
 
 					g_pPhysicsCollision->VCollideLoad( pCollide, header.solidCount, (const char*)buf.PeekGet(), nBufSize );
+					bool bAllSolids = true;
+					for ( int i = 0; i < pCollide->solidCount; i++ )
+					{
+						bAllSolids = bAllSolids && pCollide->solids[i];
+					}
+					if ( !bAllSolids )
+					{
+						Warning( "MDLCache: The .PHY file of %s has a solid of an unknown kind\n", pStudioHdrCurrent->pszName() );
+						pStudioDataCurrent->m_pVCollide->Release();
+						pStudioDataCurrent->m_pVCollide = NULL;
+						break;
+					}
 					if ( mod_check_vcollide.GetBool() )
 					{
 						g_pPhysicsCollision->VCollideCheck( pCollide, pStudioHdrCurrent->pszName() );
@@ -3968,6 +4010,62 @@ bool CMDLCache::SetAsyncLoad( MDLCacheDataType_t type, bool bAsync )
 	return bRetVal;
 }
 
+// Studio_LoadVertexes copies whatever the header and fixup table ask for, so
+// check every range against the file and the fixups against the allocation.
+static bool VertexFileFits( const vertexFileHeader_t *pHdr, int64 nBytes, int nRootLOD )
+{
+	if ( pHdr->vertexDataStart < (int)sizeof( vertexFileHeader_t ) || pHdr->tangentDataStart < 0 )
+		return false;
+	int64 nMaxVertexes = MIN( ( nBytes - pHdr->vertexDataStart ) / (int64)sizeof( mstudiovertex_t ),
+		( nBytes - pHdr->tangentDataStart ) / (int64)sizeof( Vector4D ) );
+	int nVertexes = pHdr->numLODVertexes[nRootLOD];
+	if ( pHdr->vertexDataStart > nBytes || nVertexes < 0 || nVertexes > nMaxVertexes )
+		return false;
+	if ( !pHdr->numFixups )
+		return true;
+
+	if ( pHdr->numFixups < 0 || pHdr->fixupTableStart < 0 ||
+		 pHdr->fixupTableStart + pHdr->numFixups * (int64)sizeof( vertexFileFixup_t ) > nBytes )
+		return false;
+	const vertexFileFixup_t *pFixup = (const vertexFileFixup_t *)( (const byte *)pHdr + pHdr->fixupTableStart );
+	int64 nCopied = 0;
+	for ( int i = 0; i < pHdr->numFixups; ++i, ++pFixup )
+	{
+		if ( pFixup->lod < nRootLOD )
+			continue;
+		if ( pFixup->sourceVertexID < 0 || pFixup->numVertexes < 0 ||
+			 pFixup->sourceVertexID + (int64)pFixup->numVertexes > nMaxVertexes )
+			return false;
+		nCopied += pFixup->numVertexes;
+	}
+	return nCopied <= nVertexes;
+}
+
+// Skinning and decals index the bones and the weights of a vertex with these
+static bool ClampBoneWeights( vertexFileHeader_t *pHdr, int nBones )
+{
+	bool bClamped = false;
+	mstudiovertex_t *pVertex = const_cast< mstudiovertex_t * >( pHdr->GetVertexData() );
+	for ( int i = 0; i < pHdr->numLODVertexes[0]; ++i, ++pVertex )
+	{
+		mstudioboneweight_t &weights = pVertex->m_BoneWeights;
+		if ( weights.numbones > MAX_NUM_BONES_PER_VERT )
+		{
+			weights.numbones = MAX_NUM_BONES_PER_VERT;
+			bClamped = true;
+		}
+		for ( int j = 0; j < weights.numbones; ++j )
+		{
+			if ( weights.bone[j] >= nBones )
+			{
+				weights.bone[j] = 0;
+				bClamped = true;
+			}
+		}
+	}
+	return bClamped;
+}
+
 //-----------------------------------------------------------------------------
 // Cache model's specified dynamic data
 //-----------------------------------------------------------------------------
@@ -4008,6 +4106,13 @@ vertexFileHeader_t *CMDLCache::BuildAndCacheVertexData( studiohdr_t *pStudioHdr,
 
 	bool bNeedsTangentS = true;
 	int rootLOD = MIN( pStudioHdr->rootLOD, pRawVvdHdr->numLODs - 1 );
+	if ( pRawVvdHdr->numLODs < 0 || pRawVvdHdr->numLODs > MAX_NUM_LODS ||
+		 !VertexFileFits( pRawVvdHdr, cacheData.DataSize(), rootLOD ) )
+	{
+		Warning( "Error Vertex File for '%s' is truncated or damaged\n", pStudioHdr->pszName() );
+		m_MDLDict[handle]->m_nFlags |= STUDIODATA_FLAGS_NO_VERTEX_DATA;
+		return NULL;
+	}
 
 	// determine final cache footprint, possibly truncated due to lod
 	int cacheLength = Studio_VertexDataSize( pRawVvdHdr, rootLOD, bNeedsTangentS );
@@ -4028,6 +4133,11 @@ vertexFileHeader_t *CMDLCache::BuildAndCacheVertexData( studiohdr_t *pStudioHdr,
 
 	// load minimum vertexes and fixup
 	Studio_LoadVertexes( pRawVvdHdr, pVvdHdr, rootLOD, bNeedsTangentS );
+
+	if ( ClampBoneWeights( pVvdHdr, pStudioHdr->numbones ) )
+	{
+		Warning( "Vertex File for '%s' uses bones that the model does not have\n", pStudioHdr->pszName() );
+	}
 
 	GetCacheSection( MDLCACHE_VERTEXES )->EndFrameLocking();
 
@@ -4060,13 +4170,6 @@ vertexFileHeader_t *CMDLCache::LoadVertexData( studiohdr_t *pStudioHdr )
 		// load the VVD file
 		// use model name for correct path
 		MakeFilename( pFileName, pStudioHdr, GetActualModelName( handle ), ".vvd" );
-		if ( IsGameConsole() )
-		{
-			char pX360Filename[MAX_PATH];
-			UpdateOrCreate( pStudioHdr, pFileName, pX360Filename, sizeof( pX360Filename ), "GAME" );
-			Q_strncpy( pFileName, pX360Filename, sizeof(pX360Filename) );
-		}
-
 		MdlCacheMsg( "MDLCache: Begin load VVD %s\n", pFileName );
 
 		AsyncInfo_t info;

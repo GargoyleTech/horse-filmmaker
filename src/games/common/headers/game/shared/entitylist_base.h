@@ -155,7 +155,12 @@ inline IHandleEntity* CBaseEntityList::LookupEntity( const CBaseHandle &handle )
 		"Tried to look up a static prop as if it was a regular entity, a bad pointer and doom are the result.\n" ); 
 	*/
 
-	const CEntInfo *pInfo = &m_EntPtrArray[ handle.GetEntryIndex() ];
+	// A static prop handle can have a higher index than there are entities
+	int iEntry = handle.GetEntryIndex();
+	if ( iEntry >= NUM_ENT_ENTRIES )
+		return NULL;
+
+	const CEntInfo *pInfo = &m_EntPtrArray[ iEntry ];
 	if ( pInfo->m_SerialNumber == handle.GetSerialNumber() )
 		return pInfo->m_pEntity;
 	else

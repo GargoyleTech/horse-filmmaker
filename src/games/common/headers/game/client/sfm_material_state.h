@@ -1,18 +1,8 @@
 //========= Copyright Valve Corporation, All rights reserved. ============//
 //
-// Purpose: Entity state behind the shared game-asset material proxies.
-//
-// The proxies in game/client/sfm/game_material_proxies.cpp are registered by
-// every client DLL, so a TF, Portal 2 or HL2 model renders the same in any
-// game. Each game describes its own live entities by deriving from
-// CSfmMaterialStateSource; a static instance registers itself.
-//
-// Rules every proxy follows (identical in all games):
-//  - No entity bound (recorded SFM puppet, model panel): the proxy leaves its
-//    material vars alone, so recorded material overrides survive.
-//  - Entity bound, a source answers: the source's value is written.
-//  - Entity bound, no source answers: the proxy writes its neutral value
-//    (documented per proxy), never the previous entity's stale value.
+// Purpose: Entity state behind shared game-asset material proxies (game_material_proxies.cpp).
+// Unbound draws (puppets/model panels) leave vars alone; bound draws write the source's value
+// or a neutral default so stale values never leak across entities.
 //
 //=============================================================================
 

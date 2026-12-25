@@ -322,6 +322,7 @@ class C_OP_ContinuousEmitter : public CParticleOperatorInstance
 			m_flEmissionDuration = 0.0f;
 		}
 		m_flEmitRate *= g_nParticle_Multiplier;
+		m_nScaleControlPointField = clamp( m_nScaleControlPointField, 0, 2 );
 	}
 
 	virtual uint32 Emit( CParticleCollection *pParticles, float flCurStrength,
@@ -410,6 +411,11 @@ class C_OP_ContinuousEmitter : public CParticleOperatorInstance
 			flEmissionRate *= flControlPointScale;
 		}
 
+		if ( !IsFinite( flEmissionRate ) || flEmissionRate < 0.0f )
+		{
+			flEmissionRate = 0.0f;
+		}
+
 		float flPrevDrawTime = pParticles->m_flCurTime - flTime;
 		float flCurrDrawTime = pParticles->m_flCurTime;
 
@@ -435,13 +441,10 @@ class C_OP_ContinuousEmitter : public CParticleOperatorInstance
 		//	pCtx->m_flTotalActualParticlesSoFar = min( pCtx->m_ActualParticlesToEmit, pCtx->m_flTotalActualParticlesSoFar );
 		pCtx->m_nTotalEmittedSoFar = 0;
 		//simulate a bunch
-		int nActualParticlesToEmit = floor (pCtx->m_flTotalActualParticlesSoFar);
 		int nStartParticle = pParticles->m_nActiveParticles;
-
-		if ( pParticles->m_nMaxAllowedParticles < nStartParticle + nActualParticlesToEmit )
-		{
-			nActualParticlesToEmit = pParticles->m_nMaxAllowedParticles - nStartParticle;
-		}
+		int nAllowedParticlesToEmit = pParticles->m_nMaxAllowedParticles - nStartParticle;
+		// Compared as floats, since the total can be more than an int can hold
+		int nActualParticlesToEmit = floor( clamp( pCtx->m_flTotalActualParticlesSoFar, 0.0f, (float)nAllowedParticlesToEmit ) );
 
 		pParticles->SetNActiveParticles( nActualParticlesToEmit + pParticles->m_nActiveParticles );
 		
@@ -589,7 +592,7 @@ uint32 C_OP_ContinuousEmitter::Emit( CParticleCollection *pParticles, float flCu
 			flEmissionRate *= flControlPointScale;
 		}
 
-		if ( flEmissionRate == 0.0f )
+		if ( !IsFinite( flEmissionRate ) || flEmissionRate <= 0.0f )
 			return 0;
 
 			// Have we emitted all the particles we're going to emit?
@@ -622,7 +625,7 @@ uint32 C_OP_ContinuousEmitter::Emit( CParticleCollection *pParticles, float flCu
 	pCtx->m_nTotalEmittedSoFar += nParticlesToEmit;
 
  
-	if ( nParticlesToEmit == 0 )
+	if ( nParticlesToEmit <= 0 )
 		return 0;
 
 	// We're only allowed to emit so many particles, though..
@@ -634,7 +637,7 @@ uint32 C_OP_ContinuousEmitter::Emit( CParticleCollection *pParticles, float flCu
 		nActualParticlesToEmit = nAllowedParticlesToEmit;
 		//flStartEmissionTime = pCtx->m_flNextEmitTime - flTimePerEmission * nActualParticlesToEmit;
 	}
-	if ( nActualParticlesToEmit == 0 )
+	if ( nActualParticlesToEmit <= 0 )
 		return 0;
 
 	int nStartParticle = pParticles->m_nActiveParticles;

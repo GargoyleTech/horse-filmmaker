@@ -385,6 +385,8 @@ void CPropAirboat::Spawn( void )
 	SetVehicleType( VEHICLE_TYPE_AIRBOAT_RAYCAST );
 	SetCollisionGroup( COLLISION_GROUP_VEHICLE );
 	BaseClass::Spawn();
+	if ( IsMarkedForDeletion() )
+		return;		// no script or model
 
 	AddSolidFlags( FSOLID_NOT_STANDABLE );
 	SetAnimatedEveryTick( true );
@@ -1172,7 +1174,10 @@ void CPropAirboat::Think(void)
 	if ( ShouldForceExit() )
 	{
 		ClearForcedExit();
-		m_hPlayer->LeaveVehicle();
+		if ( m_hPlayer.Get() )
+		{
+			m_hPlayer->LeaveVehicle();
+		}
 	}
 
 	if ( HasGun() && ( m_nGunState == GUN_STATE_IDLE ) )

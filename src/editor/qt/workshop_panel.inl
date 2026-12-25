@@ -1,5 +1,6 @@
-// CQWorkshopFilesEditor (0x1bc2d0). The browser and publisher share
-// the isolated Workshop client. Opening a saved layout does no Steam I/O.
+// CQWorkshopFilesEditor (0x1bc2d0). Uses the isolated Workshop client;
+// opening a saved layout does no Steam I/O. Published items cannot be edited or
+// updated here: Workshop uploads go through retail SFM.
 class CommunityPanel final:public QWidget {
     QSplitter *split;
     QTableWidget *table;
@@ -8,7 +9,7 @@ class CommunityPanel final:public QWidget {
     QLineEdit *filter,*title;
     QPlainTextEdit *description;
     QComboBox *visibility;
-    QPushButton *refresh,*toggle,*updateItem;
+    QPushButton *refresh,*toggle,*installItem;
     QToolButton *inspector;
     QProgressBar *progress;
     QProcess client;
@@ -35,14 +36,9 @@ class CommunityPanel final:public QWidget {
         if(!id.isEmpty())selected[subscribed]=id;
         auto data=files().value(id).toObject();
         const bool valid=!id.isEmpty() && !data.isEmpty() && !data.contains("error");
-        int category=categoryOf(data);
-        bool edit=valid && !busy && !stale && !subscribed && data.value("eligible").toBool() &&
-            category>=0 && !data.value("truncated").toBool() && data.value("visibility").toInt(-1)>=0 &&
-            data.value("visibility").toInt()<3;
         title->setText(data.value("title").toString());title->setCursorPosition(0);
         description->setPlainText(data.value("description").toString());
         visibility->setCurrentIndex(data.value("visibility").toInt(-1));
-        title->setReadOnly(!edit);description->setReadOnly(!edit);visibility->setEnabled(edit);
         auto author=data.value("owner").toString();
         owner->setText(valid?snapshot.value("names").toObject().value(author).toString(author):QString());
         auto labels=data.value("tags").toString().split(',',Qt::SkipEmptyParts);
@@ -56,9 +52,8 @@ class CommunityPanel final:public QWidget {
             else if(tag.compare("SFM",Qt::CaseInsensitive))types<<tag;
         }
         tags->setText(valid?tr("Game    %1\nType    %2\nCharacter    %3").arg(games.join(", "),types.join(", "),characters.join(", ")):QString());
-        updateItem->setText(subscribed?tr("Install / Update..."):tr("Update"));
-        updateItem->setEnabled(edit || (subscribed && valid && !busy && !stale && data.value("eligible").toBool()));
-        updateItem->setToolTip(subscribed?tr("Review the downloaded files before installing."):tr("Choose files and review changes before publishing."));
+        installItem->setVisible(subscribed);
+        installItem->setEnabled(subscribed && valid && !busy && !stale && data.value("eligible").toBool());
     }
     void applyFilter(){
         const auto text=filter->text().trimmed();
@@ -143,7 +138,6 @@ class CommunityPanel final:public QWidget {
                 list[pendingId]=row;
             }else list.remove(pendingId);
             snapshot[subscribed?"subscribed":"published"]=list;
-            if(!subscribed && publishedAccount==account())publishedCache=list;
             finish();return;
         }
         for(auto key:{"published","subscribed","names"})if(!root.value(key).isObject()){
@@ -156,9 +150,6 @@ class CommunityPanel final:public QWidget {
             }
         }
         snapshot=root;stale=false;
-        // Retail keeps one m_Published list; File > Community > Update
-        // Published Item lists what this panel read.
-        publishedCache=root.value("published").toObject();publishedAccount=account();
         finish();
     }
     void request(QString change={},QString id={}){
@@ -169,7 +160,7 @@ class CommunityPanel final:public QWidget {
         QStringList args{"-I","-B","-S",script};
         if(!change.isEmpty())args<<"--"+change<<id<<"--account"<<account();
         operation=change;pendingId=id;busy=true;
-        refresh->setEnabled(false);toggle->setEnabled(false);updateItem->setEnabled(false);
+        refresh->setEnabled(false);toggle->setEnabled(false);installItem->setEnabled(false);
         progress->show();notice->hide();
         requests->setText(tr("%1 Requests").arg(1));requests->show();
         client.setWorkingDirectory(QCoreApplication::applicationDirPath());
@@ -211,19 +202,12 @@ class CommunityPanel final:public QWidget {
         confirm.setDefaultButton(QMessageBox::Cancel);confirm.exec();
         if(confirm.clickedButton()==yes)request(subscribed?"unsubscribe":"delete",id);
     }
-    void updateSelected(){
+    void installSelected(){
         const auto id=current();
-        if(!updateItem->isEnabled() || id.isEmpty() || stale || busy)return;
+        if(!subscribed || !installItem->isEnabled() || id.isEmpty() || stale || busy)return;
         pause();
-        auto row=files().value(id).toObject();
-        if(subscribed){
-            if(reviewDownload(this,id,account(),row.value("title").toString())){
-                notice->setText(tr("Installed. Restart the editor to refresh mounted files."));notice->show();
-            }
-        }else{
-            row["title"]=title->text();row["description"]=description->toPlainText();
-            row["visibility"]=visibility->currentIndex();
-            if(compose(this,categoryOf(row),id,row,account()))request();
+        if(reviewDownload(this,id,account(),files().value(id).toObject().value("title").toString())){
+            notice->setText(tr("Installed. Restart the editor to refresh mounted files."));notice->show();
         }
     }
     bool eventFilter(QObject *object,QEvent *event)override{
@@ -286,6 +270,7 @@ public:
         auto form=new QVBoxLayout(body);form->setContentsMargins(4,4,4,4);
         title=new QLineEdit;description=new QPlainTextEdit;description->setMinimumHeight(90);
         visibility=new QComboBox;for(int i=0;i<4;++i)visibility->addItem(visibilityName(i));
+        title->setReadOnly(true);description->setReadOnly(true);visibility->setEnabled(false);
         owner=new QLabel;tags=new QLabel;
         for(auto label:{tags,owner}){
             label->setWordWrap(true);label->setTextFormat(Qt::PlainText);label->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -294,8 +279,9 @@ public:
         form->addWidget(new QLabel(tr("Description")));form->addWidget(description,1);
         form->addWidget(new QLabel(tr("Visibility")));form->addWidget(visibility);
         form->addWidget(tags);form->addWidget(new QLabel(tr("Author")));form->addWidget(owner);
-        updateItem=new QPushButton;updateItem->setMinimumSize(80,26);
-        auto bottom=new QHBoxLayout;bottom->setContentsMargins(0,4,4,8);bottom->addStretch();bottom->addWidget(updateItem);
+        installItem=new QPushButton(tr("Install / Update..."));installItem->setMinimumSize(80,26);
+        installItem->setToolTip(tr("Review the downloaded files before installing."));
+        auto bottom=new QHBoxLayout;bottom->setContentsMargins(0,4,4,8);bottom->addStretch();bottom->addWidget(installItem);
         side->addLayout(bottom);
         split->addWidget(left);split->addWidget(details);split->setChildrenCollapsible(false);
         split->setStretchFactor(0,10);split->setSizes({10000,255});
@@ -307,7 +293,7 @@ public:
         connect(table,&QTableWidget::currentCellChanged,this,[this]{inspect();});
         connect(table,&QWidget::customContextMenuRequested,this,[this](QPoint p){contextMenuAt(p);});
         connect(table,&QTableWidget::cellDoubleClicked,this,[this]{if(!current().isEmpty())visit(this,link(current()));});
-        connect(updateItem,&QPushButton::clicked,this,[this]{updateSelected();});
+        connect(installItem,&QPushButton::clicked,this,[this]{installSelected();});
         connect(toggle,&QPushButton::clicked,this,[this]{
             subscribed=!subscribed;
             toggle->setText(subscribed?tr("Show Published Files"):tr("Show Subscribed Files"));

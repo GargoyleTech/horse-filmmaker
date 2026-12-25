@@ -1,13 +1,7 @@
-"""Compile one game unit for every game DLL that builds it, without touching the ninja state.
+"""Compile one game unit across all game DLLs that build it without touching ninja state.
 
-    scripts\\check_game_unit.cmd client game/client/c_rope.cpp [--games tf2,portal2] [--like game/client/c_sprite.cpp]
-
-<side> is client or server, <rel> the unit path inside src/games/<layer>/<side>/ (as listed in
-<game>/<side>_units.txt). The unit is found in whichever layer holds it now (common or the game),
-so it can be checked right after it moved. A unit no game lists yet (a new file) borrows the
-flags of --like, or of another unit in the same directory. Objects go to a temp folder.
-Requires build/release/compile_commands.json (configure with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON)
-and an MSVC environment (the .cmd wrapper provides it).
+    scripts\\check_game_unit.cmd client game/client/c_rope.cpp [--games tf2,portal2] [--like path]
+Requires build/release/compile_commands.json and an MSVC environment (via the .cmd wrapper).
 """
 import argparse, concurrent.futures, json, os, re, shlex, subprocess, sys, tempfile
 from pathlib import Path

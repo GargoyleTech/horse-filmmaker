@@ -164,7 +164,8 @@ SQInstance::SQInstance(SQSharedState *ss, SQInstance *i, SQInteger memsize)
 
 void SQInstance::Finalize() 
 {
-	SQUnsignedInteger nvalues = _class->_defaultvalues.size();
+	//from the size of the block: the garbage collector can empty the class first
+	SQUnsignedInteger nvalues = (SQUnsignedInteger)((_memsize - _class->_udsize - sizeof(SQInstance)) / sizeof(SQObjectPtr)) + 1;
 	__ObjRelease(_class);
 	for(SQUnsignedInteger i = 0; i < nvalues; i++) {
 		_values[i] = _null_;

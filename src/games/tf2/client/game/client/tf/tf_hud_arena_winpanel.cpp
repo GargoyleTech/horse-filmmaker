@@ -213,7 +213,7 @@ void CTFArenaWinPanel::FireGameEvent( IGameEvent * event )
 			pLocalizedLoserTeamName = wzLoserTeamName;
 
 			g_pVGuiLocalize->ConstructString( wzTeamWin, sizeof( wzTeamWin ), g_pVGuiLocalize->Find( "#Winpanel_TournamentTeamWins" ), 1, pLocalizedTeamName );
-			g_pVGuiLocalize->ConstructString( m_wzTeamLose, sizeof( m_wzTeamLose ), g_pVGuiLocalize->Find( "#Winpanel_TournamentTeamLost" ), 2, pLocalizedLoserTeamName );
+			g_pVGuiLocalize->ConstructString( m_wzTeamLose, sizeof( m_wzTeamLose ), g_pVGuiLocalize->Find( "#Winpanel_TournamentTeamLost" ), 1, pLocalizedLoserTeamName );
 
 			wchar_t wzTeamMPVs[256];
 			g_pVGuiLocalize->ConstructString( wzTeamMPVs, sizeof( wzTeamMPVs ), g_pVGuiLocalize->Find( "#Winpanel_TournamentMVPs" ), 1, pLocalizedTeamName );

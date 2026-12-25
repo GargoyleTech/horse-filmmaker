@@ -81,7 +81,7 @@ static QByteArray editFilmGap(const QByteArray &before,int elapsedTick,int op,QB
     if(at<left || at>=right || length>=INT_MAX)throw std::runtime_error("Choose a gap within the movie.");
     DmxWriter out;out.import(src,before);
     if(op==CloseGap){
-        // Retail RemoveEmptyGap shifts only later clips on this film track.
+        // Shift only later clips on this film track.
         if(insert>=order.size())throw std::runtime_error("No later shot to move.");
         for(int j=insert;j<order.size();++j){
             int id=order[j],tf=src[id].ref("timeFrame");
@@ -111,12 +111,8 @@ static QByteArray editFilmGap(const QByteArray &before,int elapsedTick,int op,QB
     return out.encode();
 }
 
-// CQVMTPickerDialogHelper::AddOverlayToTrackWithDialogAccepted
-// (dialogs_qt/vmthelper_add.cpp). Each material becomes a film clip named after
-// its file, with the overlay and clip text set to the material path. The
-// first starts at the shot under the head, or after the previous shot. Every
-// clip calls CDmeTrack::InsertSpaceInFilmTrack, which moves the first
-// intersecting shot and all later shots right by the overlap.
+// Add each material as a film clip starting at the current shot (or after the previous),
+// shifting intersecting and later shots right by the overlap.
 static QByteArray addOverlayClips(const QByteArray &before,int elapsedTick,int span,
                                   const QStringList &materials,QStringList &created){
     created.clear();
@@ -193,8 +189,7 @@ static QByteArray addOverlayClips(const QByteArray &before,int elapsedTick,int s
         out.replaceField(src,item.tf,"start",7,word(int(item.start)));
     }
     out.replaceField(src,track,"children",15,list);
-    // x64: extend an unscaled movie so the moved shots stay reachable, as the
-    // ripple writer does. Retail leaves the movie duration unchanged.
+    // Extend an unscaled movie so shifted shots stay reachable.
     if(scale==1 && !items.isEmpty()){
         const qint64 offset=qint64(src.num(time,"offset")),length=qint64(src.num(time,"duration"));
         if(items.last().end-offset>length){

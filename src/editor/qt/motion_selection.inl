@@ -1,7 +1,5 @@
-    // The session stores absolute or playhead-relative movie ticks. Only
-    // project into the active shot at the boundary to frame-based editing.
-    // CQMotionEditorView resets to a fresh range each time Shift is
-    // pressed. A second drag before releasing Shift defines the falloffs.
+    // Session stores movie ticks; project into active shot only for frame edits.
+    // Pressing Shift starts a fresh range; a second drag before release sets falloffs.
     bool extendMotionHold=false;
     struct MotionDrag {
         bool active=false,create=false,region=false,miss=false;
@@ -12,9 +10,7 @@
         int shift=0;
         MarkList marks;
     } timeDrag;
-    // CQMotionEditorView::GetCursor_11dc90: Shift (mode 9) and a coincident
-    // edge group split, a single edge resizes, a region (mode 8) moves.
-    // Ruler drags are an x64 path and keep the hand cursor.
+    // Shift/coincident edge splits, single edge resizes, region moves; ruler drags keep hand cursor.
     static Qt::CursorShape motionDragCursor(const MotionDrag &h){
         if(h.ruler)return Qt::ClosedHandCursor;
         if(h.miss)return Qt::ArrowCursor;
@@ -254,8 +250,7 @@
         int pixels[4];motionSelectionPixels(pixels,h.original);
         int closestEdge=-1,best=INT_MAX;
         if(!shift){
-            // Retail tests the hold boundary (times[1] / times[2]), so an
-            // infinite falloff with a finite hold is not an edge grab.
+            // Test the hold boundary (times[1]/times[2]), not infinite falloffs.
             if(h.original.ticks[1]==-INT_MAX && px-gut()<10){h.b=1;return h;}
             if(h.original.ticks[2]==INT_MAX && width()-px<=10){h.a=2;h.b=3;return h;}
             for(int i=0;i<4;++i){
@@ -427,9 +422,7 @@
                 showTimePreview(h.original,0,false);return;
             }else next.ticks[i]=int(v[i]-base);
         }
-        // 0x118760 previews the edited edge. 0x118b50 follows the
-        // first hold in a translated region. Creation follows the moving
-        // end even when dragging backwards (0x119480 and 0x1195b0).
+        // Preview edited edge, first hold on translate, or moving end during creation.
         if(!retime && s.shotId!=-1 && first<=last){
             qint64 tick=h.create?(viewport?f:motionPixelTime(px)):v[h.region && a==0?1:a];
             if(tick!=-inf && tick!=inf)
@@ -460,10 +453,8 @@
                 tick=int(translated);
             }
         }
-        // drawtimeregions_11c5c0 case 9 commits the range, then jumps to its
-        // center under CDisableUndoScopeGuard: undo keeps the playhead.
-        // Jump first so a floating layer rebuilds at the new head (its own
-        // "moved" logic then owns the head); undo the jump on rejection.
+        // Jump playhead to committed range center without undo so floating layers rebuild there;
+        // revert the jump if the commit is rejected.
         int old=s.frame;
         bool jump=head>=0 && head!=s.frame;
         if(jump)s.frame=head;

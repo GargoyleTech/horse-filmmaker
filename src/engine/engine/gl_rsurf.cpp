@@ -20,6 +20,7 @@
 #include "gl_matsysiface.h"
 #include "gl_rsurf.h"
 #include "materialsystem/imesh.h"
+#include "materialsystem/itexture.h"
 #include "materialsystem/ivballoctracker.h"
 #include "tier2/tier2.h"
 #include "collisionutils.h"
@@ -622,13 +623,29 @@ void Shader_DrawSurfaceListStatic( IMatRenderContext *pRenderContext, SurfaceHan
 	if ( triangleCount )
 	{
 		int indexCount = triangleCount * 3;
+		int nMaxIndices = pRenderContext->GetMaxIndicesToRender();
+		int nMeshIndices = MIN( indexCount, nMaxIndices );
 		IMesh *pMesh = pRenderContext->GetDynamicMesh( true, g_WorldStaticMeshes[MSurf_MaterialSortID( pList[0] )] );
 		CMeshBuilder meshBuilder;
 
-		meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, 0, indexCount );
+		meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, 0, nMeshIndices );
 
 		for ( int i = 0; i < listCount; i++ )
 		{
+			int nSurfIndices = GetIndexCountForWorldSurface( pList[i] );
+			if ( nSurfIndices > nMeshIndices )
+			{
+				// The dynamic index buffer is full, draw what there is and start another mesh
+				meshBuilder.End();
+				pMesh->Draw();
+
+				nMeshIndices = MIN( indexCount, nMaxIndices );
+				pMesh = pRenderContext->GetDynamicMesh( true, g_WorldStaticMeshes[MSurf_MaterialSortID( pList[0] )] );
+				meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, 0, nMeshIndices );
+			}
+			nMeshIndices -= nSurfIndices;
+			indexCount -= nSurfIndices;
+
 			BuildIndicesForWorldSurface( meshBuilder, pList[i], host_state.worldbrush );
 		}
 
@@ -948,14 +965,15 @@ static void Shader_DrawChainsStatic( const CMSurfaceSortList &sortList, int nSor
 
 			Assert( group.triangleCount > 0 );
 			int numIndex = group.triangleCount * 3;
+			if ( numIndex > nMaxIndices )
+			{
+				// Doesn't fit into the index buffer. This draws it one surface at a time.
+				dynamicGroups.AddToTail( &group );
+				continue;
+			}
+
 			if ( indexCount + numIndex > nMaxIndices )
 			{
-				if ( numIndex > nMaxIndices )
-				{
-					DevMsg("Too many faces with the same material in scene!\n");
-					break;
-				}
-
 				pLastMesh = NULL;
 				break;
 			}
@@ -1531,7 +1549,7 @@ void CBrushBatchRender::DrawTransLists( transrender_t &render, void *pProxyData 
 	float pOldColor[4];
 
 
-	for ( int i = 0; i < render.nodeCount; i++ )
+	for ( int i = 0; i < render.nodes.Count(); i++ )
 	{
 		int j;
 		const transnode_t &node = render.nodes[i];
@@ -3230,6 +3248,33 @@ static void FASTCALL R_DrawLeafNoCull( CWorldRenderList *pRenderList, mleaf_t *p
 	}
 }
 
+// Sun cascades exceed the 1024-entry flashlight list; stream leaves directly
+// using the orthographic caster volume (ignoring eye PVS and area portals).
+static void R_BuildCascadeWorldList( CWorldRenderList *list, mnode_t *node )
+{
+	while ( node->contents != CONTENTS_SOLID )
+	{
+		if ( node->contents >= -1 && CullNodeSIMD( g_Frustum, node ) )
+			return;
+		if ( node->contents >= 0 )
+		{
+			R_DrawLeafNoCull( list, reinterpret_cast<mleaf_t *>( node ) );
+			return;
+		}
+		R_BuildCascadeWorldList( list, node->children[0] );
+		node = node->children[1];
+	}
+}
+
+static bool R_IsCascadeTarget()
+{
+	if ( !g_EngineRenderer->ViewGetCurrent().m_bOrtho )
+		return false;
+	CMatRenderContextPtr ctx( materials );
+	ITexture *target = ctx->GetRenderTarget();
+	return target && !Q_stricmp( target->GetName(), "_rt_SfmCsmDummy" );
+}
+
 //-----------------------------------------------------------------------------
 // Purpose: recurse on the BSP tree, calling the surface visitor
 // Input  : *node - BSP node
@@ -3395,7 +3440,7 @@ static void R_RecursiveWorldNode( CWorldRenderList *pRenderList, mnode_t *node )
 #define INVALID_WATER_HEIGHT 1000000.0f
 static inline float R_GetWaterHeight( int nFogVolume )
 {
-	if( nFogVolume < 0 || nFogVolume > host_state.worldbrush->numleafwaterdata )
+	if( nFogVolume < 0 || nFogVolume >= host_state.worldbrush->numleafwaterdata )
 		return INVALID_WATER_HEIGHT;
 
 	mleafwaterdata_t* pLeafWaterData = &host_state.worldbrush->leafwaterdata[nFogVolume];
@@ -3404,7 +3449,7 @@ static inline float R_GetWaterHeight( int nFogVolume )
 
 IMaterial *R_GetFogVolumeMaterial( int nFogVolume, bool bEyeInFogVolume )
 {
-	if( nFogVolume < 0 || nFogVolume > host_state.worldbrush->numleafwaterdata )
+	if( nFogVolume < 0 || nFogVolume >= host_state.worldbrush->numleafwaterdata )
 		return NULL;
 
 	mleafwaterdata_t* pLeafWaterData = &host_state.worldbrush->leafwaterdata[nFogVolume];
@@ -3640,7 +3685,10 @@ void R_BuildWorldLists( IWorldRenderList *pRenderListIn, WorldListInfo_t* pInfo,
 
 		if ( bShadowDepth )
 		{
-			R_BuildWorldListNoCull( pRenderList, host_state.worldbrush->nodes );
+			if ( R_IsCascadeTarget() )
+				R_BuildCascadeWorldList( pRenderList, host_state.worldbrush->nodes );
+			else
+				R_BuildWorldListNoCull( pRenderList, host_state.worldbrush->nodes );
 		}
 		else
 		{

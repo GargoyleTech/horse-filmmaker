@@ -13,10 +13,7 @@
         settings.setValue("recent",paths);
         fillRecentMenu(recent,settings,[this](QString path){openFile(path);},clearRecentCommand());
     }
-    // createmenus_aa9f0.cpp: CreateFunctorAction('Clear Recent', ...,
-    // 'ClearRecentDocuments') with ApplicationShortcut, so it is listed in
-    // Keyboard Shortcuts and can be bound. One persistent action survives
-    // every Recent menu rebuild.
+    // Persistent action so it stays bindable in Keyboard Shortcuts across Recent rebuilds.
     QAction *clearRecentAction=nullptr;
     QAction *clearRecentCommand(){
         if(clearRecentAction)return clearRecentAction;
@@ -169,12 +166,8 @@
             if(current && s.diskHash!=disk.hash)return tr("This session was changed outside the editor. Use Save As to preserve both versions.");
             if(hash!=disk.hash){
                 if(!current || protectedCopy.isEmpty()){
-                    // Retail CMovieDoc::SaveChanges (savechanges.cpp:191-199) keeps one
-                    // '<name>.bak' (V_SetExtension) and removes the previous one first.
-                    // x64 makes it once per open session, since it is the session's
-                    // edit basis until close; later saves replace the DMX only.
-                    // TimestampedSessionBackups=true keeps the older permanent
-                    // '<name>_backup_<time>.dmx' copies instead.
+                    // Keep one '<name>.bak' per session (TimestampedSessionBackups=true keeps
+                    // '<name>_backup_<time>.dmx' copies instead).
                     const auto stamp=QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss_zzz");
                     if(settings.value("TimestampedSessionBackups",false).toBool())
                         backup=info.absolutePath()+"/"+info.completeBaseName()+"_backup_"+stamp+".dmx";
@@ -200,8 +193,7 @@
                         return tr("Could not write the temporary replacement '%1'. %2").arg(temp.fileName(),temp.errorString());
                     replacement=temp.fileName();temp.setAutoRemove(false);
                 }
-                // Retail removes the old .bak after the temp is written and ignores a
-                // failure; x64 then keeps the locked .bak and uses a stamped name.
+                // Keep a locked .bak and fall back to a stamped name.
                 if(staleBackup && !QFile::remove(backup)){
                     backup=QFileInfo(path).absolutePath()+"/"+QFileInfo(path).completeBaseName()+"_"
                         +QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss_zzz")+".bak";
@@ -210,10 +202,8 @@
                 if(!ReplaceFileW((LPCWSTR)path.utf16(),(LPCWSTR)replacement.utf16(),
                     backup.isEmpty()?nullptr:(LPCWSTR)backup.utf16(),0,nullptr,nullptr)){
                     DWORD error=GetLastError();
-                    // ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 (1177), or 1176 without a backup
-                    // name: Windows already moved/removed the original, so 'path' is
-                    // gone and the temp holds the only copy of the new data. Finish the
-                    // move; failing that, put the original back and keep the temp.
+                    // 1177 (or 1176 with no backup): original is already moved, temp holds new data.
+                    // Finish the move, or restore the original and keep temp.
                     if(!QFileInfo::exists(path)){
                         if(MoveFileExW((LPCWSTR)replacement.utf16(),(LPCWSTR)path.utf16(),MOVEFILE_WRITE_THROUGH)){
                             if(!backup.isEmpty() && sameFileName(path,s.basePath))s.basePath=backup;
@@ -248,14 +238,8 @@
         statusBar()->showMessage(message,12000);
         return {};
     }
-    // writeSession points s.basePath at the retail single '<name>.bak' after
-    // the first save, but the first save of a later session removes or
-    // replaces that .bak. An adjustment file (.sfmedit, formerly .sfmqt) records its basis path
-    // and fingerprint permanently, so it must never name a .bak. The .bak is
-    // copied once to '<name>_basis_<sha12>.dmx' beside it: content-addressed
-    // (repeated saves reuse it), verified by hash, and never removed by
-    // writeSession, which only ever deletes '<name>.bak' itself. The user-
-    // visible backup stays the retail single .bak. Empty when the copy fails.
+    // Copy .bak once to a content-addressed '<name>_basis_<sha12>.dmx' so .sfmedit
+    // files never point at a volatile .bak. Returns empty on failure.
     QString durableAdjustmentBasis(const QString &basis){
         if(basis.isEmpty() || !basis.endsWith(".bak",Qt::CaseInsensitive))return basis;
         SessionFile::Loaded source,copy;
@@ -266,9 +250,7 @@
         if(!QFileInfo::exists(dest) && !QFile::copy(basis,dest))return {};
         return SessionFile::readSource(dest,copy) && copy.hash==source.hash?dest:QString();
     }
-    // sfm_controller_r4.cpp MakeFileWritable_9d270: an existing read-only
-    // file is made writable only after the user agrees. False when refused
-    // or when the flag could not be cleared.
+    // Make an existing read-only file writable only after user confirmation.
     bool forceWritable(const QString &path){
         const QFileInfo info(path);
         if(!info.exists() || info.isWritable())return true;
@@ -286,9 +268,7 @@
                 stockContentRoot("tf_movies")+"/elements/sessions/",Qt::CaseInsensitive)
             || path.endsWith("/tf_movies/elements/sessions/mtt_heavy/mtt_heavy.dmx",Qt::CaseInsensitive)
             || path.endsWith("/usermod/elements/sessions/scout-gaze.dmx",Qt::CaseInsensitive);
-        // Retail SaveDocument_9d3c0 starts Save As at the current file. Forced
-        // choices (examples, recovery, converted or unnamed) suggest a copy.
-        // An existing read-only file gets the retail Force writable? question.
+        // Start at current file (or suggest a copy for forced choices); prompt if read-only.
         const QFileInfo currentInfo(path);
         const bool readOnly=currentInfo.isFile() && !currentInfo.isWritable();
         bool forced=example || ClipHistory::journal.converted || (!currentInfo.isWritable() && !readOnly);
@@ -310,8 +290,7 @@
             }
         }
         bool exists=QFileInfo(path).exists();
-        // Retail relies on the stock QFileDialog overwrite prompt (SaveDocument_9d3c0
-        // asks nothing more); sessionPicker defers it here, after the .dmx suffix.
+        // sessionPicker defers the overwrite prompt here, after adding the .dmx suffix.
         if(choose && exists && QMessageBox::warning(this,tr("Save Document"),
             QCoreApplication::translate("QFileDialog","%1 already exists.\nDo you want to replace it?").arg(QFileInfo(path).fileName()),
             QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return false;
@@ -322,8 +301,7 @@
             return false;
         }
         int privateCount=0;
-        // Retail shows a busy cursor while writing and reports failures as
-        // "Document was not saved" critical messages.
+        // Show busy cursor while saving; report failures as critical dialogs.
         QApplication::setOverrideCursor(Qt::BusyCursor);
         QString err;
         try{err=writeSession(path,exists,privateCount);}

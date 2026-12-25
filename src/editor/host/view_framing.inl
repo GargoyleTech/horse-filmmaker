@@ -1,11 +1,6 @@
-// The projection of an interactive viewport image. Included after
-// progressive.inl and tile_view.inl.
-//
-// Every culling frustum in the engine is built from the field of view and the
-// aspect ratio alone and ignores off-center extents. Widening the extents past
-// [0,1] at the camera's own field of view would therefore drop world, models,
-// lights and shadows outside the camera frame. Describe the whole image with
-// the field of view instead and place the camera frame inside it.
+// Interactive viewport projection (included after progressive.inl, tile_view.inl).
+// Engine culling ignores off-center extents, so widen FOV to cover the full
+// image and place the camera frame inside it.
 static bool SetupFramedView(CViewSetup &view,const ViewFraming &framing,const matrix3x4_t &world,
                             CDmeCamera *camera,const FrameSampling &sampling,float tanHalfFOV){
     const auto &gate=framing.gate;

@@ -315,6 +315,10 @@ IPhysicsObject *PhysModelCreate( CBaseEntity *pEntity, int modelIndex, const Vec
 			return NULL;
 	}
 
+	// the index comes from the text of the collision model or from the overrides of the entity
+	if ( pSolid->index < 0 || pSolid->index >= pCollide->solidCount )
+		return NULL;
+
 	int surfaceProp = -1;
 	if ( pSolid->surfaceprop[0] )
 	{
@@ -617,8 +621,21 @@ IPhysicsObject *PhysCreateWorld_Shared( CBaseEntity *pWorld, vcollide_t *pWorldC
 	params.pGameData = static_cast<void *>(pWorld);
 	params.pName = "world";
 
+	CPhysCollide *pWorldSolid;
+	if ( pWorldCollide && pWorldCollide->solidCount )
+	{
+		pWorldSolid = pWorldCollide->solids[0];
+	}
+	else
+	{
+		// constraints and springs attach to the world object, so there has to be one
+		Warning( "The map has no collision data for the world!\n" );
+		pWorldSolid = physcollision->BBoxToCollide( Vector( -1, -1, -1 ), Vector( 1, 1, 1 ) );
+		params.enableCollisions = false;
+	}
+
 	IPhysicsObject *pWorldPhysics = physenv->CreatePolyObjectStatic( 
-		pWorldCollide->solids[0], surfaceData, vec3_origin, vec3_angle, &params );
+		pWorldSolid, surfaceData, vec3_origin, vec3_angle, &params );
 
 	// hint - saves vphysics some work
 	if ( pWorldPhysics )

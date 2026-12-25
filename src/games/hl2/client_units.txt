@@ -25,7 +25,6 @@ game/client/beamdraw.cpp
 game/shared/beam_shared.cpp
 public/bone_accessor.cpp
 game/client/bone_merge_cache.cpp
-game/client/c_ai_basehumanoid.cpp
 game/client/c_ai_basenpc.cpp
 game/client/c_baseanimating.cpp
 game/client/sfm_weapon_paint.cpp
@@ -130,6 +129,8 @@ game/client/cliententitylist.cpp
 game/client/clientleafsystem.cpp
 game/client/clientmode_shared.cpp
 game/client/clientshadowmgr.cpp
+game/client/sfm_csm_sun.cpp
+game/client/sfm_csm_fit.cpp
 game/client/clientsideeffects.cpp
 game/client/clientsideeffects_test.cpp
 game/client/clientsteamcontext.cpp
@@ -197,7 +198,6 @@ game/shared/igamesystem.cpp
 game/client/in_camera.cpp
 game/client/in_joystick.cpp
 game/client/in_main.cpp
-game/client/initializer.cpp
 public/tier1/interpolatedvar.cpp
 game/client/isnpcproxy.cpp
 game/client/lampbeamproxy.cpp
@@ -254,7 +254,6 @@ game/client/proxypupil.cpp
 game/client/ragdoll.cpp
 game/shared/ragdoll_shared.cpp
 game/client/recvproxy.cpp
-game/client/replaycamera.cpp
 game/shared/rope_helpers.cpp
 game/shared/saverestore.cpp
 game/shared/sceneentity_shared.cpp
@@ -430,7 +429,6 @@ game/client/game_controls/teammenu.cpp
 game/client/game_controls/vguitextwindow.cpp
 game/client/game_controls/iconpanel.cpp
 game/client/nextbot/c_nextbot.cpp
-game/shared/sharedfunctorutils.cpp
 game/client/mp3player.cpp
 public/tools/bonelist.cpp
 game/client/entity_client_tools.cpp

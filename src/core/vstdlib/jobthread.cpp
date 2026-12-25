@@ -260,6 +260,7 @@ private:
 	{
 		IO_STACKSIZE = ( 64 * 1024 ),
 		COMPUTATION_STACKSIZE = 0,
+		MAX_DEFAULT_IO_THREADS = 4,
 	};
 
 	//-----------------------------------------------------
@@ -317,7 +318,7 @@ public:
 
 		if ( nThreads >= 0 )
 		{
-			startParams.nThreads = nThreads;
+			startParams.nThreads = MIN( nThreads, TP_MAX_POOL_THREADS );
 		}
 		return CThreadPool::Start( startParams, "GlobPool" );
 	}
@@ -986,7 +987,8 @@ bool CThreadPool::Start( const ThreadPoolStartParams_t &startParams, const char 
 		const CPUInformation &ci = GetCPUInformation();
 		if ( startParams.bIOThreads )
 		{
-			nThreads = ci.m_nLogicalProcessors;
+			// These threads mostly wait on the disk, and each one holds a thread id
+			nThreads = MIN( (int)ci.m_nLogicalProcessors, (int)MAX_DEFAULT_IO_THREADS );
 		}
 		else
 		{

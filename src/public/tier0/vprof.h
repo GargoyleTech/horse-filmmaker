@@ -12,7 +12,6 @@
 #include "tier0/fasttimer.h"
 #include "tier0/l2cache.h"
 #include "tier0/threadtools.h"
-#include "tier0/vprof_sn.h"
 #include "tier0/vprof_telemetry.h"
 
 // VProf is enabled by default in all configurations -except- X360 Retail.
@@ -126,50 +125,30 @@
 #define VPROF_LEVEL 0
 #endif
 
-#if !defined( VPROF_SN_LEVEL ) && !defined( _CERT )
-#define VPROF_SN_LEVEL 0
-#endif
-
 #define	VPROF_0(name,group,assertAccounted,budgetFlags)	CVProfScope VProf_(name, 0, group, assertAccounted, budgetFlags);
 
 #if VPROF_LEVEL > 0 
 #  define	VPROF_1(name,group,assertAccounted,budgetFlags)	CVProfScope VProf_(name, 1, group, assertAccounted, budgetFlags);
 #else
-#  if VPROF_SN_LEVEL > 0 && defined( _PS3 )
-#	 define	VPROF_1(name,group,assertAccounted,budgetFlags)	CVProfSnMarkerScope VProfSn_( name )
-#  else
-#    define	VPROF_1(name,group,assertAccounted,budgetFlags)	((void)0)
-#  endif
+#define	VPROF_1(name,group,assertAccounted,budgetFlags)	((void)0)
 #endif
 
 #if VPROF_LEVEL > 1 
 #define	VPROF_2(name,group,assertAccounted,budgetFlags)	CVProfScope VProf_(name, 2, group, assertAccounted, budgetFlags);
 #else
-#  if VPROF_SN_LEVEL > 1 && defined( _PS3 )
-#	 define	VPROF_2(name,group,assertAccounted,budgetFlags)	CVProfSnMarkerScope VProfSn_( name )
-#  else
-#    define	VPROF_2(name,group,assertAccounted,budgetFlags)	((void)0)
-#  endif
+#define	VPROF_2(name,group,assertAccounted,budgetFlags)	((void)0)
 #endif
 
 #if VPROF_LEVEL > 2 
 #define	VPROF_3(name,group,assertAccounted,budgetFlags)	CVProfScope VProf_(name, 3, group, assertAccounted, budgetFlags);
 #else
-#  if VPROF_SN_LEVEL > 2 && defined( _PS3 )
-#	 define	VPROF_3(name,group,assertAccounted,budgetFlags)	CVProfSnMarkerScope VProfSn_( name )
-#  else
-#    define	VPROF_3(name,group,assertAccounted,budgetFlags)	((void)0)
-#  endif
+#define	VPROF_3(name,group,assertAccounted,budgetFlags)	((void)0)
 #endif
 
 #if VPROF_LEVEL > 3 
 #define	VPROF_4(name,group,assertAccounted,budgetFlags)	CVProfScope VProf_(name, 4, group, assertAccounted, budgetFlags);
 #else
-#  if VPROF_SN_LEVEL > 3 && defined( _PS3 )
-#	 define	VPROF_4(name,group,assertAccounted,budgetFlags)	CVProfSnMarkerScope VProfSn_( name )
-#  else
-#    define	VPROF_4(name,group,assertAccounted,budgetFlags)	((void)0)
-#  endif
+#define	VPROF_4(name,group,assertAccounted,budgetFlags)	((void)0)
 #endif
 
 //-------------------------------------
@@ -204,63 +183,24 @@
 
 #else
 
-#  if defined( VPROF_SN_LEVEL ) && ( VPROF_SN_LEVEL >= 0 )
-#    define	VPROF( name )									CVProfSnMarkerScope VProfSn_( name )
-#    define	VPROF_ASSERT_ACCOUNTED( name )					VPROF( name )
-#    define	VPROF_( name, detail, group, bAssertAccounted, budgetFlags )	VPROF_##detail( name, group, bAssertAccounted, budgetFlags )
-#	 define	VPROF_0(name,group,assertAccounted,budgetFlags)	VPROF( name )
-#    define VPROF_BUDGET( name, group )						VPROF( name )
-#    define VPROF_BUDGET_FLAGS( name, group, flags )		VPROF( name )
+#define	VPROF( name )									((void)0)
+#define	VPROF_ASSERT_ACCOUNTED( name )					((void)0)
+#define	VPROF_( name, detail, group, bAssertAccounted, budgetFlags )	((void)0)
+#define	VPROF_0(name,group,assertAccounted,budgetFlags)	((void)0)
+#define	VPROF_1(name,group,assertAccounted,budgetFlags)	((void)0)
+#define	VPROF_2(name,group,assertAccounted,budgetFlags)	((void)0)
+#define	VPROF_3(name,group,assertAccounted,budgetFlags)	((void)0)
+#define	VPROF_4(name,group,assertAccounted,budgetFlags)	((void)0)
+#define VPROF_BUDGET( name, group )						((void)0)
+#define VPROF_BUDGET_FLAGS( name, group, flags )		((void)0)
 
-#    define VPROF_SCOPE_BEGIN( tag )	do { VPROF( tag )
-#    define VPROF_SCOPE_END()			} while (0)
+#define VPROF_SCOPE_BEGIN( tag )	do {
+#define VPROF_SCOPE_END()			} while (0)
 
-#    define VPROF_ONLY( expression )	( expression )
+#define VPROF_ONLY( expression )	((void)0)
 
-#    define VPROF_ENTER_SCOPE( name )   g_pfnPushMarker( name )
-#    define VPROF_EXIT_SCOPE()   g_pfnPopMarker()
-#  else
-#    define	VPROF( name )									((void)0)
-#    define	VPROF_ASSERT_ACCOUNTED( name )					((void)0)
-#    define	VPROF_( name, detail, group, bAssertAccounted, budgetFlags )	((void)0)
-#    define	VPROF_0(name,group,assertAccounted,budgetFlags)	((void)0)
-#    define VPROF_BUDGET( name, group )						((void)0)
-#    define VPROF_BUDGET_FLAGS( name, group, flags )		((void)0)
-
-#    define VPROF_SCOPE_BEGIN( tag )	do {
-#    define VPROF_SCOPE_END()			} while (0)
-
-#    define VPROF_ONLY( expression )	((void)0)
-
-#    define VPROF_ENTER_SCOPE( name )
-#    define VPROF_EXIT_SCOPE()
-#  endif
-
-#  if defined( VPROF_SN_LEVEL ) && ( VPROF_SN_LEVEL >= 1 )
-#	 define	VPROF_1(name,group,assertAccounted,budgetFlags)	VPROF( name )
-#  else
-#    define	VPROF_1(name,group,assertAccounted,budgetFlags)	((void)0)
-#  endif
-
-#  if defined( VPROF_SN_LEVEL ) && ( VPROF_SN_LEVEL >= 2 )
-#	 define	VPROF_2(name,group,assertAccounted,budgetFlags)	VPROF( name )
-#  else
-#    define	VPROF_2(name,group,assertAccounted,budgetFlags)	((void)0)
-#  endif
-
-#  if defined( VPROF_SN_LEVEL ) && ( VPROF_SN_LEVEL >= 3 )
-#	 define	VPROF_3(name,group,assertAccounted,budgetFlags)	VPROF( name )
-#  else
-#    define	VPROF_3(name,group,assertAccounted,budgetFlags)	((void)0)
-#  endif
-
-#  if defined( VPROF_SN_LEVEL ) && ( VPROF_SN_LEVEL >= 4 )
-#	 define	VPROF_4(name,group,assertAccounted,budgetFlags)	VPROF( name )
-#  else
-#    define	VPROF_4(name,group,assertAccounted,budgetFlags)	((void)0)
-#  endif
-
-
+#define VPROF_ENTER_SCOPE( name )
+#define VPROF_EXIT_SCOPE()
 
 #define VPROF_INCREMENT_COUNTER(name,amount)			((void)0)
 #define VPROF_INCREMENT_GROUP_COUNTER(name,group,amount)	((void)0)
@@ -712,7 +652,7 @@ inline void CVProfile::PopGroup( void )
 //-----------------------------------------------------------------------------
 
 
-class CVProfScope: public CVProfSnMarkerScope
+class CVProfScope
 {
 public:
 	CVProfScope( const tchar * pszName, int detailLevel, const tchar *pBudgetGroupName, bool bAssertAccounted, int budgetFlags );
@@ -1128,7 +1068,6 @@ inline int CVProfile::GetBudgetGroupFlags( int budgetGroupID ) const
 //-----------------------------------------------------------------------------
 
 inline CVProfScope::CVProfScope( const tchar * pszName, int detailLevel, const tchar *pBudgetGroupName, bool bAssertAccounted, int budgetFlags ):
-	CVProfSnMarkerScope( pszName ),
 	m_bEnabled( g_VProfCurrentProfile.IsEnabled() )
 { 
 	if ( m_bEnabled )

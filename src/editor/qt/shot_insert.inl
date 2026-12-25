@@ -1,10 +1,7 @@
 // Defined in shot_presets.inl, after the shared work camera state.
 static bool shotWorkCamera(CameraPose &pose);
 namespace SessionFile {
-// MakeElementNameUnique (datamodel/dmelement.cpp) through
-// V_GenerateUniqueNameIndex: strip trailing digits, then take one past the
-// highest case-insensitive "base" (counted as 1) or "baseN" sibling, never
-// below the original suffix. A bare unused base keeps its name.
+// Match MakeElementNameUnique: strip trailing digits, pick max("base"=1, "baseN")+1.
 static QString uniqueClipName(const QString &name,const QStringList &siblings){
     int cut=name.size();
     while(cut>0 && name.at(cut-1)>=QLatin1Char('0') && name.at(cut-1)<=QLatin1Char('9'))--cut;
@@ -28,9 +25,7 @@ static QString uniqueClipName(const QString &name,const QStringList &siblings){
 static int appendBlankShot(DmxWriter &out,const QString &name,int start,int duration){
     CameraPose camera={-140,0,38,0,0,0,65,140};
     if(s.map=="afd_warehouse")camera={302,348,165,5,-168,0,65,180};
-    // Retail AddNewFilmClip (0x17e9e0) and AddNewFilmClipToSequence
-    // (0x16c590) copy the work camera's world transform into camera1. The
-    // template scene root is the identity, so the world pose is local.
+    // Copy work camera's world transform into camera1 (identity template root).
     CameraPose work;
     if(shotWorkCamera(work)){
         camera.x=work.x;camera.y=work.y;camera.z=work.z;
@@ -147,9 +142,7 @@ static QString insertShot(QByteArray &data,const Clip &c,bool before,bool duplic
         if(span<=0 || span>=INT_MAX || length+span>=INT_MAX || offset+length+span>=INT_MAX ||
            tick(movieTime,"start")+length+span>=INT_MAX || previous+span>=INT_MAX)
             return QObject::tr("The new movie would exceed the session time limit.");
-        // Retail DuplicateFilmClipAndInsert always calls AssignShotName on
-        // the copy. AddNewFilmClipToSequence names a new clip "shot1" and
-        // AddMovieClip renames it only when a track clip has that name.
+        // Duplicates always call AssignShotName; new clips rename only on collision.
         QString name=duplicate?QString::fromUtf8(src[selected].name.data(),int(src[selected].name.size())):"shot1";
         if(duplicate || names.contains(name.toLower()))name=uniqueClipName(name,siblings);
         DmxWriter out;out.import(src,data);

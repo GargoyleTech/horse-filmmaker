@@ -37,11 +37,8 @@ namespace GameView {
     static LONG_PTR style=0;
     static QString title,recordTitle;
     static QPoint cursor;
-    // The backquote console. The engine's drop-down console is the editor's GameUI stub, so
-    // Game Mode drops a second view of the editor Console (same log, history and command line)
-    // over the top of the game. Backquote shows it and gives it the keyboard, which also frees
-    // the mouse (the input system releases capture on focus loss); backquote again hides it and
-    // hands the keyboard back to the game. The toggle is taken from the pump, not the subclass.
+    // Backquote overlays the editor Console over the game view and hands it focus
+    // (freeing mouse capture); backquote again hides it. Toggled from the event pump.
     static ConsolePanel *console=nullptr;
     static bool consoleRequested=false;
     static void hideConsole(bool refocusGame){

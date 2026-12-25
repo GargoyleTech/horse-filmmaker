@@ -7,6 +7,7 @@
 
 // One Steam library / app manifest detector for the engine and the launcher (launcher_ui.cpp).
 #include "sfm_steam_library.h"
+#include "tier0/icommandline.h"
 
 namespace {
 namespace fs = std::filesystem;
@@ -48,6 +49,28 @@ bool needsContent(const Path &folder){
 
 // Publishes SFM_<GAME>_CONTENT for an installed game unless the user already set it.
 namespace {
+// CS:GO Legacy may have no Steam manifest after a CS2 update. The dedicated
+// mod records its content-only mount beside gameinfo, never in the registry.
+void publishCsmContent() noexcept {
+    try {
+        if (_stricmp(CommandLine()->ParmValue("-game", ""), "csm") ||
+            !environment(L"SFM_CSGO_CONTENT").empty()) return;
+        wchar_t exe[MAX_PATH];
+        DWORD n = GetModuleFileNameW(nullptr, exe, _countof(exe));
+        if (!n || n >= _countof(exe)) return;
+        std::string text;
+        if (!sfm_steam::readSmallFile(Path(exe).parent_path()/L"csm/csgo_content.txt", text)) return;
+        if (text.find('\0') != text.npos) return;
+        text.erase(text.find_last_not_of("\r\n") + 1);
+        const Path dir = fs::u8path(text);
+        if (dir.is_absolute() && dir.root_name().native().size() == 2 &&
+            sfm_steam::isFile(dir/L"pak01_dir.vpk"))
+            SetEnvironmentVariableW(L"SFM_CSGO_CONTENT", dir.c_str());
+    } catch (...) {
+        // Missing or malformed configuration leaves the normal SFM mounts intact.
+    }
+}
+
 void publishContent(const wchar_t *variable, unsigned app, const wchar_t *sub,
                     std::initializer_list<const wchar_t *> required) noexcept {
     try {
@@ -63,14 +86,10 @@ void publishContent(const wchar_t *variable, unsigned app, const wchar_t *sub,
 }
 }
 
-// Every profile and every way of starting sfm.exe comes through here (CBaseFileSystem::Init).
-// The folders published are read by tf2_assets.cpp, which serves their models, materials,
-// particles and sounds only after every search path has missed, so they never shadow the
-// active game's files and never change scripts, resources or manifests. The editor lists
-// their maps (maps.inl).
+// Publishes SFM_*_CONTENT for tf2_assets.cpp (last-chance fallback lookup only).
 extern "C" void SfmMountTfInventoryContent() noexcept {
-    // Same required archives as the launcher's rows (launcher_ui.cpp kGameSpecs): tf2_assets
-    // indexes them, and a half-installed game must not be mounted by one side and refused by the other.
+    publishCsmContent();
+    // Required archives must match launcher_ui.cpp kGameSpecs.
     publishContent(L"SFM_TF2_CONTENT", sfm_steam::kAppTf2, L"tf", {L"tf2_misc_dir.vpk", L"tf2_textures_dir.vpk"});
     // Portals recorded in Portal 2 mode replay under any client only with Portal 2's content.
     publishContent(L"SFM_PORTAL2_CONTENT", sfm_steam::kAppPortal2, L"portal2", {L"pak01_dir.vpk"});
@@ -114,22 +133,14 @@ bool retailFolder(const char *path,const char *id,char *out,unsigned capacity,bo
 }
 }
 
-// Called only on tail mounts (and by the editor's stockContentRoot). Keep the original local search
-// row for writes, and never register a retail directory under GAMEBIN, MOD or DEFAULT_WRITE_PATH.
+// Tail mounts only; never expose retail directories under GAMEBIN, MOD, or DEFAULT_WRITE_PATH.
 extern "C" __declspec(dllexport) bool SfmRetailContent(const char *path,const char *id,char *out,unsigned capacity) noexcept {
     return retailFolder(path,id,out,capacity,false);
 }
 
-// What AddSearchPath does with a tail row: 0 mounts it as is, 1 also mounts the retail folder in
-// out right after it, 2 mounts the retail folder instead.
-//
-// The tf and hl2 mods share their folder names with the bundled "Game tf" / "Game hl2" rows, which
-// mean retail SFM's content. So that both work:
-//  - the running mod's own |gameinfo_path| row (isMod, not mounted yet) stays local only, or retail
-//    SFM's folder would land at the very top, above the game the mod exists to run;
-//  - the bundled row of the same name comes later (already mounted) and brings in the retail folder
-//    at its own place;
-//  - another mod's folder is skipped, so its cfg, materials and maps never leak into this mod.
+// Return for AddSearchPath tail rows: 0=local only, 1=local + retail out, 2=retail only.
+// Keeps the active mod's |gameinfo_path| local, maps bundled tf/hl2 rows to retail SFM,
+// and skips other mods' folders.
 extern "C" int SfmRetailMount(const char *path,const char *id,bool isMod,bool mounted,char *out,unsigned capacity) noexcept {
     if(!path || !id)return 0;
     bool staged=false,ours=false;

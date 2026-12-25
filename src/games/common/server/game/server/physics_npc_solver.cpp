@@ -154,6 +154,13 @@ void CPhysicsNPCSolver::BecomePenetrationSolver()
 
 void CPhysicsNPCSolver::Spawn()
 {
+	// Only Create() makes a complete one
+	if ( !m_hNPC || !m_hEntity )
+	{
+		UTIL_Remove( this );
+		return;
+	}
+
 	if ( m_allowIntersection )
 	{
 		BecomePenetrationSolver();
@@ -169,8 +176,11 @@ void CPhysicsNPCSolver::UpdateOnRemove()
 {
 	if ( m_allowIntersection )
 	{
-		physenv->DestroyMotionController( m_pController );
-		m_pController = NULL;
+		if ( m_pController )
+		{
+			physenv->DestroyMotionController( m_pController );
+			m_pController = NULL;
+		}
 		PhysEnableEntityCollisions( m_hNPC, m_hEntity );
 	}
 	else
@@ -440,6 +450,13 @@ void CPhysicsEntitySolver::Init( CBaseEntity *pMovingEntity, CBaseEntity *pPhysi
 
 void CPhysicsEntitySolver::Spawn()
 {
+	// Only Create() makes a complete one
+	if ( !m_hMovingEntity || !m_hPhysicsBlocker )
+	{
+		UTIL_Remove( this );
+		return;
+	}
+
 	SetNextThink( gpGlobals->curtime + m_separationDuration );
 	PhysDisableEntityCollisions( m_hMovingEntity, m_hPhysicsBlocker );
 	m_savedCollisionGroup = m_hPhysicsBlocker->GetCollisionGroup();

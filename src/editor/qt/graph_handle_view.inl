@@ -21,8 +21,7 @@
                 do{++n;}while(n!=data.constEnd() && mask.contains(n.key()));
                 if(n==data.constEnd())continue;
             }
-            // Display keeps every handle, as retail 0xddcf0 has no spacing
-            // or shot test. Editing still needs an in-shot neighbor.
+            // Display keeps every handle; editing still requires an in-shot neighbor.
             if(!visible && !inShot(c->frame(n.key())))continue;
             auto left=side<0?n:at,right=side<0?at:n;
             Tangent t={{left.key(),c->frame(left.key()),left.value()},
@@ -33,11 +32,8 @@
                 if(framing)result.append(t);
                 continue;
             }
-            // Display skips segments that are off the canvas, between
-            // adjacent ticks, or too narrow to hold a usable handle, before
-            // fitting. eachHandle hides such a side rather than treating it
-            // as a lone endpoint, so dense curves stay cheap to paint and
-            // hit-test and tiny handles do not cover their keys.
+            // Skip off-canvas, 1-tick, and too-narrow segments before fitting;
+            // hide those sides instead of treating them as lone endpoints.
             if(visible && (double(t.b.tick)-t.a.tick<=1 || x(t.b.frame)<gutter-70 || x(t.a.frame)>width()+70 ||
                            x(t.b.frame)-x(t.a.frame)<12))continue;
             if(visible && preview!=dragShapes.constEnd() && preview->contains(t.a.tick))t.shape=preview->value(t.a.tick);
@@ -46,12 +42,8 @@
         }
         return result;
     }
-    // Retail MoveKeys 0x73cf20 edits a selected side through the key's own
-    // in/out time and delta, with no neighbor needed. Report the sides that
-    // have no editable segment for that reason: no authored neighbor (the
-    // first key's in side, the last key's out side) or a neighbor outside
-    // the shot. Adjacent native ticks stay excluded. A lone side returns
-    // a==b; an outside neighbor fills in the segment and its fitted shape.
+    // Report sides with no editable in-shot segment (missing or outside neighbor, excluding 1-tick).
+    // Lone sides return a==b; outside neighbors still supply the segment and fitted shape.
     bool endpointSide(const Curve *c,int tick,const SampleMask &mask,int side,Tangent &out)const{
         const auto &data=c->keys;
         auto at=data.constFind(tick);
@@ -109,8 +101,7 @@
         if(!weighted || time<=0)line.setLength(60.);
         return line;
     }
-    // Retail 0xddcf0 hides the in side after a stepped key and the out
-    // side of a stepped key. Endpoints use the key's own offsets.
+    // Hide the in side after a stepped key and the out side of a stepped key.
     template<class Visitor> void eachHandle(bool previous,const Visitor &visit)const{
         if(mode!=2 || !curve || (drag && !tangentSide) || high<=low || graphScaleHeight()<=1 || width()<=gutter)return;
         auto row=[&](Curve *c,const SampleMask &keys,const SampleMask &hidden){
@@ -130,9 +121,7 @@
                 bool hasPrev=false,hasNext=false;
                 while(prev!=data.constBegin()){--prev;if(!hidden.contains(prev.key())){hasPrev=true;break;}}
                 for(++next;next!=data.constEnd();++next)if(!hidden.contains(next.key())){hasNext=true;break;}
-                // A weighted handle stays inside its neighbor span, and a
-                // lone side points away from the key, so cull spans that
-                // lie wholly off the canvas.
+                // Cull spans wholly off the canvas.
                 if(weighted){
                     // A lone weighted side takes its length from the stored
                     // offset, so extend by its projected end instead.
@@ -175,10 +164,8 @@
     void paintTangents(QPainter &p)const{
         p.save();p.setRenderHint(QPainter::Antialiasing);
         p.setClipRect(QRect(gutter,graphTop(),width()-gutter,graphBottom()-graphTop()),Qt::IntersectClip);
-        // SoftGraphViewXform colors: tangent (96,64,64), selected
-        // (255,255,32), and (64,64,128) for the in side of a broken key.
-        // Weighted ends are filled squares; unweighted ones are outlined
-        // squares one pixel past the 60 px stem.
+        // Colors: tangent (96,64,64), selected (255,255,32), broken in-side (64,64,128).
+        // Weighted ends are filled squares; unweighted are outlined squares past the 60 px stem.
         eachHandle(false,[&](const Handle &h){
             bool selected=isHandleSelected(h);
             QColor color=selected?QColor(255,255,32):h.broken?QColor(64,64,128):QColor(96,64,64);
@@ -193,9 +180,7 @@
         });
         p.restore();
     }
-    // Retail 0xdda70 redraws each segment beside a selected key in
-    // (224,224,224), including the hold before the first or after the
-    // last key. Clip the drawn polyline to those key spans.
+    // Highlight segments adjacent to selected keys in (224,224,224), including end holds.
     void paintSelectedSegments(QPainter &p,const Curve *c,const Keys &shown,const SampleMask &chosen,
                                const SampleMask &mask,const QPolygonF &path,qreal penWidth)const{
         if(chosen.isEmpty() || path.size()<2)return;
@@ -237,8 +222,7 @@
             if(h.line.length()<5)return;
             double d=QLineF(h.line.p2(),point).length();
             if(d>6){
-                // Retail also picks a handle along its stem. Leave room
-                // around the center so clicking the key still moves it.
+                // Leave room around the key center so clicks still grab the key itself.
                 QPointF v=h.line.p2()-h.line.p1(),w=QPointF(point)-h.line.p1();
                 double u=(v.x()*w.x()+v.y()*w.y())/(h.line.length()*h.line.length());
                 if(u<0 || u>1 || u*h.line.length()<8)return;
@@ -276,7 +260,7 @@
             if(sides.isEmpty())handleSelection.remove(i.key());
         }
     }
-    // Retail 0xd34e0 expands even a stationary click by two pixels.
+    // Expand even a stationary click by 2 px.
     QRect graphBoxRect()const{
         return QRect(press,corner).normalized().adjusted(-2,-2,2,2)
             .intersected(QRect(gutter,graphTop(),width()-gutter,graphBottom()-graphTop()));
@@ -339,10 +323,7 @@
         syncSelection();
         return found;
     }
-    // CQGraphEditorView::DrawRubberBand 0xd1500. The selection changes only
-    // on release. Meanwhile keys in the band are drawn as they will change
-    // (0xdd660): green m_c10 to add, blue m_c11 to remove. The band is an
-    // unfilled m_c6 outline without antialiasing.
+    // Selection commits on release; preview keys in green (add) or blue (remove) inside an unfilled outline.
     void drawGraphBox(QPainter &p)const{
         const QRect rect=graphBoxRect();
         const auto mods=QApplication::keyboardModifiers();

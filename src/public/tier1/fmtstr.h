@@ -37,10 +37,13 @@
 		static int scAsserted = 0; \
 	\
 		va_start(arg_ptr, lastArg); \
-		result = Q_vsnprintfRet( (szBuf), (nBufSize)-1, (*(ppszFormat)), arg_ptr, &bTruncated ); \
+		result = Q_vsnprintfRet( (szBuf), (nBufSize), (*(ppszFormat)), arg_ptr, &bTruncated ); \
 		va_end(arg_ptr); \
 	\
 		(szBuf)[(nBufSize)-1] = 0; \
+		/* a truncated result returns the buffer size, one more than the string length */ \
+		if ( result >= (nBufSize) ) \
+			result = (nBufSize)-1; \
 		if ( bTruncated && !(bQuietTruncation) && scAsserted < 5 ) \
 		{ \
 			Assert( !bTruncated ); \
@@ -74,14 +77,6 @@ public:
 		FixLength();
 	}
 
-	// Use this for pass-through formatting
-	CFmtStrN(const char ** ppszFormat, ...)
-	{
-		InitQuietTruncation();
-		FmtStrVSNPrintf(m_szBuf, SIZE_BUF, m_bQuietTruncation, ppszFormat, 0, ppszFormat);
-		FixLength();
-	}
-
 	// Explicit reformat
 	const char *sprintf(const char *pszFormat, ...)	FMTFUNCTION( 2, 3 )
 	{
@@ -89,26 +84,18 @@ public:
 		return m_szBuf;
 	}
 
-	// Use this for pass-through formatting
-	void VSprintf(const char **ppszFormat, ...)
-	{
-		InitQuietTruncation();
-		FmtStrVSNPrintf(m_szBuf, SIZE_BUF, m_bQuietTruncation, ppszFormat, 0, ppszFormat);
-		FixLength();
-	}
-
 	// Use for access
 	operator const char *() const				{ return m_szBuf; }
 	char *Access()								{ return m_szBuf; }
-	CFmtStrN<SIZE_BUF> & operator=( const char *pchValue ) { sprintf( pchValue ); return *this; }
+	CFmtStrN<SIZE_BUF> & operator=( const char *pchValue ) { sprintf( "%s", pchValue ); return *this; }
 	CFmtStrN<SIZE_BUF> & operator+=( const char *pchValue ) { Append( pchValue ); return *this; }
 	int Length() const { return m_nLength; }
 
 	void Clear()								{ m_szBuf[0] = 0; m_nLength = 0; }
 
 	void AppendFormat( const char *pchFormat, ... ) { char *pchEnd = m_szBuf + m_nLength; FmtStrVSNPrintf( pchEnd, SIZE_BUF - m_nLength, m_bQuietTruncation, &pchFormat, m_nLength, pchFormat ); FixLength(); }
-	void AppendFormatV( const char *pchFormat, va_list args );
-	void Append( const char *pchValue ) { AppendFormat( pchValue ); }
+	void AppendFormatV( const char *pchFormat, va_list args );	// Use this for pass-through formatting
+	void Append( const char *pchValue ) { AppendFormat( "%s", pchValue ); }
 
 	void AppendIndent( uint32 unCount, char chIndent = '\t' );
 protected:
@@ -157,8 +144,8 @@ void CFmtStrN<SIZE_BUF>::AppendIndent( uint32 unCount, char chIndent )
 template< int SIZE_BUF >
 void CFmtStrN<SIZE_BUF>::AppendFormatV( const char *pchFormat, va_list args )
 {
-	int cubPrinted = V_vsnprintf( m_szBuf+Length(), SIZE_BUF - Length(), pchFormat, args );
-	m_nLength += cubPrinted;
+	V_vsnprintf( m_szBuf+Length(), SIZE_BUF - Length(), pchFormat, args );
+	FixLength();
 }
 
 

@@ -56,7 +56,7 @@ void CDmeConnectionOperator::OnDestruction()
 //-------------------------------------------------------------------------------------------------
 void CDmeConnectionOperator::Operate()
 {
-	if ( !m_Input->IsValid() )
+	if ( !m_Input || !m_Input->IsValid() )
 		return;
 
 	int nOutputs = m_Outputs.Count();
@@ -65,10 +65,15 @@ void CDmeConnectionOperator::Operate()
 			
 	DmAttributeType_t inputType = AT_UNKNOWN;
 	const void *pValue = m_Input->GetAttributeValue( inputType );
+	if ( !pValue )
+		return;
 
 	for ( int iOutput = 0; iOutput < nOutputs; ++iOutput )
 	{
-		m_Outputs[ iOutput ]->SetAttributeValue( pValue, inputType );
+		if ( m_Outputs[ iOutput ] )
+		{
+			m_Outputs[ iOutput ]->SetAttributeValue( pValue, inputType );
+		}
 	}
 }
 
@@ -78,7 +83,7 @@ void CDmeConnectionOperator::Operate()
 //-------------------------------------------------------------------------------------------------
 bool CDmeConnectionOperator::IsDirty()
 {
-	CDmAttribute* pAttr = m_Input->GetReferencedAttribute();
+	CDmAttribute* pAttr = m_Input.GetElement() ? m_Input->GetReferencedAttribute() : NULL;
 
 	if ( pAttr )
 	{
@@ -95,7 +100,7 @@ bool CDmeConnectionOperator::IsDirty()
 //-------------------------------------------------------------------------------------------------
 void CDmeConnectionOperator::GetInputAttributes( CUtlVector< CDmAttribute * > &attrs )
 {
-	CDmAttribute *pInputAttr = m_Input->GetReferencedAttribute();
+	CDmAttribute *pInputAttr = m_Input.GetElement() ? m_Input->GetReferencedAttribute() : NULL;
 	if ( pInputAttr )
 	{
 		attrs.AddToTail( pInputAttr );
@@ -114,7 +119,7 @@ void CDmeConnectionOperator::GetOutputAttributes( CUtlVector< CDmAttribute * > &
 	int nOutputs = m_Outputs.Count();
 	for ( int iOutput = 0; iOutput < nOutputs; ++iOutput )
 	{
-		CDmAttribute *pOutputAttr = m_Outputs[ iOutput ]->GetReferencedAttribute();
+		CDmAttribute *pOutputAttr = m_Outputs[ iOutput ] ? m_Outputs[ iOutput ]->GetReferencedAttribute() : NULL;
 		if ( pOutputAttr )
 		{
 			attrs.AddToTail( pOutputAttr );
@@ -128,7 +133,10 @@ void CDmeConnectionOperator::GetOutputAttributes( CUtlVector< CDmAttribute * > &
 //-------------------------------------------------------------------------------------------------
 void CDmeConnectionOperator::SetInput( CDmElement* pElement, const char* pchAttributeName, int index )
 {
-	m_Input->SetAttribute( pElement, pchAttributeName, index );
+	if ( m_Input.GetElement() )
+	{
+		m_Input->SetAttribute( pElement, pchAttributeName, index );
+	}
 }
 
 
@@ -171,7 +179,7 @@ int CDmeConnectionOperator::NumOutputAttributes() const
 //-------------------------------------------------------------------------------------------------
 CDmAttribute *CDmeConnectionOperator::GetOutputAttribute( int index ) const
 {
-	if ( index >= m_Outputs.Count() )
+	if ( index < 0 || index >= m_Outputs.Count() || !m_Outputs[ index ] )
 		return NULL;
 
 	return m_Outputs[ index ]->GetReferencedAttribute();	

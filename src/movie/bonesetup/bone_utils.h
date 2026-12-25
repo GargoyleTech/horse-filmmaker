@@ -85,6 +85,9 @@ public:
 	int m_boneMask;
 	const float *m_flPoseParameter;
 	IPoseDebugger *m_pPoseDebugger;
+private:
+	int m_nLayerDepth;		// nesting level of AccumulatePose through the sequence layers
+	bool m_bLayerLoop;		// the layers of the current sequence nest too deep, stop following them
 };
 
 

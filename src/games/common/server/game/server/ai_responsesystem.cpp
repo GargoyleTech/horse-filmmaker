@@ -55,9 +55,8 @@ inline char rr_tolower( char c )
 		return c - 'A' + 'a';
 	return c;
 }
-// BUG BUG:  Note that this function doesn't check for data overruns!!!
-// Also, this function lowercases the token as it parses!!!
-inline const char *RR_Parse(const char *data, char *token )
+// Note that this function lowercases the token as it parses!!!
+inline const char *RR_Parse(const char *data, char *token, int maxlen )
 {
 	unsigned char    c;
 	int             len;
@@ -96,10 +95,15 @@ skipwhite:
 			if (c=='\"' || !c)
 			{
 				token[len] = 0;
-				return data;
+				// without a closing quote, stay on the terminator so the next call sees the end of the file
+				return c ? data : data - 1;
 			}
-			token[len] = c;
-			len++;
+			// the part of a token that doesn't fit is dropped
+			if ( len < maxlen - 1 )
+			{
+				token[len] = c;
+				len++;
+			}
 		}
 	}
 
@@ -115,9 +119,12 @@ skipwhite:
 	// parse a regular word
 	do
 	{
-		token[len] = rr_tolower( c );
+		if ( len < maxlen - 1 )
+		{
+			token[len] = rr_tolower( c );
+			len++;
+		}
 		data++;
-		len++;
 		c = rr_tolower( *data );
 		if ( IN_CHARACTERSET( *breaks, c ) )
 			break;
@@ -139,8 +146,7 @@ class CResponseRulesToEngineInterface : public ResponseRules::IEngineEmulator
 	///  reading position
 	virtual const char			*ParseFile( const char *data, char *token, int maxlen ) 
 	{
-		NOTE_UNUSED( maxlen );
-		return RR_Parse( data, token );
+		return RR_Parse( data, token, maxlen );
 	}
 
 	/// Return a pointer to an IFileSystem we can use to read and process scripts.

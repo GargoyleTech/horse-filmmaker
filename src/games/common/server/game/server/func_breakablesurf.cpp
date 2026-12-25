@@ -1166,8 +1166,13 @@ void CBreakableSurface::Spawn(void)
 	}
 
 	// Get at the first material; even if there are more than one.
-	IMaterial* pMaterial;
+	IMaterial* pMaterial = NULL;
 	modelinfo->GetModelMaterials( const_cast<model_t*>(GetModel()), 1, &pMaterial );
+	if ( !pMaterial )
+	{
+		UTIL_Remove( this );
+		return;
+	}
 
 	// The material should point to a cracked version of itself
 	bool foundVar;

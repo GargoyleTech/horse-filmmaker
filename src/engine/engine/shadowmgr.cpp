@@ -165,7 +165,7 @@ public:
 	virtual void ClearShadowRenderList();
 	virtual void ComputeRenderInfo( ShadowDecalRenderInfo_t* pInfo, ShadowHandle_t handle ) const;
 	virtual void SetModelShadowState( ModelInstanceHandle_t instance );
-	virtual unsigned short InvalidShadowIndex( );
+	virtual ModelShadowIndex_t InvalidShadowIndex( );
 
 	struct ShadowBuildInfo_t;
 	bool EnumerateLeaf( int leaf, ShadowBuildInfo_t *pBuild );
@@ -179,7 +179,7 @@ public:
 	virtual void AddExtraClipPlane( ShadowHandle_t shadow, const Vector& normal, float dist );
 
 	// Gets the first model associated with a shadow
-	unsigned short& FirstModelInShadow( ShadowHandle_t h ) { return m_Shadows[h].m_FirstModel; }
+	ModelShadowIndex_t& FirstModelInShadow( ShadowHandle_t h ) { return m_Shadows[h].m_FirstModel; }
 	
 	// Set the darkness falloff bias
 	virtual void SetFalloffBias( ShadowHandle_t shadow, unsigned char ucBias );
@@ -280,7 +280,7 @@ private:
 		ShadowSurfaceIndex_t m_FirstDecal;
 
 		// First model the shadow is projected onto
-		unsigned short	m_FirstModel;
+		ModelShadowIndex_t	m_FirstModel;
 		
 		// Stencil bit used to mask this shadow
 		unsigned char	m_ucShadowStencilBit;
@@ -506,7 +506,7 @@ private:
 	CUtlLinkedList<ShadowVertexLargeList_t, unsigned short>	m_LargeVertexList;
 
 	// Model-shadow association
-	CBidirectionalSet< ModelInstanceHandle_t, ShadowHandle_t, unsigned short >	m_ShadowsOnModels;
+	CBidirectionalSet< ModelInstanceHandle_t, ShadowHandle_t, ModelShadowIndex_t >	m_ShadowsOnModels;
 
 	// Cache of information for surface bounds
 	typedef CUtlLinkedList< SurfaceBounds_t, unsigned short, false, int, CUtlMemoryFixed< UtlLinkedListElem_t< SurfaceBounds_t, unsigned short >, SURFACE_BOUNDS_CACHE_COUNT, 16 > > SurfaceBoundsCache_t;
@@ -620,13 +620,13 @@ EXPOSE_SINGLE_INTERFACE_GLOBALVAR(CShadowMgr, IShadowMgr,
 //-----------------------------------------------------------------------------
 // Shadows on model instances
 //-----------------------------------------------------------------------------
-unsigned short& FirstShadowOnModel( ModelInstanceHandle_t h )
+ModelShadowIndex_t& FirstShadowOnModel( ModelInstanceHandle_t h )
 {
 	// See l_studio.cpp
 	return FirstShadowOnModelInstance( h );
 }
 
-unsigned short& FirstModelInShadow( ShadowHandle_t h )
+ModelShadowIndex_t& FirstModelInShadow( ShadowHandle_t h )
 {
 	return s_ShadowMgr.FirstModelInShadow(h); 
 }
@@ -779,7 +779,7 @@ void CShadowMgr::CleanupMaterial( Shadow_t& shadow )
 //-----------------------------------------------------------------------------
 // For the model shadow list
 //-----------------------------------------------------------------------------
-unsigned short CShadowMgr::InvalidShadowIndex( )
+ModelShadowIndex_t CShadowMgr::InvalidShadowIndex( )
 {
 	return m_ShadowsOnModels.InvalidIndex();
 }
@@ -802,7 +802,13 @@ ShadowHandle_t CShadowMgr::CreateShadow( IMaterial* pMaterial, IMaterial* pModel
 ShadowHandle_t CShadowMgr::CreateShadowEx( IMaterial* pMaterial, IMaterial* pModelMaterial, void* pBindProxy, int creationFlags, int nEntIndex )
 {
 #ifndef DEDICATED
+	// Adding to these lists can move them, and studiorender may still point at the
+	// lights of the last model that was drawn.
+	g_pStudioRender->ClearAllShadows();
+
 	ShadowHandle_t h = m_Shadows.AddToTail();
+	if ( h == m_Shadows.InvalidIndex() )
+		return SHADOW_HANDLE_INVALID;
 
 	Shadow_t& shadow = m_Shadows[h];
 	SetMaterial( shadow, pMaterial, pModelMaterial, pBindProxy );
@@ -821,6 +827,13 @@ ShadowHandle_t CShadowMgr::CreateShadowEx( IMaterial* pMaterial, IMaterial* pMod
 	if ( ( creationFlags & ( SHADOW_FLASHLIGHT | SHADOW_SIMPLE_PROJECTION ) ) != 0 )
 	{
 		shadow.m_FlashlightHandle = m_FlashlightStates.AddToTail();
+		if ( shadow.m_FlashlightHandle == m_FlashlightStates.InvalidIndex() )
+		{
+			CleanupMaterial( shadow );
+			m_Shadows.Remove( h );
+			return SHADOW_HANDLE_INVALID;
+		}
+
 		m_FlashlightStates[shadow.m_FlashlightHandle].m_Shadow = h;
 		m_FlashlightStates[shadow.m_FlashlightHandle].m_nDestroyCountdown = 5;
 		
@@ -845,6 +858,18 @@ void CShadowMgr::DestroyShadow( ShadowHandle_t handle )
 	m_Shadows[handle].m_Flags |= SHADOW_DISABLED;
 	RemoveAllSurfacesFromShadow( handle );
 	RemoveAllModelsFromShadow( handle );
+
+	// The entry stays in the lists for a few more frames. Make sure that nothing uses
+	// textures and materials which the light's owner may free in the meantime.
+	m_Shadows[handle].m_pFlashlightDepthTexture = NULL;
+	if ( m_Shadows[handle].m_FlashlightHandle != m_FlashlightStates.InvalidIndex() )
+	{
+		FlashlightState_t &state = m_FlashlightStates[ m_Shadows[handle].m_FlashlightHandle ].m_FlashlightState;
+		state.m_pSpotlightTexture = NULL;
+		state.m_pProjectedMaterial = NULL;
+	}
+	g_pStudioRender->ClearAllShadows();
+
 	QueueShadowForDestruction( handle );
 }
 
@@ -1549,6 +1574,10 @@ int CShadowMgr::SetupFlashlightRenderInstanceInfo( ShadowHandle_t *pShadowHandle
 			if ( ( shadow.m_Flags & SHADOW_FLASHLIGHT ) && ( SinglePassFlashlightModeEnabled() || !r_shadows.GetInt() ) )
 				continue;
 
+			// Render-to-texture shadows have no flashlight state
+			if ( shadow.m_FlashlightHandle == m_FlashlightStates.InvalidIndex() )
+				continue;
+
 			if ( ( shadow.m_Flags & SHADOW_SIMPLE_PROJECTION ) &&
 				 !m_FlashlightStates[shadow.m_FlashlightHandle].m_FlashlightState.m_bProjectOnDynamicModels &&
 				 modelrender->IsStaticProp( instance ) != true )
@@ -1566,8 +1595,12 @@ int CShadowMgr::SetupFlashlightRenderInstanceInfo( ShadowHandle_t *pShadowHandle
 					break;
 			}
 
+			// The caller's list and the usage mask are full, the models do without this one
+			if ( nFlashlightIndex >= MAX_FLASHLIGHTS_PER_INSTANCE_DRAW_CALL )
+				continue;
+
 			// Indicate the model is using this flashlight
-			*pModelUsageMask |= (1 << nFlashlightIndex);
+			*pModelUsageMask |= ( 1u << nFlashlightIndex );
 
 			if ( nFlashlightIndex != nFlashlightCount )
 				continue;
@@ -2458,6 +2491,10 @@ bool CShadowMgr::ProjectVerticesIntoShadowSpace( const VMatrix * RESTRICT modelT
 	float maxDist, int count, Vector** RESTRICT ppPosition, ShadowClipState_t& clip )
 {
 	bool insideVolume = false;
+
+	// Polygons with more vertices than this don't get shadows
+	if ( count > SHADOW_VERTEX_TEMP_COUNT )
+		return false;
 
 	// init to frustum box
 	Vector mins( 1.0f, 1.0f, maxDist );
@@ -3775,7 +3812,7 @@ void CShadowMgr::RenderFlashlights( bool bDoMasking, bool bDoSimpleProjections, 
 	{
 		FlashlightInfo_t &flashlightInfo = m_FlashlightStates[flashlightID];
 
-		if ( ( m_Shadows[flashlightInfo.m_Shadow].m_Flags & ( SHADOW_FLASHLIGHT | SHADOW_SIMPLE_PROJECTION ) ) != nSearchFlags )
+		if ( ( m_Shadows[flashlightInfo.m_Shadow].m_Flags & ( SHADOW_FLASHLIGHT | SHADOW_SIMPLE_PROJECTION | SHADOW_DISABLED ) ) != nSearchFlags )
 		{
 			continue;
 		}
@@ -3838,10 +3875,12 @@ void CShadowMgr::RenderFlashlights( bool bDoMasking, bool bDoSimpleProjections, 
 			{
 				// NOTE: If we ever need to make this faster, we could get larger
 				// batches here.
-				// Draw this batch.
+				// Draw this batch, in pieces if it doesn't fit into the dynamic index buffer.
+				int nMaxIndices = pRenderContext->GetMaxIndicesToRender();
+				int nMeshIndices = MIN( numIndices, nMaxIndices );
 				IMesh *pMesh = pRenderContext->GetDynamicMesh( false, g_WorldStaticMeshes[sortID], 0 );
 				CMeshBuilder meshBuilder;
-				meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, 0, numIndices );
+				meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, 0, nMeshIndices );
 
 				for( elemHandle = materialBuckets.GetElementListHead( sortID );
 					 elemHandle != materialBuckets.InvalidElementHandle();
@@ -3850,6 +3889,19 @@ void CShadowMgr::RenderFlashlights( bool bDoMasking, bool bDoSimpleProjections, 
 					SurfaceHandle_t surfID = materialBuckets.GetElement( elemHandle );
 					if( !SurfaceHasDispInfo( surfID ) )
 					{
+						int nSurfIndices = GetIndexCountForWorldSurface( surfID );
+						if ( nSurfIndices > nMeshIndices )
+						{
+							// draw what there is and start another mesh
+							meshBuilder.End( false, true );
+
+							nMeshIndices = MIN( numIndices, nMaxIndices );
+							pMesh = pRenderContext->GetDynamicMesh( false, g_WorldStaticMeshes[sortID], 0 );
+							meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, 0, nMeshIndices );
+						}
+						nMeshIndices -= nSurfIndices;
+						numIndices -= nSurfIndices;
+
 						BuildIndicesForWorldSurface( meshBuilder, surfID, host_state.worldbrush );
 					}
 				}
@@ -4186,7 +4238,7 @@ void CShadowMgr::DrawFlashlightDecals( int sortGroup, bool bDoMasking, float flF
 		 flashlightID = m_FlashlightStates.Next( flashlightID ) )
 	{
 		FlashlightInfo_t &flashlightInfo = m_FlashlightStates[flashlightID];
-		if ( ( m_Shadows[flashlightInfo.m_Shadow].m_Flags & ( SHADOW_SIMPLE_PROJECTION ) ) != 0 )
+		if ( ( m_Shadows[flashlightInfo.m_Shadow].m_Flags & ( SHADOW_SIMPLE_PROJECTION | SHADOW_DISABLED ) ) != 0 )
 		{
 			continue;
 		}
@@ -4231,6 +4283,8 @@ void CShadowMgr::FlashlightDrawCallback( ShadowDrawCallbackFn_t pCallback, void 
 		flashlightID = m_FlashlightStates.Next( flashlightID ) )
 	{
 		FlashlightInfo_t &flashlightInfo = m_FlashlightStates[flashlightID];
+		if ( m_Shadows[flashlightInfo.m_Shadow].m_Flags & SHADOW_DISABLED )
+			continue;
 
 		ASSERT_LOCAL_PLAYER_RESOLVABLE();
 		if ( flashlightInfo.m_nSplitscreenOwner != GET_ACTIVE_SPLITSCREEN_SLOT() )
@@ -4334,6 +4388,8 @@ void CShadowMgr::DrawFlashlightDecalsOnDisplacements( int sortGroup, CDispInfo *
 		flashlightID = m_FlashlightStates.Next( flashlightID ) )
 	{
 		FlashlightInfo_t &flashlightInfo = m_FlashlightStates[flashlightID];
+		if ( m_Shadows[flashlightInfo.m_Shadow].m_Flags & SHADOW_DISABLED )
+			continue;
 
 		ASSERT_LOCAL_PLAYER_RESOLVABLE();
 		if ( flashlightInfo.m_nSplitscreenOwner != GET_ACTIVE_SPLITSCREEN_SLOT() )
@@ -4374,6 +4430,8 @@ void CShadowMgr::DrawFlashlightDecalsOnSurfaceList( SurfaceHandle_t *pList, int 
 		 flashlightID = m_FlashlightStates.Next( flashlightID ) )
 	{
 		FlashlightInfo_t &flashlightInfo = m_FlashlightStates[flashlightID];
+		if ( m_Shadows[flashlightInfo.m_Shadow].m_Flags & SHADOW_DISABLED )
+			continue;
 
 		ASSERT_LOCAL_PLAYER_RESOLVABLE();
 		if ( flashlightInfo.m_nSplitscreenOwner != GET_ACTIVE_SPLITSCREEN_SLOT() )
@@ -4423,6 +4481,8 @@ void CShadowMgr::DrawFlashlightOverlays( int nSortGroup, bool bDoMasking )
 		 flashlightID = m_FlashlightStates.Next( flashlightID ) )
 	{
 		FlashlightInfo_t &flashlightInfo = m_FlashlightStates[flashlightID];
+		if ( m_Shadows[flashlightInfo.m_Shadow].m_Flags & SHADOW_DISABLED )
+			continue;
 
 		ASSERT_LOCAL_PLAYER_RESOLVABLE();
 		if ( flashlightInfo.m_nSplitscreenOwner != GET_ACTIVE_SPLITSCREEN_SLOT() )

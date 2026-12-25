@@ -87,7 +87,7 @@ public:
         sfmCreatingMovieParticle=creating;
         sfmMovieSeed=previousSeed;
         if(!fx || !fx->IsValid()){
-            if(fx)fx->StopEmission(false,true);
+            if(fx)Discard(fx);
             delete ref;
             return nullptr;
         }
@@ -149,8 +149,16 @@ public:
     void Release(void *token) override {
         auto *ref=static_cast<MovieParticleState*>(token);
         CNewParticleEffect *fx=ref->effect;
-        if(fx)fx->StopEmission(false,true);
+        if(fx)Discard(fx);
         delete ref;
+    }
+private:
+    // Stopping alone is not enough: only a simulated effect is found finished
+    // and removed, and nothing is simulated while game particles are hidden.
+    // Every backward seek would then leave its effects in the leaf system.
+    static void Discard(CNewParticleEffect *fx){
+        fx->StopEmission(false,true);
+        fx->SetRemoveFlag();
     }
 };
 static CMovieParticles s_MovieParticles;

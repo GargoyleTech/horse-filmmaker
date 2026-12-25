@@ -74,14 +74,12 @@ target_link_libraries(tier0 PRIVATE kernel32 user32 ws2_32)
 # -----------------------------------------------------------------------------
 set(T1 "${CMAKE_CURRENT_SOURCE_DIR}/tier1")
 add_library(tier1 STATIC
-    "${T1}/appinstance.cpp"
     "${T1}/bitbuf.cpp"
     "${T1}/newbitbuf.cpp"
     "${T1}/byteswap.cpp"
     "${T1}/characterset.cpp"
     "${T1}/checksum_crc.cpp"
     "${T1}/checksum_md5.cpp"
-    "${T1}/checksum_sha1.cpp"
     "${T1}/circularbuffer.cpp"
     "${T1}/commandbuffer.cpp"
     "${T1}/convar.cpp"
@@ -91,13 +89,10 @@ add_library(tier1 STATIC
     "${T1}/generichash.cpp"
     "${T1}/interface.cpp"
     "${T1}/keyvalues.cpp"
-    "${T1}/kvpacker.cpp"
     "${T1}/lzmadecoder.cpp"
     "${T1}/lzss.cpp"
     "${T1}/mempool.cpp"
     "${T1}/memstack.cpp"
-    "${T1}/netadr.cpp"
-    "${T1}/processor_detect.cpp"
     "${T1}/rangecheckedvar.cpp"
     "${T1}/splitstring.cpp"
     "${T1}/stringpool.cpp"
@@ -110,10 +105,7 @@ add_library(tier1 STATIC
     "${T1}/utlbufferutil.cpp"
     "${T1}/utlsoacontainer.cpp"
     "${T1}/utlstring.cpp"
-    "${T1}/utlstringtoken.cpp"
     "${T1}/utlsymbol.cpp"
-    "${T1}/miniprofiler_hash.cpp"
-    "${T1}/memoverride_dummy.cpp"
 )
 sfm_configure_source_target(tier1)
 target_include_directories(tier1 PRIVATE "${T1}" "${CMAKE_SOURCE_DIR}/src/public/materialsystem")
@@ -130,11 +122,8 @@ set(T2 "${CMAKE_CURRENT_SOURCE_DIR}/tier2")
 set(PUBSRC "${CMAKE_CURRENT_SOURCE_DIR}/public_src")
 add_library(tier2 STATIC
     "${T2}/beamsegdraw.cpp"
-    "${T2}/defaultfilesystem.cpp"
     "${T2}/fileutils.cpp"
     "${T2}/interval.cpp"
-    "${T2}/keybindings.cpp"
-    "${PUBSRC}/map_utils.cpp"
     "${PUBSRC}/materialsystem/materialsystemutil.cpp"
     "${T2}/meshutils.cpp"
     "${T2}/renderutils.cpp"
@@ -145,10 +134,7 @@ add_library(tier2 STATIC
     "${T2}/soundutils.cpp"
     "${T2}/tier2.cpp"
     "${T2}/tier2_logging.cpp"
-    "${T2}/tokenreader.cpp"
-    "${T2}/util_init.cpp"
     "${T2}/utlstreambuffer.cpp"
-    "${T2}/vconfig.cpp"
 )
 sfm_configure_source_target(tier2)
 target_include_directories(tier2 PRIVATE "${T2}" "${CMAKE_SOURCE_DIR}/src/public/materialsystem")
@@ -159,8 +145,6 @@ set(T3 "${CMAKE_CURRENT_SOURCE_DIR}/tier3")
 add_library(tier3 STATIC
     "${T3}/tier3.cpp"
     "${T3}/mdlutils.cpp"
-    "${T3}/choreoutils.cpp"
-    "${T3}/scenetokenprocessor.cpp"
     "${T3}/studiohdrstub.cpp"
 )
 sfm_configure_source_target(tier3)
@@ -175,8 +159,6 @@ set(AF "${CMAKE_CURRENT_SOURCE_DIR}/appframework")
 add_library(appframework STATIC
     "${AF}/appsystemgroup.cpp"
     "${PUBSRC}/filesystem_init.cpp"
-    "${AF}/vguimatsysapp.cpp"
-    "${AF}/matsysapp.cpp"
     "${AF}/winapp.cpp"
 )
 sfm_configure_source_target(appframework)
@@ -188,27 +170,17 @@ set(ML "${CMAKE_CURRENT_SOURCE_DIR}/mathlib")
 add_library(mathlib STATIC
     "${ML}/almostequal.cpp"
     "${ML}/anorms.cpp"
-    "${ML}/box_buoyancy.cpp"
     "${ML}/bumpvects.cpp"
     "${ML}/camera.cpp"
-    "${ML}/cholesky.cpp"
     "${ML}/color_conversion.cpp"
-    "${ML}/eigen.cpp"
     "${ML}/expressioncalculator.cpp"
     "${ML}/halton.cpp"
     "${ML}/icekey.cpp"
-    "${ML}/imagequant.cpp"
-    "${ML}/kdop.cpp"
     "${ML}/lightdesc.cpp"
     "${ML}/mathlib_base.cpp"
-    "${ML}/planefit.cpp"
-    "${ML}/polygon.cpp"
     "${ML}/polyhedron.cpp"
     "${ML}/powsse.cpp"
-    "${ML}/quantize.cpp"
     "${ML}/randsse.cpp"
-    "${ML}/simdvectormatrix.cpp"
-    "${ML}/simplex.cpp"
     "${ML}/sparse_convolution_noise.cpp"
     "${ML}/spherical.cpp"
     "${ML}/sse.cpp"

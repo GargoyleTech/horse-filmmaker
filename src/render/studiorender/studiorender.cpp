@@ -560,6 +560,8 @@ void CStudioRender::DrawModelStaticProp( const DrawModelInfo_t& info,
 		return;
 	VPROF( "CStudioRender::DrawModelStaticProp");
 
+	m_VertexCache.StartModel();
+
 	m_pRC = const_cast<StudioRenderContext_t*>( &rc );
 
 	CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
@@ -624,6 +626,16 @@ void CStudioRender::DrawModelStaticProp( const DrawModelInfo_t& info,
 //-----------------------------------------------------------------------------
 // Used to render instances
 //-----------------------------------------------------------------------------
+
+// The lists below grow with the number of visible models, so only small ones are kept on the stack
+#define MODEL_ARRAY_STACK_COUNT 256
+
+// Groups for software skinning are built without vertices, only DrawModel and DrawModelStaticProp can draw them
+static inline bool HasVertexBuffer( const studiomeshgroup_t *pGroup )
+{
+	return ( pGroup->m_Flags & MESHGROUP_IS_HWSKINNED ) && pGroup->m_NumVertices > 0;
+}
+
 struct BaseMeshRenderData_t
 {
 	studiomeshgroup_t *m_pGroup;
@@ -686,11 +698,10 @@ int CStudioRender::CountMeshesToDraw( const StudioModelArrayInfo_t &drawInfo, in
 		int nBody = pCurInstance->m_nBody;
 		for ( int body = 0; body < drawInfo.m_pStudioHdr->numbodyparts; ++body ) 
 		{
-			mstudiobodyparts_t  *pbodypart = drawInfo.m_pStudioHdr->pBodypart( body );
-
-			int index = nBody / pbodypart->base;
-			index = index % pbodypart->nummodels;
-			mstudiomodel_t *pSubmodel = pbodypart->pModel( index );
+			mstudiomodel_t *pSubmodel;
+			R_StudioSetupModel( body, nBody, &pSubmodel, drawInfo.m_pStudioHdr );
+			if ( !pSubmodel )
+				continue;
 
 			for ( int meshIndex = 0; meshIndex < pSubmodel->nummeshes; ++meshIndex )
 			{
@@ -737,11 +748,10 @@ int CStudioRender::CountMeshesToDraw( const StudioModelArrayInfo2_t &drawInfo, i
 			int nBody = pCurInstance->m_nBody;
 			for ( int body = 0; body < arrayData.m_pStudioHdr->numbodyparts; ++body ) 
 			{
-				mstudiobodyparts_t  *pbodypart = arrayData.m_pStudioHdr->pBodypart( body );
-
-				int index = nBody / pbodypart->base;
-				index = index % pbodypart->nummodels;
-				mstudiomodel_t *pSubmodel = pbodypart->pModel( index );
+				mstudiomodel_t *pSubmodel;
+				R_StudioSetupModel( body, nBody, &pSubmodel, arrayData.m_pStudioHdr );
+				if ( !pSubmodel )
+					continue;
 
 				for ( int meshIndex = 0; meshIndex < pSubmodel->nummeshes; ++meshIndex )
 				{
@@ -842,11 +852,10 @@ int CStudioRender::BuildSortedRenderList( MeshRenderData_t *pRenderData, int *pT
 		int nBody = pCurInstance->m_nBody;
 		for ( int body = 0; body < pStudioHdr->numbodyparts; ++body ) 
 		{
-			mstudiobodyparts_t  *pbodypart = pStudioHdr->pBodypart( body );
-
-			int index = nBody / pbodypart->base;
-			index = index % pbodypart->nummodels;
-			mstudiomodel_t *pSubmodel = pbodypart->pModel( index );
+			mstudiomodel_t *pSubmodel;
+			R_StudioSetupModel( body, nBody, &pSubmodel, pStudioHdr );
+			if ( !pSubmodel )
+				continue;
 
 			for ( int meshIndex = 0; meshIndex < pSubmodel->nummeshes; ++meshIndex )
 			{
@@ -865,6 +874,8 @@ int CStudioRender::BuildSortedRenderList( MeshRenderData_t *pRenderData, int *pT
 				for ( int g = 0; g < pMeshData->m_NumGroup; ++g )
 				{
 					studiomeshgroup_t* pGroup = &pMeshData->m_pMeshGroup[g];
+					if ( !HasVertexBuffer( pGroup ) )
+						continue;
 
 					MeshRenderData_t &data = pRenderData[nRenderDataCount++];
 					data.m_pMaterial = pMaterial;
@@ -922,11 +933,10 @@ int CStudioRender::BuildSortedRenderList( MeshRenderData2_t *pRenderData, int *p
 			int nBody = pCurInstance->m_nBody;
 			for ( int body = 0; body < pStudioHdr->numbodyparts; ++body ) 
 			{
-				mstudiobodyparts_t  *pbodypart = pStudioHdr->pBodypart( body );
-
-				int index = nBody / pbodypart->base;
-				index = index % pbodypart->nummodels;
-				mstudiomodel_t *pSubmodel = pbodypart->pModel( index );
+				mstudiomodel_t *pSubmodel;
+				R_StudioSetupModel( body, nBody, &pSubmodel, pStudioHdr );
+				if ( !pSubmodel )
+					continue;
 
 				for ( int meshIndex = 0; meshIndex < pSubmodel->nummeshes; ++meshIndex )
 				{
@@ -945,6 +955,8 @@ int CStudioRender::BuildSortedRenderList( MeshRenderData2_t *pRenderData, int *p
 					for ( int g = 0; g < pMeshData->m_NumGroup; ++g )
 					{
 						studiomeshgroup_t* pGroup = &pMeshData->m_pMeshGroup[g];
+						if ( !HasVertexBuffer( pGroup ) )
+							continue;
 
 						MeshRenderData2_t &data = pRenderData[nRenderDataCount++];
 						data.m_pMaterial = pMaterial;
@@ -970,7 +982,7 @@ int CStudioRender::BuildSortedRenderList( MeshRenderData2_t *pRenderData, int *p
 //-----------------------------------------------------------------------------
 // BuildForcedMaterialRenderList
 //-----------------------------------------------------------------------------
-void CStudioRender::BuildForcedMaterialRenderList( MeshRenderData_t *pRenderData, 
+int CStudioRender::BuildForcedMaterialRenderList( MeshRenderData_t *pRenderData, 
 	int *pTotalStripCount, const StudioModelArrayInfo_t &drawInfo, const StudioRenderContext_t &rc, 
 	int nCount, StudioArrayInstanceData_t *pInstanceData, int nInstanceStride )
 {
@@ -993,11 +1005,10 @@ void CStudioRender::BuildForcedMaterialRenderList( MeshRenderData_t *pRenderData
 		int nBody = pCurInstance->m_nBody;
 		for ( int body = 0; body < pStudioHdr->numbodyparts; ++body ) 
 		{
-			mstudiobodyparts_t  *pbodypart = pStudioHdr->pBodypart( body );
-
-			int index = nBody / pbodypart->base;
-			index = index % pbodypart->nummodels;
-			mstudiomodel_t *pSubmodel = pbodypart->pModel( index );
+			mstudiomodel_t *pSubmodel;
+			R_StudioSetupModel( body, nBody, &pSubmodel, pStudioHdr );
+			if ( !pSubmodel )
+				continue;
 
 			for ( int meshIndex = 0; meshIndex < pSubmodel->nummeshes; ++meshIndex )
 			{
@@ -1008,6 +1019,8 @@ void CStudioRender::BuildForcedMaterialRenderList( MeshRenderData_t *pRenderData
 				for ( int g = 0; g < pMeshData->m_NumGroup; ++g )
 				{
 					studiomeshgroup_t* pGroup = &pMeshData->m_pMeshGroup[g];
+					if ( !HasVertexBuffer( pGroup ) )
+						continue;
 
 					MeshRenderData_t &data = pRenderData[nRenderDataCount++];
 					data.m_pMaterial = rc.m_pForcedMaterial;
@@ -1020,13 +1033,14 @@ void CStudioRender::BuildForcedMaterialRenderList( MeshRenderData_t *pRenderData
 			}
 		}
 	}
+	return nRenderDataCount;
 }
 
 
 //-----------------------------------------------------------------------------
 // BuildForcedMaterialRenderList
 //-----------------------------------------------------------------------------
-void CStudioRender::BuildForcedMaterialRenderList( MeshRenderData2_t *pRenderData, 
+int CStudioRender::BuildForcedMaterialRenderList( MeshRenderData2_t *pRenderData, 
 	int *pTotalStripCount, const StudioModelArrayInfo2_t &drawInfo, const StudioRenderContext_t &rc, 
 	int nCount, StudioArrayData_t *pArrayData, int nInstanceStride )
 {
@@ -1051,11 +1065,10 @@ void CStudioRender::BuildForcedMaterialRenderList( MeshRenderData2_t *pRenderDat
 			int nBody = pCurInstance->m_nBody;
 			for ( int body = 0; body < pStudioHdr->numbodyparts; ++body ) 
 			{
-				mstudiobodyparts_t  *pbodypart = pStudioHdr->pBodypart( body );
-
-				int index = nBody / pbodypart->base;
-				index = index % pbodypart->nummodels;
-				mstudiomodel_t *pSubmodel = pbodypart->pModel( index );
+				mstudiomodel_t *pSubmodel;
+				R_StudioSetupModel( body, nBody, &pSubmodel, pStudioHdr );
+				if ( !pSubmodel )
+					continue;
 
 				for ( int meshIndex = 0; meshIndex < pSubmodel->nummeshes; ++meshIndex )
 				{
@@ -1066,6 +1079,8 @@ void CStudioRender::BuildForcedMaterialRenderList( MeshRenderData2_t *pRenderDat
 					for ( int g = 0; g < pMeshData->m_NumGroup; ++g )
 					{
 						studiomeshgroup_t* pGroup = &pMeshData->m_pMeshGroup[g];
+						if ( !HasVertexBuffer( pGroup ) )
+							continue;
 
 						MeshRenderData2_t &data = pRenderData[nRenderDataCount++];
 						data.m_pMaterial = rc.m_pForcedMaterial;
@@ -1081,6 +1096,7 @@ void CStudioRender::BuildForcedMaterialRenderList( MeshRenderData2_t *pRenderDat
 			}
 		}
 	}
+	return nRenderDataCount;
 }
 
 
@@ -1132,7 +1148,9 @@ void CStudioRender::DrawMeshRenderData( IMatRenderContext *pRenderContext,
 	VPROF( "CStudioRender::DrawMeshRenderData" );
 
 	int nInstanceCount = 0;
-	MeshInstanceData_t *pInstance = (MeshInstanceData_t*)stackalloc( nTotalStripCount * sizeof(MeshInstanceData_t) );
+	CUtlVectorFixedGrowable< MeshInstanceData_t, MODEL_ARRAY_STACK_COUNT > instances;
+	instances.SetCount( nTotalStripCount );
+	MeshInstanceData_t *pInstance = instances.Base();
 	IMaterial *pLastMaterial = NULL;
 	IMesh *pLastMesh = NULL;
 	int nMaxBoneCount = 0;
@@ -1227,7 +1245,9 @@ void CStudioRender::DrawMeshRenderData( IMatRenderContext *pRenderContext,
 
 	int nInstanceCount = 0;
 	int nMaxBatchSize = IsGameConsole() ? CONSOLE_MAX_MODEL_FAST_PATH_BATCH_SIZE : nTotalStripCount;
-	MeshInstanceData_t *pInstance = (MeshInstanceData_t*)stackalloc( nMaxBatchSize * sizeof(MeshInstanceData_t) );
+	CUtlVectorFixedGrowable< MeshInstanceData_t, MODEL_ARRAY_STACK_COUNT > instances;
+	instances.SetCount( nMaxBatchSize );
+	MeshInstanceData_t *pInstance = instances.Base();
 	IMaterial *pLastMaterial = NULL;
 	int nMaxBoneCount = 0;
 	int nMaxLightCount = 0;
@@ -1367,9 +1387,9 @@ void CStudioRender::DrawModelArrayFlashlight( IMatRenderContext *pRenderContext,
 		{
 			// Debugging mode where we render wireframe on models hit by the flashlight
 			// FIXME: Could make this faster, but why bother? It's a debugging mode.
-			int nSizeInBytes = nCount * sizeof(MeshRenderData_t);
-			MeshRenderData_t *pTempData = (MeshRenderData_t*)stackalloc( nSizeInBytes );
-			memcpy( pTempData, pRenderData, nSizeInBytes );
+			CUtlVector< MeshRenderData_t > tempData;
+			tempData.CopyArray( pRenderData, nCount );
+			MeshRenderData_t *pTempData = tempData.Base();
 			for ( int j = 0; j < nCount; ++j )
 			{
 				pTempData[j].m_pMaterial = flashlight.m_pDebugMaterial;
@@ -1423,9 +1443,9 @@ void CStudioRender::DrawModelArrayFlashlight( IMatRenderContext *pRenderContext,
 		{
 			// Debugging mode where we render wireframe on models hit by the flashlight
 			// FIXME: Could make this faster, but why bother? It's a debugging mode.
-			int nSizeInBytes = nCount * sizeof(MeshRenderData2_t);
-			MeshRenderData2_t *pTempData = (MeshRenderData2_t*)stackalloc( nSizeInBytes );
-			memcpy( pTempData, pRenderData, nSizeInBytes );
+			CUtlVector< MeshRenderData2_t > tempData;
+			tempData.CopyArray( pRenderData, nCount );
+			MeshRenderData2_t *pTempData = tempData.Base();
 			for ( int j = 0; j < nCount; ++j )
 			{
 				pTempData[j].m_pMaterial = flashlight.m_pDebugMaterial;
@@ -1478,9 +1498,9 @@ void CStudioRender::DrawModelArrayFlashlightDecals( IMatRenderContext *pRenderCo
 		{
 			// Debugging mode where we render wireframe on models hit by the flashlight
 			// FIXME: Could make this faster, but why bother? It's a debugging mode.
-			int nSizeInBytes = nCount * sizeof(DecalRenderData_t);
-			DecalRenderData_t *pTempData = (DecalRenderData_t*)stackalloc( nSizeInBytes );
-			memcpy( pTempData, pRenderData, nSizeInBytes );
+			CUtlVector< DecalRenderData_t > tempData;
+			tempData.CopyArray( pRenderData, nCount );
+			DecalRenderData_t *pTempData = tempData.Base();
 			for ( int j = 0; j < nCount; ++j )
 			{
 				pTempData[j].m_pRenderMaterial = flashlight.m_pDebugMaterial;
@@ -1613,14 +1633,16 @@ void CStudioRender::DrawModelArray( const StudioModelArrayInfo_t &drawInfo, cons
 
 	// Build list of meshes to render
 	int nTotalStripCount;
-	MeshRenderData_t *pRenderData = (MeshRenderData_t*)stackalloc( nTotalMeshCount * sizeof(MeshRenderData_t) );
+	CUtlVectorFixedGrowable< MeshRenderData_t, MODEL_ARRAY_STACK_COUNT > renderData;
+	renderData.SetCount( nTotalMeshCount );
+	MeshRenderData_t *pRenderData = renderData.Base();
 	if ( !rc.m_pForcedMaterial )
 	{
 		nTotalMeshCount = BuildSortedRenderList( pRenderData, &nTotalStripCount, drawInfo, nCount, pInstanceData, nInstanceStride, nFlags );
 	}
 	else
 	{
-		BuildForcedMaterialRenderList( pRenderData, &nTotalStripCount, drawInfo, rc, nCount, pInstanceData, nInstanceStride );
+		nTotalMeshCount = BuildForcedMaterialRenderList( pRenderData, &nTotalStripCount, drawInfo, rc, nCount, pInstanceData, nInstanceStride );
 	}
 
 	// Restore meshes, if necessary
@@ -1637,7 +1659,9 @@ void CStudioRender::DrawModelArray( const StudioModelArrayInfo_t &drawInfo, cons
 
 	// Count number of decals meshes per instance
 	int nTotalDecalCount = CountDecalMeshesToDraw( nCount, pInstanceData, nInstanceStride );
-	DecalRenderData_t *pDecalData = (DecalRenderData_t*)stackalloc( nTotalDecalCount * sizeof(DecalRenderData_t) );
+	CUtlVectorFixedGrowable< DecalRenderData_t, MODEL_ARRAY_STACK_COUNT > decalData;
+	decalData.SetCount( nTotalDecalCount );
+	DecalRenderData_t *pDecalData = decalData.Base();
 
 	// Build list of decals to render
 	nTotalDecalCount = BuildSortedDecalRenderList( pDecalData, nCount, pInstanceData, nInstanceStride );
@@ -1679,14 +1703,16 @@ void CStudioRender::DrawModelArray2( const StudioModelArrayInfo2_t &drawInfo, co
 
 	// Build list of meshes to render
 	int nTotalStripCount;
-	MeshRenderData2_t *pRenderData = (MeshRenderData2_t*)stackalloc( nTotalMeshCount * sizeof(MeshRenderData2_t) );
+	CUtlVectorFixedGrowable< MeshRenderData2_t, MODEL_ARRAY_STACK_COUNT > renderData;
+	renderData.SetCount( nTotalMeshCount );
+	MeshRenderData2_t *pRenderData = renderData.Base();
 	if ( !rc.m_pForcedMaterial )
 	{
 		nTotalMeshCount = BuildSortedRenderList( pRenderData, &nTotalStripCount, drawInfo, nCount, pArrayData, nInstanceStride, nFlags );
 	}
 	else
 	{
-		BuildForcedMaterialRenderList( pRenderData, &nTotalStripCount, drawInfo, rc, nCount, pArrayData, nInstanceStride );
+		nTotalMeshCount = BuildForcedMaterialRenderList( pRenderData, &nTotalStripCount, drawInfo, rc, nCount, pArrayData, nInstanceStride );
 	}
 
 	// Restore meshes, if necessary
@@ -1702,12 +1728,14 @@ void CStudioRender::DrawModelArray2( const StudioModelArrayInfo2_t &drawInfo, co
 	}
 
 	// Count number of decals meshes per instance
+	CUtlVectorFixedGrowable< DecalRenderData_t, MODEL_ARRAY_STACK_COUNT > decalData;
 	for ( int i = 0; i < nCount; ++i )
 	{
 		StudioArrayData_t &arrayData = pArrayData[i];
 		StudioArrayInstanceData_t *pGroupInstances = ( StudioArrayInstanceData_t * )( arrayData.m_pInstanceData );
 		int nTotalDecalCount = CountDecalMeshesToDraw( arrayData.m_nCount, pGroupInstances, nInstanceStride );
-		DecalRenderData_t *pDecalData = (DecalRenderData_t*)stackalloc( nTotalDecalCount * sizeof(DecalRenderData_t) );
+		decalData.SetCount( nTotalDecalCount );
+		DecalRenderData_t *pDecalData = decalData.Base();
 
 		// Build list of decals to render
 		nTotalDecalCount = BuildSortedDecalRenderList( pDecalData, arrayData.m_nCount, pGroupInstances, nInstanceStride );
@@ -1761,11 +1789,10 @@ int CStudioRender::CountMeshesToDraw( int nCount, StudioArrayData_t *pShadowData
 			int nBody = pCurInstance->m_nBody;
 			for ( int body = 0; body < shadow.m_pStudioHdr->numbodyparts; ++body ) 
 			{
-				mstudiobodyparts_t  *pbodypart = shadow.m_pStudioHdr->pBodypart( body );
-
-				int index = nBody / pbodypart->base;
-				index = index % pbodypart->nummodels;
-				mstudiomodel_t *pSubmodel = pbodypart->pModel( index );
+				mstudiomodel_t *pSubmodel;
+				R_StudioSetupModel( body, nBody, &pSubmodel, shadow.m_pStudioHdr );
+				if ( !pSubmodel )
+					continue;
 
 				for ( int meshIndex = 0; meshIndex < pSubmodel->nummeshes; ++meshIndex )
 				{
@@ -1940,11 +1967,10 @@ int CStudioRender::BuildShadowRenderList( ShadowMeshRenderData_t *pRenderData, i
 			int nBody = pCurInstance->m_nBody;
 			for ( int body = 0; body < pStudioHdr->numbodyparts; ++body ) 
 			{
-				mstudiobodyparts_t  *pbodypart = pStudioHdr->pBodypart( body );
-
-				int index = nBody / pbodypart->base;
-				index = index % pbodypart->nummodels;
-				mstudiomodel_t *pSubmodel = pbodypart->pModel( index );
+				mstudiomodel_t *pSubmodel;
+				R_StudioSetupModel( body, nBody, &pSubmodel, pStudioHdr );
+				if ( !pSubmodel )
+					continue;
 
 				for ( int meshIndex = 0; meshIndex < pSubmodel->nummeshes; ++meshIndex )
 				{
@@ -1967,6 +1993,8 @@ int CStudioRender::BuildShadowRenderList( ShadowMeshRenderData_t *pRenderData, i
 					for ( int g = 0; g < pMeshData->m_NumGroup; ++g )
 					{
 						studiomeshgroup_t* pGroup = &pMeshData->m_pMeshGroup[g];
+						if ( !HasVertexBuffer( pGroup ) )
+							continue;
 						VertexCompressionType_t nCompressionType = CompressionType( pGroup->m_pMesh->GetVertexFormat() );
 
 						ShadowMeshRenderData_t &data = pRenderData[nRenderDataCount++];
@@ -2002,7 +2030,9 @@ void CStudioRender::DrawShadowMeshRenderData( IMatRenderContext *pRenderContext,
 	VPROF( "CStudioRender::DrawShadowMeshRenderData" );
 
 	int nInstanceCount = 0;
-	MeshInstanceData_t *pInstance = (MeshInstanceData_t*)stackalloc( nTotalStripCount * sizeof(MeshInstanceData_t) );
+	CUtlVectorFixedGrowable< MeshInstanceData_t, MODEL_ARRAY_STACK_COUNT > instances;
+	instances.SetCount( nTotalStripCount );
+	MeshInstanceData_t *pInstance = instances.Base();
 	int nMaxBoneCount = 0;
 	int nLastMeshBoneCount = 0;
 	IMaterial *pLastMaterial = NULL;
@@ -2111,7 +2141,9 @@ void CStudioRender::DrawModelShadowArray( const StudioRenderContext_t &rc, int n
 
 	// Build list of meshes to render
 	int nTotalStripCount;
-	ShadowMeshRenderData_t *pRenderData = (ShadowMeshRenderData_t*)stackalloc( nTotalMeshCount * sizeof(ShadowMeshRenderData_t) );
+	CUtlVectorFixedGrowable< ShadowMeshRenderData_t, MODEL_ARRAY_STACK_COUNT > renderData;
+	renderData.SetCount( nTotalMeshCount );
+	ShadowMeshRenderData_t *pRenderData = renderData.Base();
 	nTotalMeshCount = BuildShadowRenderList( pRenderData, &nTotalStripCount, nCount, pShadowData, nInstanceStride );
 
 	// Restore meshes, if necessary
@@ -2174,8 +2206,11 @@ void CStudioRender::DrawModelArrayStaticProp( const DrawModelInfo_t& info,
 #endif
 	// Build list of submodels
 	Assert(m_pStudioHdr->numbodyparts==1);
-	mstudiobodyparts_t *pbodypart = m_pStudioHdr->pBodypart( 0 );
-	m_pSubModel = pbodypart->pModel( 0 );
+	m_pSubModel = NULL;
+	if ( m_pStudioHdr->numbodyparts > 0 )
+	{
+		R_StudioSetupModel( 0, 0, &m_pSubModel, m_pStudioHdr );
+	}
 
 	// get skinref array
 	int skin = info.m_Skin;
@@ -2191,7 +2226,8 @@ void CStudioRender::DrawModelArrayStaticProp( const DrawModelInfo_t& info,
 #endif // !_CERT
 
 	// draw each mesh
-	for ( int i = 0; i < m_pSubModel->nummeshes; ++i)
+	int nMeshCount = m_pSubModel ? m_pSubModel->nummeshes : 0;
+	for ( int i = 0; i < nMeshCount; ++i)
 	{
 		mstudiomesh_t *pmesh = m_pSubModel->pMesh(i);
 		studiomeshdata_t *pMeshData = &m_pStudioMeshes[pmesh->meshid];
@@ -2214,6 +2250,9 @@ void CStudioRender::DrawModelArrayStaticProp( const DrawModelInfo_t& info,
 		for ( int j = 0; j < pMeshData->m_NumGroup; ++j )
 		{
 			studiomeshgroup_t* pGroup = &pMeshData->m_pMeshGroup[j];
+			if ( !HasVertexBuffer( pGroup ) )
+				continue;
+
 			// Needed when we switch back and forth between hardware + software lighting
 #ifdef IS_WINDOWS_PC
 			if ( IsPC() && pGroup->m_MeshNeedsRestore )

@@ -18,6 +18,9 @@
 
 using namespace vgui;
 
+// The code that allocates this dialog and vgui_controls.lib both use the 792 byte class
+static_assert( sizeof( EditablePanel ) == 792, "EditablePanel.h copy does not match vgui_controls.lib" );
+
 
 	
 //-----------------------------------------------------------------------------

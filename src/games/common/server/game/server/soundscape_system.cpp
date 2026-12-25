@@ -109,6 +109,8 @@ void CSoundscapeSystem::PrintDebugInfo()
 	for( int entityIndex = 0; entityIndex < m_soundscapeEntities.Count(); ++entityIndex )
 	{
 		CEnvSoundscape *currentSoundscape = m_soundscapeEntities[entityIndex];
+		if ( !currentSoundscape )
+			continue;
 		Msg("- %d: %s x:%.4f y:%.4f z:%.4f\n", 
 			entityIndex, 
 			STRING(currentSoundscape->GetSoundscapeName()), 
@@ -205,6 +207,8 @@ void CSoundscapeSystem::LevelInitPostEntity()
 	// add this soundscape to the list of soundscapes for that cluster, clip cluster bounds to radius
 	for ( int i = 0; i < m_soundscapeEntities.Count(); i++ )
 	{
+		if ( !m_soundscapeEntities[i] )
+			continue;
 		Vector position = m_soundscapeEntities[i]->GetAbsOrigin();
 		float radius = m_soundscapeEntities[i]->m_flRadius;
 		float radiusSq = radius * radius;
@@ -272,7 +276,12 @@ void CSoundscapeSystem::AddSoundscapeEntity( CEnvSoundscape *pSoundscape )
 
 void CSoundscapeSystem::RemoveSoundscapeEntity( CEnvSoundscape *pSoundscape )
 {
-	m_soundscapeEntities.FindAndRemove( pSoundscape );
+	// Entity ids and the per-cluster lists are indices into this list, so empty the slot instead of removing it
+	int index = m_soundscapeEntities.Find( pSoundscape );
+	if ( index != -1 )
+	{
+		m_soundscapeEntities[index] = NULL;
+	}
 	pSoundscape->m_soundscapeEntityId = -1;
 }
 
@@ -334,7 +343,7 @@ void CSoundscapeSystem::FrameUpdatePostEntityThink()
 					for ( int j = 0; j < m_soundscapesInCluster[clusterIndex].soundscapeCount; j++ )
 					{
 						int ssIndex = m_soundscapeIndexList[m_soundscapesInCluster[clusterIndex].firstSoundscape + j];
-						if ( m_soundscapeEntities[ssIndex] == update.pCurrentSoundscape )
+						if ( !m_soundscapeEntities[ssIndex] || m_soundscapeEntities[ssIndex] == update.pCurrentSoundscape )
 							continue;
 						m_soundscapeEntities[ssIndex]->UpdateForPlayer( update );
 					}

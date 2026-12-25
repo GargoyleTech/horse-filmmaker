@@ -1900,7 +1900,8 @@ void Studio_LocalPoseParameter( const CStudioHdr *pStudioHdr, const float posePa
 	BONE_PROFILE_FUNC();
 	int iPose = pStudioHdr->GetSharedPoseParameter( iSequence, seqdesc.paramindex[iLocalIndex] );
 
-	if (iPose == -1)
+	// The included models can add up to more pose parameters than poseParameter[] has room for
+	if (iPose < 0 || iPose >= MAXSTUDIOPOSEPARAM)
 	{
 		flSetting = 0;
 		index = 0;
@@ -2557,6 +2558,11 @@ void Studio_SeqAnims( const CStudioHdr *pStudioHdr, mstudioseqdesc_t &seqdesc, i
 #if _DEBUG
 	VPROF_INCREMENT_COUNTER("SEQ_ANIMS",1);
 #endif
+	// The callers got seqdesc from pSeqdesc(), which uses sequence 0 for a negative number
+	if (iSequence < 0)
+	{
+		iSequence = 0;
+	}
 	if (!pStudioHdr || iSequence >= pStudioHdr->GetNumSeq())
 	{
 		weight[0] = weight[1] = weight[2] = weight[3] = 0.0;
@@ -3062,7 +3068,7 @@ const char *Studio_GetDefaultSurfaceProps( CStudioHdr *pstudiohdr )
 
 float Studio_GetMass( CStudioHdr *pstudiohdr )
 {
-	return pstudiohdr->mass();
+	return pstudiohdr ? pstudiohdr->mass() : 0.0f;
 }
 
 //-----------------------------------------------------------------------------

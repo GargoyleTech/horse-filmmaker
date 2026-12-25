@@ -19,6 +19,6 @@ struct ScriptResult {
 };
 using ScriptCall=ScriptResult(*)(const QString&,const QVariantList&,QString&);
 bool executePython(const QString &source,const QString &filename,int firstLine,ScriptCall callback);
-// Only during synchronous execution while the UI thread holds the GIL.
+// Only during synchronous execution, on the UI thread.
 bool scriptWidgetSignal(int id,const char *name,const QVariantList &args);
 void shutdownPython();

@@ -1,9 +1,7 @@
 #pragma once
 
-// Passes of the film export that the Direct3D 11 renderer does itself, with
-// methods the Source materials cannot express. All calls come from the thread
-// that renders, between draws, and refer to the current render target. A call
-// that returns false has done nothing.
+// D3D11 film export passes. Called from the render thread between draws,
+// targeting the current render target; false means no-op.
 struct SfmOcclusion {
     // World space ray from the eye to the far plane through the center of the
     // first texel, and its change from one texel to the next.
@@ -19,11 +17,8 @@ struct SfmFilmPasses {
     virtual bool beginNormals() = 0;
     // Ends that view and writes its ambient occlusion to the current target.
     virtual bool occlude(const SfmOcclusion &how) = 0;
-    // Does without the normal view. The current target becomes the mask, which
-    // the materials bind as usual. The draws of the picture's opaque part go
-    // between beginOpaque and endOpaque, straight after its depth is cleared,
-    // and get their own occlusion. The picture has to be drawn again, with a
-    // normal view, unless opaqueFinished returns true afterwards.
+    // Replays opaque draws between beginOpaque/endOpaque (right after depth clear)
+    // for AO without a normal view; redraw with normals unless opaqueFinished().
     virtual bool useMask() = 0;
     virtual bool beginOpaque() = 0;
     virtual void endOpaque(const SfmOcclusion &how) = 0;

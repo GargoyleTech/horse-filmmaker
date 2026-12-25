@@ -221,6 +221,7 @@ CLoggingSystem *GetGlobalLoggingSystem();
 	va_list args; \
 	va_start( args, MessageFormat ); \
 	Tier0Internal_vsntprintf( formattedMessage, MAX_LOGGING_MESSAGE_LENGTH, MessageFormat, args ); \
+	formattedMessage[MAX_LOGGING_MESSAGE_LENGTH - 1] = 0; \
 	va_end( args ); \
 	AppendCallStackToLogMessage( formattedMessage, MAX_LOGGING_MESSAGE_LENGTH, AppendCallStackLength ); \
 	pLoggingSystem->LogDirect( Channel, Severity, Color, formattedMessage ); \
@@ -412,6 +413,7 @@ void COM_TimestampedLog( char const *fmt, ... )
 	va_start( argptr, fmt );
 	Tier0Internal_vsnprintf( string, sizeof( string ), fmt, argptr );
 	va_end( argptr );
+	string[sizeof( string ) - 1] = 0;
 
 	float curStamp = Plat_FloatTime();
 

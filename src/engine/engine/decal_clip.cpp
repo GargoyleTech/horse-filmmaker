@@ -76,6 +76,10 @@ static inline int SHClip( CDecalVert *pDecalClipVerts, int vertCount, CDecalVert
 	s = &pDecalClipVerts[ vertCount-1 ];
 	for ( j = 0; j < vertCount; j++ ) 
 	{
+		// A convex face never gets more vertices than this, but a damaged map can have others
+		if ( outCount == MAX_DECALCLIPVERT )
+			break;
+
 		p = &pDecalClipVerts[ j ];
 		if ( Clipper::Inside( p ) ) 
 		{
@@ -90,6 +94,9 @@ static inline int SHClip( CDecalVert *pDecalClipVerts, int vertCount, CDecalVert
 				Intersect( clip, s, p, out );
 				out++;
 				outCount++;
+
+				if ( outCount == MAX_DECALCLIPVERT )
+					break;
 
 				*out = *p;
 				outCount++;

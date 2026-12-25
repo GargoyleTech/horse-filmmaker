@@ -33,7 +33,7 @@ void CStudioRenderContext::GetTriangles( const DrawModelInfo_t& info, matrix3x4_
 	}
 
 	int nSkin = info.m_Skin;
-	if ( nSkin >= info.m_pStudioHdr->numskinfamilies )
+	if ( nSkin < 0 || nSkin >= info.m_pStudioHdr->numskinfamilies )
 	{
 		nSkin = 0;
 	}
@@ -51,6 +51,8 @@ void CStudioRenderContext::GetTriangles( const DrawModelInfo_t& info, matrix3x4_
 	{
 		mstudiomodel_t *pModel = NULL;
 		R_StudioSetupModel( i, info.m_Body, &pModel, info.m_pStudioHdr );
+		if ( !pModel )
+			continue;
 
 		// Iterate over all the meshes.... each mesh is a new material
 		int k;

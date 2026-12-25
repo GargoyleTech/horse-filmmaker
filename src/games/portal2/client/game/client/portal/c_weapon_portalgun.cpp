@@ -165,7 +165,10 @@ void C_WeaponPortalgun::DoEffectHolding( void )
 		pModelView->ParticleProp()->AddControlPoint( m_hPortalGunEffectHoldingFP, 2, pModelView, PATTACH_POINT_FOLLOW, "Arm2_attach3" );
 		pModelView->ParticleProp()->AddControlPoint( m_hPortalGunEffectHoldingFP, 3, pModelView, PATTACH_POINT_FOLLOW, "Arm3_attach3" );
 		pModelView->ParticleProp()->AddControlPoint( m_hPortalGunEffectHoldingFP, 4, GetOwner(), PATTACH_CUSTOMORIGIN );
-		m_hPortalGunEffectHoldingFP->SetControlPointEntity( 4, GetOwner() );
+		if ( m_hPortalGunEffectHoldingFP )
+		{
+			m_hPortalGunEffectHoldingFP->SetControlPointEntity( 4, GetOwner() );
+		}
 		pModelView->ParticleProp()->AddControlPoint( m_hPortalGunEffectHoldingFP, 5, GetPlayerHeldEntity( ToBasePlayer( GetOwner() ) ), PATTACH_ABSORIGIN_FOLLOW );
 	}
 	
@@ -176,7 +179,10 @@ void C_WeaponPortalgun::DoEffectHolding( void )
 		pModelWorld->ParticleProp()->AddControlPoint( m_hPortalGunEffectHoldingTP, 2, pModelWorld, PATTACH_POINT_FOLLOW, "Arm2_attach3" );
 		pModelWorld->ParticleProp()->AddControlPoint( m_hPortalGunEffectHoldingTP, 3, pModelWorld, PATTACH_POINT_FOLLOW, "Arm3_attach3" );
 		pModelWorld->ParticleProp()->AddControlPoint( m_hPortalGunEffectHoldingTP, 4, GetOwner(), PATTACH_CUSTOMORIGIN );
-		m_hPortalGunEffectHoldingTP->SetControlPointEntity( 4, GetOwner() );
+		if ( m_hPortalGunEffectHoldingTP )
+		{
+			m_hPortalGunEffectHoldingTP->SetControlPointEntity( 4, GetOwner() );
+		}
 		pModelWorld->ParticleProp()->AddControlPoint( m_hPortalGunEffectHoldingTP, 5, GetPlayerHeldEntity( ToBasePlayer( GetOwner() ) ), PATTACH_ABSORIGIN_FOLLOW );
 	}
 }

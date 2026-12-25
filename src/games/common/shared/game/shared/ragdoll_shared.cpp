@@ -169,9 +169,9 @@ static void RagdollAddSolids( IPhysicsEnvironment *pPhysEnv, ragdoll_t &ragdoll,
 		ragdoll.list[i].pObject->SetGameIndex( i );
 		int parentIndex = ragdoll.list[i].parentIndex;
 		MatrixCopy( params.pCurrentBones[ragdoll.boneIndex[i]], xform );
-		if ( parentIndex >= 0 )
+		// a parent listed after its child has no object yet
+		if ( parentIndex >= 0 && parentIndex < i )
 		{
-			Assert(parentIndex<i);
 			ragdoll.list[parentIndex].pObject->LocalToWorld( &position, ragdoll.list[i].originParentSpace );
 			MatrixSetColumn( position, 3, xform );
 		}
@@ -220,6 +220,11 @@ static cache_ragdoll_t *ParseRagdollIntoCache( CStudioHdr *pStudioHdr, vcollide_
 	solid_t solid;
 	int constraintCount = 0;
 	int solidCount = 0;
+	// Constraints name solids by their position in the file. Solids that can't be used are left out
+	// of solidList, so this maps file position to solidList index (-1 if left out).
+	int solidBlockCount = 0;
+	int solidRemap[RAGDOLL_MAX_ELEMENTS];
+	V_memset( solidRemap, -1, sizeof(solidRemap) );
 	cache_ragdoll_t cache;
 	V_memset( &cache, 0, sizeof(cache) );
 	while ( !pParse->Finished() )
@@ -228,10 +233,20 @@ static cache_ragdoll_t *ParseRagdollIntoCache( CStudioHdr *pStudioHdr, vcollide_
 		if ( !strcmpi( pBlock, "solid" ) )
 		{
 			pParse->ParseSolid( &solid, &g_SolidSetup );
-			cache_ragdollsolid_t *pSolid = &solidList[solidCount];
-			pSolid->boneIndex = Studio_BoneIndexByName( pStudioHdr, solid.name );
-			if ( pSolid->boneIndex >= 0 )
+			int blockIndex = solidBlockCount++;
+			int boneIndex = Studio_BoneIndexByName( pStudioHdr, solid.name );
+			if ( boneIndex < 0 )
 			{
+				Msg( "ParseRagdollIntoCache:  Couldn't Lookup Bone %s\n", solid.name );
+			}
+			else if ( blockIndex >= RAGDOLL_MAX_ELEMENTS || solid.index < 0 || solid.index >= pCollide->solidCount )
+			{
+				Msg( "ParseRagdollIntoCache:  Bad solid %d (index %d) for bone %s\n", blockIndex, solid.index, solid.name );
+			}
+			else
+			{
+				cache_ragdollsolid_t *pSolid = &solidList[solidCount];
+				pSolid->boneIndex = boneIndex;
 				pSolid->collideIndex = solid.index;
 				pSolid->surfacePropIndex = physprops->GetSurfaceIndex( solid.surfaceprop );
 				if ( pSolid->surfacePropIndex < 0 )
@@ -240,25 +255,24 @@ static cache_ragdoll_t *ParseRagdollIntoCache( CStudioHdr *pStudioHdr, vcollide_
 				}
 				pSolid->params = solid.params;
 				pSolid->params.enableCollisions = false;
+				solidRemap[blockIndex] = solidCount;
 				solidCount++;
-			}
-			else
-			{
-				Msg( "ParseRagdollIntoCache:  Couldn't Lookup Bone %s\n", solid.name );
 			}
 		}
 		else if ( !strcmpi( pBlock, "ragdollconstraint" ) )
 		{
 			constraint_ragdollparams_t constraint;
 			pParse->ParseRagdollConstraint( &constraint, NULL );
-			if( constraint.childIndex != constraint.parentIndex && constraint.childIndex >= 0 && constraint.parentIndex >= 0)
+			int childIndex = ( constraint.childIndex >= 0 && constraint.childIndex < RAGDOLL_MAX_ELEMENTS ) ? solidRemap[constraint.childIndex] : -1;
+			int parentIndex = ( constraint.parentIndex >= 0 && constraint.parentIndex < RAGDOLL_MAX_ELEMENTS ) ? solidRemap[constraint.parentIndex] : -1;
+			if( childIndex != parentIndex && childIndex >= 0 && parentIndex >= 0 && constraintCount < RAGDOLL_MAX_ELEMENTS )
 			{
 				cache_ragdollconstraint_t *pOut = &constraintList[constraintCount];
 				constraintCount++;
 				V_memcpy( pOut->axes, constraint.axes, sizeof(constraint.axes) );
-				pOut->parentIndex = constraint.parentIndex;
-				pOut->childIndex = constraint.childIndex;
-				Studio_CalcBoneToBoneTransform( pStudioHdr, solidList[constraint.childIndex].boneIndex, solidList[constraint.parentIndex].boneIndex, pOut->constraintToAttached );
+				pOut->parentIndex = parentIndex;
+				pOut->childIndex = childIndex;
+				Studio_CalcBoneToBoneTransform( pStudioHdr, solidList[childIndex].boneIndex, solidList[parentIndex].boneIndex, pOut->constraintToAttached );
 			}
 		}
 		else if ( !strcmpi( pBlock, "collisionrules" ) )
@@ -537,6 +551,7 @@ void RagdollDestroy( ragdoll_t &ragdoll )
 int RagdollExtractBoneIndices( int *boneIndexOut, CStudioHdr *pStudioHdr, vcollide_t *pCollide )
 {
 	int elementCount = 0;
+	int solidBlockCount = 0;
 
 	IVPhysicsKeyParser *pParse = physcollision->VPhysicsKeyParserCreate( pCollide );
 	while ( !pParse->Finished() )
@@ -546,9 +561,12 @@ int RagdollExtractBoneIndices( int *boneIndexOut, CStudioHdr *pStudioHdr, vcolli
 		{
 			solid_t solid;
 			pParse->ParseSolid( &solid, NULL );
-			if ( elementCount < RAGDOLL_MAX_ELEMENTS )
+			// leave out the same solids as ParseRagdollIntoCache(), so the elements match the server's ragdoll
+			int blockIndex = solidBlockCount++;
+			int boneIndex = Studio_BoneIndexByName( pStudioHdr, solid.name );
+			if ( boneIndex >= 0 && blockIndex < RAGDOLL_MAX_ELEMENTS && solid.index >= 0 && solid.index < pCollide->solidCount )
 			{
-				boneIndexOut[elementCount] = Studio_BoneIndexByName( pStudioHdr, solid.name );
+				boneIndexOut[elementCount] = boneIndex;
 				elementCount++;
 			}
 		}
@@ -762,6 +780,10 @@ bool ShouldRemoveThisRagdoll( CBaseAnimating *pRagdoll )
 	if ( pRagdoll->GetEffectEntity() )
 		return false;
 	*/
+
+	// The physics ragdoll could not be created, so there is nothing worth keeping
+	if ( !pRagdoll->m_pRagdoll )
+		return true;
 
 	Vector vMins, vMaxs;
 		

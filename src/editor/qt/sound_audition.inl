@@ -15,10 +15,7 @@
             if(span.end>last){last=span.end;endClip=c.id;}
             ids.insert(c.id);
         }
-        // Retail first stops a running preview (Timer32c active) and returns,
-        // whatever is selected. Otherwise it checks the latest-ending selected
-        // clip against both the pending and playing clips, and stops sounds
-        // (and may return) only when sound clips are selected.
+        // Stop an active preview first; otherwise stop sounds only when sound clips are selected.
         if(selectionAudio.device){stopAudition();return;}
         if(selected){
             bool cancel=selectionAudio.device && selectionAudio.auditionIds.contains(endClip);
@@ -40,11 +37,7 @@
         if(!selectionAudio.play(-1,0,false,ids,first,last))
             statusBar()->showMessage(tr("Could not open audio output."),5000);
     }
-    // CMovieDoc::SoundThink (0x2a05c0): while paused, any head move (drag,
-    // frame step, seek) plays the mix under the new head. Retail's engine
-    // keeps it until the next think resets it; one frame or 100 ms,
-    // whichever is longer, is the x64 slice. Session mute silences it and
-    // a running selection preview keeps the device.
+    // Scrub slice while paused: max(1 frame, 100 ms). Yield to mute or active preview.
     int scrubSoundFrame=-1,scrubSoundClips=-1;
     bool scrubSoundPaused=false;
     void scrubSoundTick(){

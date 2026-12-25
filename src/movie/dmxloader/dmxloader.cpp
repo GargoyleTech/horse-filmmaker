@@ -38,7 +38,7 @@ void BeginDMXContext( )
 		// x64: the stock 2 MB arena (sized for 32-bit) overflows on Portal 2 particle files, whose operators
 		// unpack many defaulted fields into context memory. The stack only reserves address space up front
 		// and commits pages on demand, so a larger ceiling costs nothing for small files.
-		s_DMXAllocator.Init( "DMXAlloc", 64 * 1024 * 1024, 0, 0, 4 );
+		s_DMXAllocator.Init( "DMXAlloc", 1024 * 1024 * 1024, 0, 0, 4 );
 		s_bAllocatorInitialized = true;
 	}
 
@@ -81,7 +81,11 @@ void* DMXAlloc( size_t size )
 	// SFM: no allocation credit scope (stock 0xa54fa0 is inlined into CDmxSerializer::Unserialize 0xa55700)
 	void *p = s_DMXAllocator.Alloc( size, false );
 	if ( !p )
-		Warning( "DMXAlloc: DMX context arena exhausted (%u byte request)\n", (unsigned)size );
+	{
+		// The elements and attributes are constructed in this memory, so there is no way to go on without it
+		Error( "Out of memory for the contents of a DMX or particle file (%u MB used, %u byte request)\n",
+			(unsigned)s_DMXAllocator.GetUsed() / ( 1024 * 1024 ), (unsigned)size );
+	}
 	return p;
 }
 
@@ -126,16 +130,16 @@ private:
 	void GatherSymbols( CUtlSymbolTableLarge *pStringValueSymbols, CDmxElement *pElement );
 
 	// Methods related to unserialization
-	CDmxElement* UnserializeElementIndex( CUtlBuffer &buf, CUtlVector<CDmxElement*> &elementList );
-	void UnserializeElementAttribute( CUtlBuffer &buf, CDmxAttribute *pAttribute, CUtlVector<CDmxElement*> &elementList );
-	void UnserializeElementArrayAttribute( CUtlBuffer &buf, CDmxAttribute *pAttribute, CUtlVector<CDmxElement*> &elementList );
+	bool UnserializeElementIndex( CUtlBuffer &buf, CUtlVector<CDmxElement*> &elementList, CDmxElement *&pElement );
+	bool UnserializeElementAttribute( CUtlBuffer &buf, CDmxAttribute *pAttribute, CUtlVector<CDmxElement*> &elementList );
+	bool UnserializeElementArrayAttribute( CUtlBuffer &buf, CDmxAttribute *pAttribute, CUtlVector<CDmxElement*> &elementList );
 	bool UnserializeAttributes( CUtlBuffer &buf, CDmxElement *pElement, CUtlVector<CDmxElement*> &elementList, int nStrings, int *offsetTable, char *stringTable, int nEncodingVersion );
-	int GetStringOffsetTable( CUtlBuffer &buf, int *offsetTable, int nStrings );
+	bool ReadStringTable( CUtlBuffer &buf, int nStrings, CUtlVector<int> &offsetTable, CUtlVector<char> &stringTable );
 
 	inline char const *Dme_GetStringFromBuffer( CUtlBuffer &buf, bool bUseLargeSymbols, int nStrings, int *offsetTable, char *stringTable )
 	{
-		int uSym = ( bUseLargeSymbols ) ? buf.GetInt() : buf.GetShort();
-		if ( uSym >= nStrings )
+		int uSym = ( bUseLargeSymbols ) ? buf.GetInt() : buf.GetUnsignedShort();
+		if ( !buf.IsValid() || uSym < 0 || uSym >= nStrings )
 			return NULL;
 		return stringTable + offsetTable[ uSym ];
 	}
@@ -348,9 +352,12 @@ bool CDmxSerializer::Serialize( CUtlBuffer &buf, CDmxElement *pRoot, const char 
 
 //-----------------------------------------------------------------------------
 // Reads an element index and converts it to a handle (local or external)
+// Returns false if the index is past the end of the element list
 //-----------------------------------------------------------------------------
-CDmxElement* CDmxSerializer::UnserializeElementIndex( CUtlBuffer &buf, CUtlVector<CDmxElement*> &elementList )
+bool CDmxSerializer::UnserializeElementIndex( CUtlBuffer &buf, CUtlVector<CDmxElement*> &elementList, CDmxElement *&pElement )
 {
+	pElement = NULL;
+
 	int nElementIndex = buf.GetInt();
 	if ( nElementIndex == ELEMENT_INDEX_EXTERNAL )
 	{
@@ -361,42 +368,61 @@ CDmxElement* CDmxSerializer::UnserializeElementIndex( CUtlBuffer &buf, CUtlVecto
 //		DmObjectId_t id;
 //		UniqueIdFromString( &id, idstr, sizeof( idstr ) );
 
-		return NULL;
+		return true;
 	}
 
-	Assert( nElementIndex < elementList.Count() );
-	Assert( nElementIndex >= 0 || nElementIndex == ELEMENT_INDEX_NULL );
-	if ( nElementIndex < 0 || !elementList[ nElementIndex ] )
-		return NULL;
+	if ( nElementIndex >= elementList.Count() )
+	{
+		Warning( "Reading dmx: element index %d is out of range (file has %d elements)!\n", nElementIndex, elementList.Count() );
+		return false;
+	}
 
-	return elementList[ nElementIndex ];
+	Assert( nElementIndex >= 0 || nElementIndex == ELEMENT_INDEX_NULL );
+	if ( nElementIndex >= 0 )
+	{
+		pElement = elementList[ nElementIndex ];
+	}
+	return true;
 }
 
 
 //-----------------------------------------------------------------------------
 // Reads an element attribute
 //-----------------------------------------------------------------------------
-void CDmxSerializer::UnserializeElementAttribute( CUtlBuffer &buf, CDmxAttribute *pAttribute, CUtlVector<CDmxElement*> &elementList )
+bool CDmxSerializer::UnserializeElementAttribute( CUtlBuffer &buf, CDmxAttribute *pAttribute, CUtlVector<CDmxElement*> &elementList )
 {
-	CDmxElement *pElement = UnserializeElementIndex( buf, elementList );
+	CDmxElement *pElement;
+	if ( !UnserializeElementIndex( buf, elementList, pElement ) )
+		return false;
+
 	pAttribute->SetValue( pElement );
+	return true;
 }
 
 
 //-----------------------------------------------------------------------------
 // Reads an element array attribute
 //-----------------------------------------------------------------------------
-void CDmxSerializer::UnserializeElementArrayAttribute( CUtlBuffer &buf, CDmxAttribute *pAttribute, CUtlVector<CDmxElement*> &elementList )
+bool CDmxSerializer::UnserializeElementArrayAttribute( CUtlBuffer &buf, CDmxAttribute *pAttribute, CUtlVector<CDmxElement*> &elementList )
 {
 	int nElementCount = buf.GetInt();
+	if ( nElementCount < 0 || nElementCount > buf.GetBytesRemaining() / ( int )sizeof( int ) )
+	{
+		Warning( "Reading dmx: bad element array size %d!\n", nElementCount );
+		return false;
+	}
+
 	CUtlVector< CDmxElement* >& elementArray = pAttribute->GetArrayForEdit< CDmxElement* >();
 	elementArray.EnsureCapacity( nElementCount );
 
 	for ( int i = 0; i < nElementCount; ++i )
 	{
-		CDmxElement *pElement = UnserializeElementIndex( buf, elementList );
+		CDmxElement *pElement;
+		if ( !UnserializeElementIndex( buf, elementList, pElement ) )
+			return false;
 		elementArray.AddToTail( pElement );
 	}
+	return true;
 }
 
 
@@ -416,7 +442,7 @@ bool CDmxSerializer::UnserializeAttributes( CUtlBuffer &buf, CDmxElement *pEleme
 	{
 		const char *pName = NULL;
 		{
-			if ( stringTable )
+			if ( nEncodingVersion >= DMX_BINARY_VER_STRINGTABLE )
 			{
 				pName = Dme_GetStringFromBuffer( buf, bUseLargeSymbols, nStrings, offsetTable, stringTable );
 				if ( !pName )
@@ -430,7 +456,22 @@ bool CDmxSerializer::UnserializeAttributes( CUtlBuffer &buf, CDmxElement *pEleme
 		}
 
 		DmAttributeType_t nAttributeType = (DmAttributeType_t)buf.GetChar();
-		Assert( nAttributeType >= AT_FIRST_VALUE_TYPE && nAttributeType < AT_TYPE_COUNT );
+		if ( !buf.IsValid() || nAttributeType < AT_FIRST_VALUE_TYPE || nAttributeType >= AT_TYPE_COUNT )
+		{
+			Warning( "Reading dmx: bad attribute '%s' (type %d)!\n", pName, nAttributeType );
+			return false;
+		}
+
+		// Binary blocks and arrays start with a size, and every item of an array takes up at least one byte
+		if ( nAttributeType == AT_VOID || IsArrayType( nAttributeType ) )
+		{
+			const int *pCount = ( const int * )buf.PeekGet( sizeof( int ), 0 );
+			if ( !pCount || *pCount < 0 || *pCount > buf.GetBytesRemaining() )
+			{
+				Warning( "Reading dmx: bad size of attribute '%s'!\n", pName );
+				return false;
+			}
+		}
 
 		CDmxAttribute *pAttribute = pElement->AddAttribute( pName );
 		if ( !pAttribute )
@@ -446,11 +487,13 @@ bool CDmxSerializer::UnserializeAttributes( CUtlBuffer &buf, CDmxElement *pEleme
 			break;
 
 		case AT_ELEMENT:
-			UnserializeElementAttribute( buf, pAttribute, elementList );
+			if ( !UnserializeElementAttribute( buf, pAttribute, elementList ) )
+				return false;
 			break;
 
 		case AT_ELEMENT_ARRAY:
-			UnserializeElementArrayAttribute( buf, pAttribute, elementList );
+			if ( !UnserializeElementArrayAttribute( buf, pAttribute, elementList ) )
+				return false;
 			break;
 
 		case AT_STRING:
@@ -473,31 +516,32 @@ bool CDmxSerializer::UnserializeAttributes( CUtlBuffer &buf, CDmxElement *pEleme
 }
 
 
-int CDmxSerializer::GetStringOffsetTable( CUtlBuffer &buf, int *offsetTable, int nStrings )
+//-----------------------------------------------------------------------------
+// Reads all strings into one block of memory, along with the offset of each string in it
+//-----------------------------------------------------------------------------
+bool CDmxSerializer::ReadStringTable( CUtlBuffer &buf, int nStrings, CUtlVector<int> &offsetTable, CUtlVector<char> &stringTable )
 {
-	int nBytes = buf.GetBytesRemaining();
-	char *pBegin = ( char* )buf.PeekGet();
-	char *pBytes = pBegin;
+	// Every string takes up at least one byte
+	if ( nStrings < 0 || nStrings > buf.GetBytesRemaining() )
+		return false;
+
+	offsetTable.EnsureCapacity( nStrings );
 	for ( int i = 0; i < nStrings; ++i )
 	{
-		offsetTable[ i ] = pBytes - pBegin;
+		// This includes the terminating 0, and it is 0 at the end of the buffer
+		int nLength = buf.PeekStringLength();
+		if ( nLength == 0 )
+			return false;
 
-		do
-		{
-			// grow/shift utlbuffer if it hasn't loaded the entire string table into memory
-			if ( pBytes - pBegin >= nBytes )
-			{
-				pBegin = ( char* )buf.PeekGet( nBytes + 1, 0 );
-				if ( !pBegin )
-					return false;
-				pBytes = pBegin + nBytes;
-				nBytes = buf.GetBytesRemaining();
-			}
-		}
-		while ( *pBytes++ );
+		int nOffset = stringTable.AddMultipleToTail( nLength );
+		buf.Get( &stringTable[ nOffset ], nLength );
+		if ( !buf.IsValid() )
+			return false;
+
+		offsetTable.AddToTail( nOffset );
 	}
 
-	return pBytes - pBegin;
+	return true;
 }
 
 //-----------------------------------------------------------------------------
@@ -520,8 +564,8 @@ bool CDmxSerializer::Unserialize( CUtlBuffer &buf, int nEncodingVersion, CDmxEle
 
 	// Read string table
 	int nStrings = 0;
-	int *offsetTable = NULL;
-	char *stringTable = NULL;
+	CUtlVector<int> offsetTable;
+	CUtlVector<char> stringTable;
 	if ( bReadStringTable )
 	{
 		if ( nEncodingVersion >= DMX_BINARY_VER_GLOBAL_STRINGTABLE )
@@ -530,25 +574,23 @@ bool CDmxSerializer::Unserialize( CUtlBuffer &buf, int nEncodingVersion, CDmxEle
 		}
 		else
 		{
-			nStrings = buf.GetShort();
+			nStrings = buf.GetUnsignedShort();
 		}
 
-	}
-
-	if ( bReadStringTable )
-	{
-		offsetTable = ( int* )stackalloc( nStrings * sizeof( int ) );
-
-		// this causes entire string table to be mapped in memory at once
-		int nStringMemoryUsage = GetStringOffsetTable( buf, offsetTable, nStrings );
-		stringTable = ( char* )stackalloc( nStringMemoryUsage * sizeof( char ) );
-		buf.Get( stringTable, nStringMemoryUsage );
+		if ( !ReadStringTable( buf, nStrings, offsetTable, stringTable ) )
+		{
+			Warning( "Reading dmx: unable to read the string table (%d strings)!\n", nStrings );
+			return false;
+		}
 	}
 
 	// Read in the element count.
 	int nElementCount = buf.GetInt();
-	if ( !nElementCount )
-		return true;
+	if ( nElementCount <= 0 || nElementCount > buf.GetBytesRemaining() / ( int )sizeof( DmObjectId_t ) )
+	{
+		Warning( "Reading dmx: bad element count %d!\n", nElementCount );
+		return false;
+	}
 
 	char pTypeBuf[256];
 	char pNameBuf[2048];
@@ -561,7 +603,7 @@ bool CDmxSerializer::Unserialize( CUtlBuffer &buf, int nEncodingVersion, CDmxEle
 		const char *pType = NULL;
 		if ( bReadStringTable )
 		{
-			pType = Dme_GetStringFromBuffer( buf, bUseLargeSymbols, nStrings, offsetTable, stringTable );
+			pType = Dme_GetStringFromBuffer( buf, bUseLargeSymbols, nStrings, offsetTable.Base(), stringTable.Base() );
 			if ( !pType )
 				return false;
 		}
@@ -574,7 +616,7 @@ bool CDmxSerializer::Unserialize( CUtlBuffer &buf, int nEncodingVersion, CDmxEle
 		const char *pName = NULL;
 		if ( bReadStringTable && nEncodingVersion >= DMX_BINARY_VER_GLOBAL_STRINGTABLE )
 		{
-			pName = Dme_GetStringFromBuffer( buf, bUseLargeSymbols, nStrings, offsetTable, stringTable );
+			pName = Dme_GetStringFromBuffer( buf, bUseLargeSymbols, nStrings, offsetTable.Base(), stringTable.Base() );
 			if ( !pName )
 				return false;
 		}
@@ -585,6 +627,8 @@ bool CDmxSerializer::Unserialize( CUtlBuffer &buf, int nEncodingVersion, CDmxEle
 		}
 
 		buf.Get( &id, sizeof(DmObjectId_t) );
+		if ( !buf.IsValid() )
+			return false;
 
 		CDmxElement *pElement = new CDmxElement( pType );
 		{
@@ -602,7 +646,7 @@ bool CDmxSerializer::Unserialize( CUtlBuffer &buf, int nEncodingVersion, CDmxEle
 	// Now read all attributes
 	for ( int i = 0; i < nElementCount; ++i )
 	{
-		if ( !UnserializeAttributes( buf, elementList[ i ], elementList, nStrings, offsetTable, stringTable, nEncodingVersion ) )
+		if ( !UnserializeAttributes( buf, elementList[ i ], elementList, nStrings, offsetTable.Base(), stringTable.Base(), nEncodingVersion ) )
 		{
 			return false;
 		}

@@ -37,7 +37,6 @@
 #include "tier2/tier2.h"
 #include "enginethreads.h"
 #include "steam/steam_api.h"
-#include "loadscreenupdate.h"
 #include "datacache/idatacache.h"
 #include "profile.h"
 #include "dbginput.h"
@@ -155,7 +154,6 @@ bool g_bLowViolence = false;
 char g_szDefaultLogoFileName[] = "materials/vgui/logos/spray.vtf";
 
 #ifdef USE_SDL
-#include "appframework/ilaunchermgr.h"
 extern ILauncherMgr *g_pLauncherMgr;
 #endif
 
@@ -983,9 +981,10 @@ void UseDefaultBindings( void )
 
 	// read file into memory
 	int size = g_pFileSystem->Size(f);
-	char *startbuf = new char[ size ];
-	g_pFileSystem->Read( startbuf, size, f );
+	char *startbuf = new char[ size + 1 ];
+	int nBytesRead = g_pFileSystem->Read( startbuf, size, f );	// text mode, can be less than size
 	g_pFileSystem->Close( f );
+	startbuf[ MAX( nBytesRead, 0 ) ] = 0;
 
 	const char *buf = startbuf;
 	while ( 1 )
@@ -1002,7 +1001,7 @@ void UseDefaultBindings( void )
 		// finally, bind key
 		Key_SetBinding ( g_pInputSystem->StringToButtonCode( szKeyName ), token );
 	}
-	delete startbuf;		// cleanup on the way out
+	delete[] startbuf;		// cleanup on the way out
 }
 
 static bool g_bConfigCfgExecuted[MAX_SPLITSCREEN_CLIENTS];
@@ -4383,7 +4382,6 @@ void Host_Init( bool bDedicated )
 	}
 
 	Host_PostInit();
-	EndLoadingUpdates();
 
 	CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
 	pRenderContext->SetNonInteractiveTempFullscreenBuffer( NULL, MATERIAL_NON_INTERACTIVE_MODE_STARTUP );

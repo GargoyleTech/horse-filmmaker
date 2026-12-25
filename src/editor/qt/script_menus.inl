@@ -57,10 +57,7 @@
         QObject::connect(action,&QAction::hovered,this,[this,id]{fire(id,"hovered");});
         QObject::connect(action,&QAction::changed,this,[this,id]{fire(id,"changed");});
     }
-    // Retail PySide wraps the editor's own QMenu and QAction objects
-    // (pyglue_app.cpp 0x15bdd0, 0x15be80), so scripts can connect to their
-    // signals. Hook borrowed objects lazily on the first connection. The
-    // callbacks are queued for the next safe tick and never mutate the action.
+    // Lazily hook borrowed QMenu/QAction signals; callbacks queue for the next safe tick.
     QSet<int> hooked;
     void hookBorrowed(int id,QObject *o){
         if(hooked.contains(id))return;
@@ -84,9 +81,7 @@
             QObject::connect(action,&QAction::changed,this,[this,id,on]{if(on("changed"))fire(id,"changed");});
         }
     }
-    // Retail PySide parents static message and input dialogs to the
-    // caller's widget. The bridge receives no parent, so prefer the script
-    // dialog being executed, then a focused script-owned window.
+    // Prefer active script dialog or focused script window as dialog parent.
     QWidget *dialogParent(QWidget *fallback)const{
         for(int i=stack.size()-1;i>=0;--i)if(stack[i] && stack[i]->isVisible())return stack[i];
         if(auto w=QApplication::activeWindow();w && w->isVisible() && idFor(w))return w;

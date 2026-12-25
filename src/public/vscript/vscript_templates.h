@@ -161,12 +161,36 @@ inline FUNCPTR_TYPE ScriptConvertFreeFuncPtrFromVoid( ScriptFunctionBindingStora
 #endif
 }
 
+#if MSVC
+// Layouts of member function pointers that don't fit in a void *. The compiler pads both to a
+// multiple of 8 bytes on x64, so compare against sizeof these and don't add up the members.
+struct ScriptMicrosoftMultipleMFP_t
+{
+	void *p;
+	int m_delta;
+};
+
+struct ScriptMicrosoftUnknownMFP_t
+{
+	void *p;
+	int m_delta;
+	int m_vtordisp;
+	int m_vtable_index;
+};
+
+#define SCRIPT_ASSERT_MFP_SIZE( type ) \
+	COMPILE_TIME_ASSERT( sizeof( type ) == sizeof( void * ) || sizeof( type ) == sizeof( ScriptMicrosoftMultipleMFP_t ) || sizeof( type ) == sizeof( ScriptMicrosoftUnknownMFP_t ) )
+#endif
+
 template <typename FUNCPTR_TYPE>
 inline ScriptFunctionBindingStorageType_t ScriptConvertFuncPtrToVoid( FUNCPTR_TYPE pFunc )
 {
 #if defined( POSIX )
 	return ScriptConvertFreeFuncPtrToVoid<FUNCPTR_TYPE>( pFunc );
 #else
+#if MSVC
+	SCRIPT_ASSERT_MFP_SIZE( FUNCPTR_TYPE );
+#endif
 
 	if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( void * ) ) )
 	{
@@ -181,17 +205,11 @@ inline ScriptFunctionBindingStorageType_t ScriptConvertFuncPtrToVoid( FUNCPTR_TY
 		return convert.p;
 	}
 #if MSVC
-	else if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( void * ) + sizeof( int ) ) )
+	else if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( ScriptMicrosoftMultipleMFP_t ) ) )
 	{
-		struct MicrosoftUnknownMFP
-		{
-			void *p;
-			int m_delta;
-		};
-	
 		union FuncPtrConvertMI
 		{
-			MicrosoftUnknownMFP mfp;
+			ScriptMicrosoftMultipleMFP_t mfp;
 			FUNCPTR_TYPE pFunc;
 		};
 
@@ -203,19 +221,11 @@ inline ScriptFunctionBindingStorageType_t ScriptConvertFuncPtrToVoid( FUNCPTR_TY
 		}
 		AssertMsg( 0, "Function pointer must be from primary vtable" );
 	}
-	else if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( void * ) + ( sizeof( int ) * 3 ) ) )
+	else if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( ScriptMicrosoftUnknownMFP_t ) ) )
 	{
-		struct MicrosoftUnknownMFP
-		{
-			void *p;
-			int m_delta;
-			int m_vtordisp;
-			int m_vtable_index;
-		};
-
 		union FuncPtrConvertMI
 		{
-			MicrosoftUnknownMFP mfp;
+			ScriptMicrosoftUnknownMFP_t mfp;
 			FUNCPTR_TYPE pFunc;
 		};
 
@@ -300,6 +310,9 @@ inline FUNCPTR_TYPE ScriptConvertFuncPtrFromVoid( ScriptFunctionBindingStorageTy
 #if defined( POSIX )
 	return ScriptConvertFreeFuncPtrFromVoid<FUNCPTR_TYPE>( p );
 #else
+#if MSVC
+	SCRIPT_ASSERT_MFP_SIZE( FUNCPTR_TYPE );
+#endif
 
 	if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( void * ) ) )
 	{
@@ -315,42 +328,30 @@ inline FUNCPTR_TYPE ScriptConvertFuncPtrFromVoid( ScriptFunctionBindingStorageTy
 	}
 
 #if MSVC
-	if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( void * ) + sizeof( int ) ) )
+	if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( ScriptMicrosoftMultipleMFP_t ) ) )
 	{
-		struct MicrosoftUnknownMFP
-		{
-			void *p;
-			int m_delta;
-		};
-
 		union FuncPtrConvertMI
 		{
-			MicrosoftUnknownMFP mfp;
+			ScriptMicrosoftMultipleMFP_t mfp;
 			FUNCPTR_TYPE pFunc;
 		};
 
 		FuncPtrConvertMI convert;
+		memset( &convert, 0, sizeof( convert ) );
 		convert.mfp.p = p;
 		convert.mfp.m_delta = 0;
 		return convert.pFunc;
 	}
-	if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( void * ) + ( sizeof( int ) * 3 ) ) )
+	if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( ScriptMicrosoftUnknownMFP_t ) ) )
 	{
-		struct MicrosoftUnknownMFP
-		{
-			void *p;
-			int m_delta;
-			int m_vtordisp;
-			int m_vtable_index;
-		};
-
 		union FuncPtrConvertMI
 		{
-			MicrosoftUnknownMFP mfp;
+			ScriptMicrosoftUnknownMFP_t mfp;
 			FUNCPTR_TYPE pFunc;
 		};
 
 		FuncPtrConvertMI convert;
+		memset( &convert, 0, sizeof( convert ) );
 		convert.mfp.p = p;
 		convert.mfp.m_delta = 0;
 		return convert.pFunc;
@@ -453,7 +454,7 @@ inline FUNCPTR_TYPE ScriptConvertFuncPtrFromVoid( ScriptFunctionBindingStorageTy
 			Assert( pReturn ); \
 			Assert( pContext ); \
 			\
-			if ( nArguments != N || !pReturn || !pContext ) \
+			if ( nArguments != N || !pReturn || !pContext || !pFunction ) \
 			{ \
 				return false; \
 			} \
@@ -474,7 +475,7 @@ inline FUNCPTR_TYPE ScriptConvertFuncPtrFromVoid( ScriptFunctionBindingStorageTy
 			Assert( !pReturn ); \
 			Assert( pContext ); \
 			\
-			if ( nArguments != N || pReturn || !pContext ) \
+			if ( nArguments != N || pReturn || !pContext || !pFunction ) \
 			{ \
 				return false; \
 			} \

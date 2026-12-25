@@ -305,6 +305,7 @@ struct SQObjectPtr : public SQObject
 	inline SQObjectPtr& operator=(SQFloat f)
 	{ 
 		__Release(_type,_unVal);
+		SQ_OBJECT_RAWINIT()
 		_unVal.fFloat = f;
 		_type = OT_FLOAT;
 		return *this;
@@ -343,8 +344,10 @@ struct SQCollectable : public SQRefCounted {
 	SQCollectable *_next;
 	SQCollectable *_prev;
 	SQSharedState *_sharedstate;
-	virtual void Release()=0;
-	virtual void Mark(SQCollectable **chain)=0;
+	void Release();
+	virtual void Destroy()=0;
+	void Mark(SQCollectable **chain);
+	virtual void MarkContents(SQCollectable **chain)=0;
 	void UnMark();
 	virtual void Finalize()=0;
 	static void AddToChain(SQCollectable **chain,SQCollectable *c);

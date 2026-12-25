@@ -981,6 +981,10 @@ void CVGUI_MP_LevelSelectScreen::UpdateLevelLabel( void )
 	int nThisDay = m_nDay-1;
 	int nTotalLevels = PortalMPGameRules()->GetBranchTotalLevelCount( nThisDay );
 
+	// the map script hasn't registered this branch's levels yet
+	if ( nTotalLevels <= 0 )
+		return;
+
 	int nLevel = PortalMPGameRules()->GetCoopBranchLevel( nThisDay );
 
 	if ( !m_bNeedsRefresh && m_nCurrentLevel == nLevel )
@@ -1742,6 +1746,10 @@ void CVGUI_MP_HubBranchScreen::UpdateLevelLabel( void )
 
 	int nThisDay = m_nDay-1;
 	int nTotalLevels = bIsMP ? PortalMPGameRules()->GetBranchTotalLevelCount( nThisDay ) : 6;
+
+	// the map script hasn't registered this branch's levels yet
+	if ( nTotalLevels <= 0 )
+		return;
 
 	char szBranchNumber[128];
 	V_snprintf( szBranchNumber, sizeof( szBranchNumber ), "#P2COOP_TrackName_%d", m_nDay );

@@ -1,6 +1,4 @@
-// Visible tools and active timers live until closed, stopped or the film changes.
-// Python sees opaque, monotonically allocated IDs. Actual widgets remain on
-// the editor thread, including during nested modal loops.
+// Python sees opaque IDs; actual widgets/timers remain on the editor thread.
 class ScriptForms : public QObject {
     struct Event { int id; QString name; QVariantList args; };
     QList<Event> pending;
@@ -40,7 +38,7 @@ class ScriptForms : public QObject {
     }
     ScriptResult collect(bool success){
         collecting=true;
-        hidden=false;
+        hidden=tooDeep=false;
         QSet<int> keep;
         QSet<QMenu*> seenMenus;
         if(window)keepMenu(window->scriptMenu,keep,seenMenus);
@@ -83,8 +81,15 @@ class ScriptForms : public QObject {
     QMap<int,QPointer<QObject>> objects;
     inline static int serial=0;
     QList<QDialog*> stack;
-    bool failed=false;
+    bool failed=false,tooDeep=false;
     int depth=0;
+    // Every nested signal puts about 40 KB on the 1 MB UI stack. Leave room
+    // for one more handler and the editor call it makes.
+    static bool stackLow(){
+        ULONG_PTR low=0,high=0;GetCurrentThreadStackLimits(&low,&high);
+        char here=0;
+        return ULONG_PTR(&here)-low<192*1024;
+    }
     QObject *get(int id)const{return objects.value(id).data();}
     int idFor(QObject *p)const{return p?objects.key(p,0):0;}
     bool widgetInLayout(QWidget *w)const{
@@ -102,19 +107,14 @@ class ScriptForms : public QObject {
     }
     void fire(int id,const char *signalName,const QVariantList &args={}){
         if(collecting || !resolve(id))return;
-        // A previously scheduled timer can expire in another script's
-        // nested dialog. Leave it for its own transaction and traceback.
+        // Earlier timers firing inside a nested dialog wait for their own transaction.
         if(active!=this || (id<=startId && qobject_cast<QTimer*>(get(id)))){
             // Qt may emit while CPython has released the GIL. Deliver at
             // the next safe editor tick. Coalesce missed timer periods.
             if(!subscriptions.value(id).contains(signalName))return;
             if(qobject_cast<QTimer*>(get(id)))
                 for(const auto &e:pending)if(e.id==id)return;
-            // Editor actions can repeat changed or hovered many times
-            // before the next tick. Collapse only an exact repeat of the
-            // newest queued event for this id, so order and final state
-            // survive (toggled true,false,true keeps all three). Never
-            // merge into the event that is being delivered right now.
+            // Coalesce exact consecutive repeats for borrowed actions; never merge into the active event.
             if(borrowed.contains(id))
                 for(int i=pending.size()-1;i>=(delivering?1:0);--i){
                     const auto &e=pending.at(i);if(e.id!=id)continue;
@@ -125,8 +125,13 @@ class ScriptForms : public QObject {
             return;
         }
         if(failed)return;
+        if(depth>=64 || stackLow()){
+            // Without a handler there is nothing to lose or to report.
+            if(!subscriptions.value(id).contains(signalName))return;
+            tooDeep=true;
+        }
         ++depth;
-        bool ok=depth<=64 && scriptWidgetSignal(id,signalName,args);
+        bool ok=!tooDeep && scriptWidgetSignal(id,signalName,args);
         --depth;
         if(!ok){
             failed=true;
@@ -201,8 +206,7 @@ public:
         }
         delete session;session=nullptr;
     }
-    // Retail emits these on qApp. Engine callbacks (map, render) can arrive
-    // inside nested loops, so always queue for the next safe tick (pump).
+    // Queue engine-driven qApp signals for the next safe tick (pump).
     static void appSignal(const char *name,const QVariantList &args={}){
         const QString signal=QString::fromLatin1(name);
         if(!appId || !qApp)return;
@@ -219,14 +223,8 @@ public:
         const QString signal=QString::fromLatin1(name);
         return session?session->subscriptions.value(appId).contains(signal):appSubscriptions.contains(signal);
     }
-    // CQSFMApplication::eventFilter (shared/cqsfmapplication/eventfilter.cpp)
-    // emits KeyPressedEvent/KeyReleasedEvent; winEventFilter (wineventfilter.cpp)
-    // emits Escape on WM_KEYDOWN VK_ESCAPE, Backquote on WM_KEYUP VK_OEM_3 and
-    // EngineWindowGot(De)Activated on WM_ACTIVATE whose other window is the
-    // engine's. Installed once qApp is first wrapped; idle unless subscribed.
-    // x64: key events are reported once, at the first widget that receives
-    // them, without retail's shortcut-routing exclusions. The payload is
-    // QKeyEvent(type, key, modifiers, text, autorep, count) for Python.
+    // Emits qApp key, Escape/Backquote, and engine-window activation signals once subscribed.
+    // Key events fire once at the first receiver as QKeyEvent tuples.
     struct AppSignalFilter : QObject,QAbstractNativeEventFilter {
         bool eventFilter(QObject *object,QEvent *event)override{
             const auto type=event->type();
@@ -278,10 +276,12 @@ public:
         }
         qApp->setStyleSheet(css);
     }
+    // True once after fire() dropped a signal at the nesting limit.
+    static bool nestedTooDeep(){return active && std::exchange(active->tooDeep,false);}
     static QWidget *dialogHost(QWidget *fallback){return active?active->dialogParent(fallback):fallback;}
     static void begin(const QString &file,bool callback){
         if(!session){session=new ScriptForms;session->adoptApplication();}
-        active=session;active->startId=serial;active->failed=false;active->origin=file;active->delivering=callback;
+        active=session;active->startId=serial;active->failed=active->tooDeep=false;active->origin=file;active->delivering=callback;
     }
     static void pump(){
         if(active || scriptRunning || !window || window->movie || window->inGame ||
@@ -358,8 +358,7 @@ public:
                 if(page<0 || !ws->pages.value(page))return false;
                 ws->open(page);return true;
             }
-            // pyglue_tabwindow.cpp 0x15b560 + SetHostedWidget 0x161550: a null
-            // handle registers (or retitles) the wrapper and empties its page.
+            // Null handle registers/retitles the wrapper and empties its page.
             if(!args.value(2).toInt()){
                 if(page>=0 && page<PanelWorkspace::PageCount)return false;
                 int id=ws->extensionPage(arg(0),arg(1),nullptr);

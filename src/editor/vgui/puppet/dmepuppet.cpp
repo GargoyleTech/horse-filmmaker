@@ -571,7 +571,7 @@ void CDmePuppet::ComputeWorldBounds( Vector& mins, Vector& maxs )
 
 		if ( !sfm_userootbonefororigin.GetBool() && pGameModel && ( pGameModel->ShouldComputeBounds() || IsBeingManipulated() ) )
 		{
-			CDmeTransform *pTransform = pGameModel->GetBone( 0 );
+			CDmeTransform *pTransform = pGameModel->NumBones() > 0 ? pGameModel->GetBone( 0 ) : NULL;
 			if ( pTransform )
 			{
 //				Msg( "growing bounding box for %s\nfrom: %f %f %f  - %f %f %f\n",
@@ -771,7 +771,8 @@ void CDmePuppet::BuildTransformations( Vector *pos, Quaternion *q, const float *
 	CDmeGameModel *pGameModel = CastElement< CDmeGameModel >( m_hDmeModel );
 	if ( pGameModel )
 	{
-		int nNumModelBones = pGameModel->NumBones(); // SFM: 0x2411b0+0x11f
+		// The bones saved in the session can outnumber those of the loaded model
+		int nNumModelBones = MIN( (int)pGameModel->NumBones(), hdr->numbones() ); // SFM: 0x2411b0+0x11f
 		for ( int iBone = 0; iBone < nNumModelBones; ++iBone )
 		{
 			CDmeTransform *pTransform = pGameModel->GetBone( iBone );
@@ -846,7 +847,7 @@ void CDmePuppet::BuildTransformations( Vector *pos, Quaternion *q, const float *
 
 				if ( ( pJiggleBoneData->m_UpdateTime == globalTime ) || ( pJiggleBoneData->m_UpdateTime > globalTime ) )
 				{
-					ConcatTransforms( GetBone( pbone->parent ), pJiggleBoneData->m_LocalMatrix, GetBoneForWrite( iBone ) );
+					ConcatTransforms( ( pbone->parent == -1 ) ? cameraTransform : GetBone( pbone->parent ), pJiggleBoneData->m_LocalMatrix, GetBoneForWrite( iBone ) );
 					pJiggleBoneData->m_UpdateTime = globalTime;
 				}
 				else
@@ -1024,7 +1025,7 @@ void CDmePuppet::SetupWeights( const matrix3x4_t *pBoneToWorld, int nFlexWeightC
 	}
 
 	float	rescaled[ MAXSTUDIOFLEXDESC ];
-	Q_memcpy( rescaled, m_FlexWeights.Base(), m_FlexWeights.Count() * sizeof( float ) );
+	Q_memcpy( rescaled, m_FlexWeights.Base(), MIN( m_FlexWeights.Count(), MAXSTUDIOFLEXDESC ) * sizeof( float ) );
 
 	if ( !sfm_norescale.GetBool() )
 	{
@@ -1272,8 +1273,9 @@ bool CDmePuppet::EvaluateBones( int nMaxBones, int boneMask, DmeTime_t globalTim
 
 	UpdateGameModelState();
 
-	int numbones = pModel->NumBones(); // SFM: 0x241820+0xcc
-	if ( !numbones )
+	// The bones saved in the session can outnumber those of the loaded model
+	int numbones = MIN( (int)pModel->NumBones(), hdr->numbones() ); // SFM: 0x241820+0xcc
+	if ( !numbones || hdr->numbones() > MAXSTUDIOBONES )
 	{
 		pCache->EndLock();
 		return true;
@@ -1359,7 +1361,7 @@ bool CDmePuppet::EvaluateBones( int nMaxBones, int boneMask, DmeTime_t globalTim
 			const mstudioboneflexdrivercontrol_t *pController = pBoneFlexDriver->pBoneFlexDriverControl( j );
 			float flValue = RemapValClamped( position[pController->m_nBoneComponent], pController->m_flMin, pController->m_flMax, 0.0f, 1.0f );
 			mstudioflexcontroller_t *pFlexController = hdr->pFlexcontroller( (LocalFlexController_t)pController->m_nFlexControllerIndex );
-			if ( pFlexController->localToGlobal >= 0 )
+			if ( pFlexController->localToGlobal >= 0 && pFlexController->localToGlobal < m_FlexWeights.Count() )
 			{
 				if ( pFlexController->max != pFlexController->min )
 				{
@@ -1690,10 +1692,11 @@ void CDmePuppet::UpdateMaterialVars( const CUtlVector< DmElementHandle_t > &mate
 void CDmePuppet::DrawJoints()
 {
 	matrix3x4a_t pBones[MAXSTUDIOBONES];
-	SetupBones( pBones, MAXSTUDIOBONES, BONE_USED_BY_ANYTHING, g_pMovieMaker->GetDocument()->GetTime().GetSeconds() );
+	if ( !SetupBones( pBones, MAXSTUDIOBONES, BONE_USED_BY_ANYTHING, g_pMovieMaker->GetDocument()->GetTime().GetSeconds() ) )
+		return;
 
 	CDmeGameModel *pModel = static_cast< CDmeGameModel* >( m_hDmeModel.Get() );
-	int nBoneCount = pModel->NumBones();
+	int nBoneCount = MIN( (int)pModel->NumBones(), m_CachedBoneData.Count() );
 
 	CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
 	pRenderContext->MatrixMode( MATERIAL_MODEL );
@@ -1747,7 +1750,8 @@ float CDmePuppet::GetEyeScale()
 		if ( iAttachment > 0 )
 		{
 			CDmeGameModel *pGameModel = static_cast< CDmeGameModel * >( pDag );
-			CDmeTransform *pBone = pGameModel->GetBone( m_pStudioHdr->GetAttachmentBone( iAttachment - 1 ) );
+			int iBone = m_pStudioHdr->GetAttachmentBone( iAttachment - 1 );
+			CDmeTransform *pBone = ( iBone >= 0 && iBone < (int)pGameModel->NumBones() ) ? pGameModel->GetBone( iBone ) : NULL;
 			if ( pBone )
 			{
 				CDmeDag *pBoneDag = pBone->GetDag();
@@ -2066,7 +2070,7 @@ void CDmePuppet::DrawEffect( const Color &color, float flScale, const char *pMat
 	hMaterial.Init( pMaterialName, TEXTURE_GROUP_CLIENT_EFFECTS );
 
 	CMatRenderContextPtr pRenderContext( materials );
-	pRenderContext->Bind( hMaterial, this );
+	pRenderContext->Bind( hMaterial, (IClientRenderable*)this );
 
 	clienttools->DrawSprite( vecAttachmentPos, flScale, flScale, *( color32* )&color );
 }

@@ -337,6 +337,9 @@ private:
 	// Computes the total size of all faces, all frames
 	int ComputeTotalSize( ImageFormat fmt ) const;
 
+	// Checks whether all faces + frames, starting at the specified mip level, are too big for an int
+	bool ImageSizeOverflows( int iStartingMipLevel, ImageFormat fmt ) const;
+
 	// Computes the location of a particular face, frame, and mip level
 	int GetImageOffset( int iFrame, int iFace, int iMipLevel, ImageFormat fmt ) const;
 

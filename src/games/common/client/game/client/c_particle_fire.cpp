@@ -206,7 +206,7 @@ void C_ParticleFire::Update(float fTimeDelta)
 	if(m_nEmitters < MAX_FIRE_EMITTERS)
 	{
 		float tempDelta = fTimeDelta;
-		while(m_EmitterSpawn.NextEvent(tempDelta))
+		while(m_nEmitters < MAX_FIRE_EMITTERS && m_EmitterSpawn.NextEvent(tempDelta))
 		{
 			FireEmitter *pEmitter = NULL;
 

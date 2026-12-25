@@ -1542,11 +1542,12 @@ void CShaderSystem::TakeSnapshot( )
 	}
 	
 	RenderPassList_t& snapshotList = m_pRenderState->m_pSnapshots[m_nModulation];
+	if ( snapshotList.m_nPassCount >= MAX_RENDER_PASSES )
+		return;
 
 	// Take a snapshot...
 	snapshotList.m_Snapshot[snapshotList.m_nPassCount] = g_pShaderAPI->TakeSnapshot();
 	++snapshotList.m_nPassCount;
-	Assert( snapshotList.m_nPassCount <= MAX_RENDER_PASSES );
 }
 
 
@@ -1559,7 +1560,10 @@ void CShaderSystem::DrawSnapshot( const unsigned char *pInstanceCommandBuffer, b
 	RenderPassList_t& snapshotList = m_pRenderState->m_pSnapshots[m_nModulation];
 
 	int nPassCount = snapshotList.m_nPassCount;
-	Assert( m_nRenderPass < nPassCount );
+
+	// A material var changed since the snapshots were taken can enable a pass that has none
+	if ( m_nRenderPass >= nPassCount )
+		return;
 
 	if ( bMakeActualDrawCall )
 	{

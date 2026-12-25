@@ -65,15 +65,9 @@ bool QtTexturePreview(const char *path,int frame,void *ctx,void(*send)(void*,con
     }
     send(ctx,rgba.data(),x*columns,y*rows,w,h,frames);return true;
 }
-// CSheetSequencePanel::SetFromMaterialName (sheetsequencepanel.cpp:128) and
-// CSheetExtended (psheet.cpp:217-240) read the sheet from the VTF SHT resource
-// of the material's $basetexture, parsed as CSheet::CSheet (psheet.cpp:27).
-// Sends the top mip (at most 512 px, BGRA; a larger top mip of a sheet with
-// no smaller mips is downscaled), then for each sequence index its
-// SEQ_FLAG bits (-1 when the sheet skips the index) and its frames as
-// duration,u0,v0,u1,v1 (first image of each frame; starts has count+1 entries).
-// The last argument is 1 for $DUALSEQUENCE, plus 2 when $SEQUENCE_BLEND_MODE
-// is 1 (IsMaterialSeparateAlphaColorMaterial).
+// Parses the VTF SHT resource of $basetexture. Sends top mip (<=512 px BGRA),
+// per-sequence SEQ_FLAG bits (-1 if skipped) and duration,u0,v0,u1,v1 frames.
+// Last arg: 1 for $DUALSEQUENCE, +2 if $SEQUENCE_BLEND_MODE == 1.
 bool QtParticleSheet(const char *material,void *ctx,
                      void(*send)(void*,const unsigned char*,int,int,int,const int*,const int*,const float*,int)){
     if(!g_pFullFileSystem || !material || !*material || !send)return false;
@@ -117,8 +111,7 @@ bool QtParticleSheet(const char *material,void *ctx,
     if(w<1 || h<1 || w>8192 || h>8192 || tex->FrameCount()<1 || tex->Depth()!=1 || tex->FaceCount()!=1 || tex->IsCubeMap() || tex->MipCount()<1)return false;
     int x=w,y=h,z=1,skip=0;
     while((x>512 || y>512) && skip+1<tex->MipCount())tex->ComputeMipLevelDimensions(++skip,&x,&y,&z);
-    // Retail reads the SHT resource whatever the texture size: a large
-    // single-mip sheet is shrunk below instead of reporting no sheet.
+    // Read SHT regardless of texture size; oversized single-mip sheets are downscaled below.
     bytes.SeekGet(CUtlBuffer::SEEK_HEAD,0);
     if(!tex->Unserialize(bytes,false,skip) || tex->Width()!=x || tex->Height()!=y)return false;
     size_t length=0;

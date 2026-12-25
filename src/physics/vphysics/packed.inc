@@ -1,6 +1,4 @@
-// VCollide streams produced by SFM use an indexed binary dictionary.
-// Reuse the reconstruction's range-checked token decoder, then store fields
-// at SFM offsets. No transport through lossy string conversion.
+// SFM VCollide uses an indexed binary dictionary; decode tokens directly into SFM offsets.
 #include "../vphysics/packed_tokens.h"
 #include <exception>
 struct PackedParser : Parser {

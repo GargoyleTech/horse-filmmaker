@@ -208,15 +208,22 @@ void C_NPC_Barnacle::StandardBlendingRules( CStudioHdr *hdr, Vector pos[], Quate
 		return;
 
 	int firstBone = Studio_BoneIndexByName( hdr, "Barnacle.tongue1" );
+	int baseBone = Studio_BoneIndexByName( hdr, "Barnacle.base" );
+	if ( firstBone < 0 || baseBone < 0 )
+		return;
 
 	Vector vecPrevRight;
 	GetVectors( NULL, &vecPrevRight, NULL );
 
-	Vector vecPrev = pos[Studio_BoneIndexByName( hdr, "Barnacle.base" )];
+	Vector vecPrev = pos[baseBone];
 	Vector vecCurr = vec3_origin;
 	Vector vecForward;
 	for ( int i = 0; i <= BARNACLE_TONGUE_POINTS; i++ )
 	{
+		// A replaced model can have fewer tongue bones
+		if ( firstBone+i >= hdr->numbones() )
+			break;
+
 		// We double up the bones at the last node.
 		if ( i == BARNACLE_TONGUE_POINTS )
 		{

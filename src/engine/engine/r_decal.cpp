@@ -1728,6 +1728,10 @@ static void R_DecalCreate(
 		ConMsg( "psurface NULL in R_DecalCreate!\n" );
 		return;
 	}
+
+	// The clipper copies the surface into a buffer of this size, and each of its four planes can add a vertex
+	if ( !bForceForDisplacement && MSurf_VertCount( surfID ) > MAX_DECALCLIPVERT - 4 )
+		return;
 	
 	decal_t *pold = R_DecalFindOverlappingDecals( decalinfo, surfID );
 	if ( pold ) 

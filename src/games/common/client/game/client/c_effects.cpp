@@ -1236,7 +1236,18 @@ void CClient_Precipitation::DispatchOuterParticlePrecip( int nSlot, C_BasePlayer
 	Vector vDensity = Vector( r_RainParticleDensity.GetFloat(), 0, 0 ) * m_flDensity;
 	Vector vPlayerPos = pPlayer->EyePosition();
 
+	// Cleared below when a particle system does not exist
+	if ( !m_pParticleOuterDef )
+		return;
+
 	m_pParticlePrecipOuter[nSlot] = ParticleProp()->Create( m_pParticleOuterDef, PATTACH_ABSORIGIN_FOLLOW );
+	if ( !m_pParticlePrecipOuter[nSlot] )
+	{
+		// This runs several times per second, so don't try again
+		m_pParticleOuterDef = NULL;
+		return;
+	}
+
 	m_pParticlePrecipOuter[nSlot]->SetControlPointEntity( 2, pPlayer );
 	m_pParticlePrecipOuter[nSlot]->SetControlPoint( 1,  vPlayerPos + Vector (0, 0, 180 ) );
 	m_pParticlePrecipOuter[nSlot]->SetControlPoint( 3, vDensity );
@@ -1253,9 +1264,22 @@ void CClient_Precipitation::DispatchInnerParticlePrecip( int nSlot, C_BasePlayer
 	Vector vOffsetPosFar = vPlayerPos + Vector ( 0, 0, 180 ) + ( vForward * m_flParticleInnerDist );  // 100.0
 	Vector vDensity = Vector( r_RainParticleDensity.GetFloat(), 0, 0 ) * m_flDensity;
 	
+	// Cleared below when a particle system does not exist
+	if ( !m_pParticleOuterDef )
+		return;
+
 	m_pParticlePrecipOuter[nSlot] = ParticleProp()->Create( m_pParticleOuterDef, PATTACH_ABSORIGIN_FOLLOW );
 	m_pParticlePrecipInnerNear[nSlot] = ParticleProp()->Create( m_pParticleInnerNearDef, PATTACH_ABSORIGIN_FOLLOW );
 	m_pParticlePrecipInnerFar[nSlot] = ParticleProp()->Create( m_pParticleInnerFarDef, PATTACH_ABSORIGIN_FOLLOW );
+	if ( !m_pParticlePrecipOuter[nSlot] || !m_pParticlePrecipInnerNear[nSlot] || !m_pParticlePrecipInnerFar[nSlot] )
+	{
+		// This runs several times per second, so don't try again
+		DestroyInnerParticlePrecip( nSlot );
+		DestroyOuterParticlePrecip( nSlot );
+		m_pParticleOuterDef = NULL;
+		return;
+	}
+
 	m_pParticlePrecipOuter[nSlot]->SetControlPointEntity( 2, pPlayer );
 	m_pParticlePrecipInnerNear[nSlot]->SetControlPointEntity( 2, pPlayer );
 	m_pParticlePrecipInnerFar[nSlot]->SetControlPointEntity( 2, pPlayer );

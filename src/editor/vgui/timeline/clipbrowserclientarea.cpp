@@ -407,7 +407,24 @@ void CClipBrowserClientArea::AddClipToList( CDmeClip *pClip )
 
 void CClipBrowserClientArea::OnDocumentChanged( KeyValues *data )
 {
-	m_pDoc = reinterpret_cast< CMovieDoc * >( data->GetPtr( "document" ) );
+	CMovieDoc *pDoc = reinterpret_cast< CMovieDoc * >( data->GetPtr( "document" ) );
+	if ( pDoc != m_pDoc )
+	{
+		// The panels point at clips of the old document
+		m_selection.FinishSelection();
+		m_selection.ClearSelection();
+		m_selection.SetPivot( NULL );
+
+		int nClipPanels = m_ClipPanelList.Count();
+		for ( int i = 0; i < nClipPanels; ++i )
+		{
+			m_ClipPanelList[ i ]->SetVisible( false );
+			m_ClipPanelList[ i ]->MarkForDeletion();
+		}
+		m_ClipPanelList.RemoveAll();
+	}
+
+	m_pDoc = pDoc;
 	if ( m_pDoc )
 	{
 		m_pDoc->AddDataChangedListener( this );
@@ -421,30 +438,42 @@ void CClipBrowserClientArea::OnDataChanged( KeyValues *pParams )
 	if ( !m_pDoc )
 		return;
 
+	// The bin can hold empty entries and the same clip more than once, each clip gets one panel
+	int nShownClips = 0;
 	int nClipBinClips = m_pDoc->NumClipBinClips();
 	for ( int ci = 0; ci < nClipBinClips; ++ci )
 	{
 		CDmeClip *pClip = m_pDoc->GetClipBinClip( ci );
+		if ( !pClip )
+			continue;
+
 		int pi = FindClipInList( pClip );
-		if ( pi == ci )
+		if ( pi >= 0 && pi < nShownClips )
 			continue;
 
 		if ( pi == -1 )
 		{
 			AddClipToList( pClip );
+			pi = m_ClipPanelList.Count() - 1;
 		}
-		else
-		{
-			CClipImagePanel *pClipPanel = m_ClipPanelList[ pi ];
-			m_ClipPanelList[ pi ] = m_ClipPanelList[ ci ];
-			m_ClipPanelList[ ci ] = pClipPanel;
-		}
+
+		CClipImagePanel *pClipPanel = m_ClipPanelList[ pi ];
+		m_ClipPanelList[ pi ] = m_ClipPanelList[ nShownClips ];
+		m_ClipPanelList[ nShownClips ] = pClipPanel;
+		++nShownClips;
 	}
 
 	int nClipPanels = m_ClipPanelList.Count();
-	for ( int pi = nClipPanels - 1; pi >= nClipBinClips; --pi )
+	for ( int pi = nClipPanels - 1; pi >= nShownClips; --pi )
 	{
-		delete m_ClipPanelList[ pi ];
+		CClipImagePanel *pClipPanel = m_ClipPanelList[ pi ];
+		m_selection.FinishSelection();
+		m_selection.FindAndRemove( pClipPanel );
+		if ( m_selection.GetPivot() == pClipPanel )
+		{
+			m_selection.SetPivot( NULL );
+		}
+		delete pClipPanel;
 		m_ClipPanelList.Remove( pi );
 	}
 

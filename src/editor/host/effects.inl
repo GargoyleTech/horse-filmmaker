@@ -50,9 +50,7 @@ struct MovieEffects {
         int tick=0,start=0,seed=0,stop=INT_MAX;
         int failedFrame=-1;
         bool emitting=false;
-        // Built from a shortened, coarser history while scrubbing. Rebuilt at
-        // full quality once the playhead settles (retail
-        // m_bIsFullRecomputationRequired).
+        // Coarse history while scrubbing; rebuilt at full quality once playhead settles.
         bool coarse=false;
         std::string type;
         std::vector<matrix3x4_t> points;
@@ -62,9 +60,7 @@ struct MovieEffects {
     int frameNumber=0;
     CDmeFilmClip *shot=nullptr;
     bool fullHistory=false;
-    // Retail CDmeGameParticleSystem::Simulate caps all scrub simulation in
-    // one frame at 100 ms. The viewport frame also renders inside that
-    // interval, so the history replay here gets a smaller share.
+    // Leave headroom inside the 100 ms per-frame scrub budget for viewport rendering.
     static constexpr double ScrubBudgetSeconds=0.045;
     bool coarse() const {
         for(const auto &entry:systems)if(entry.second.coarse)return true;
@@ -199,9 +195,7 @@ struct MovieEffects {
         if(!connect(factory,tools,s.fps))return false;
         int now=s.shotTicks;
         scrubbing=scrubbing && !offline;
-        // Retail CDmeGameParticleSystem::StartSimulation while scrubbing more
-        // than eight systems: shorten the 3 s back-simulation window and
-        // lengthen the 15 ms step by 2^(1+log10(n/8)).
+        // >8 scrubbing systems: scale back-sim window down and step up by 2^(1+log10(n/8)).
         int window=30000,stepTicks=150;
         if(scrubbing && s.particleCount>8){
             const double factor=pow(2.0,1.0+log10(s.particleCount/8.0));

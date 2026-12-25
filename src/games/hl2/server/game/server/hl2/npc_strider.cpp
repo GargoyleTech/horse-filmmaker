@@ -2186,7 +2186,11 @@ void CNPC_Strider::InputDisableCollisionWith( inputdata_t &inputdata )
 
 	for (int idx = m_BoneFollowerManager.GetNumBoneFollowers() - 1 ; idx >= 0 ; --idx) // stop when the function starts returning null (idx is no longer good)
 	{
-		IPhysicsObject *pFollowPhys = GetBoneFollowerByIndex(idx)->VPhysicsGetObject();
+		CBoneFollower *pFol = GetBoneFollowerByIndex(idx);
+		if ( !pFol )
+			continue;
+
+		IPhysicsObject *pFollowPhys = pFol->VPhysicsGetObject();
 		Assert(pFollowPhys);
 		PhysDisableEntityCollisions( pIgnorePhys, pFollowPhys );
 	}
@@ -2213,7 +2217,11 @@ void CNPC_Strider::InputEnableCollisionWith( inputdata_t &inputdata )
 		IPhysicsObject *pFollowPhys = pFol->VPhysicsGetObject();
 		Assert(pFollowPhys);
 		*/
-		IPhysicsObject *pFollowPhys = GetBoneFollowerByIndex(idx)->VPhysicsGetObject();
+		CBoneFollower *pFol = GetBoneFollowerByIndex(idx);
+		if ( !pFol )
+			continue;
+
+		IPhysicsObject *pFollowPhys = pFol->VPhysicsGetObject();
 		PhysEnableEntityCollisions( pIgnorePhys, pFollowPhys );
 	}
 } 
@@ -4317,7 +4325,7 @@ void CNPC_Strider::StompHit( int followerBoneIndex )
 {
 	CStudioHdr *pStudioHdr = GetModelPtr();
 	physfollower_t *bone = m_BoneFollowerManager.GetBoneFollower( followerBoneIndex );
-	if ( !bone )
+	if ( !bone || !bone->hFollower )
 		return;
 
 	const char *pBoneNames[] = {"left skewer", "right skewer" };

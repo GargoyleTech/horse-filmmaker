@@ -27,7 +27,8 @@ void UTIL_RemoveHierarchy( CBaseEntity *pDead )
 			CBaseEntity *pEntity = pChild;
 			pChild = pChild->NextMovePeer();
 
-			UTIL_RemoveHierarchy( pEntity );
+			if ( !pEntity->IsPlayer() )	// UpdateOnRemove detaches players
+				UTIL_RemoveHierarchy( pEntity );
 		}
 	}
 	UTIL_Remove( pDead );
@@ -401,11 +402,14 @@ int PathFindDirection( CPathTrack *pStart, const Vector &startPosition, const Ve
 		return 0;		// no path, don't move
 
 	CPathTrack *pPath = pStart->m_pnext;
+	if ( !pPath )
+		pPath = pStart;		// last node, the loop below goes back from here
 	CPathTrack *pNearest = pStart;
 
 	float nearestDist = (pNearest->GetLocalOrigin() - destination).LengthSqr();
 	float length = 0;
 	float nearestForward = 0, nearestReverse = 0;
+	int nVisited = 0;
 
 	do
 	{
@@ -448,7 +452,8 @@ int PathFindDirection( CPathTrack *pStart, const Vector &startPosition, const Ve
 			length = (float)COORD_EXTENT * (float)COORD_EXTENT; // HACKHACK: Max quad length
 		}
 
-	} while ( pPath != pStart );
+		// The path can lead back into itself without passing the start again, so don't visit more nodes than can exist
+	} while ( pPath != pStart && ++nVisited < NUM_ENT_ENTRIES );
 
 	// UNDONE: Fix this fudge factor
 	// if you are already at the path, or <100 units away, don't move

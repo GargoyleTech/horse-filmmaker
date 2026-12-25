@@ -819,6 +819,13 @@ void CIKContext::AddDependencies( mstudioseqdesc_t &seqdesc, int iSequence, floa
 		}
 	}
 
+	// The same limits as in CalcPoseSingle
+	if (!IsFinite( flCycle ))
+	{
+		flCycle = 0.0f;
+	}
+	flCycle = clamp( flCycle, 0.0f, 1.0f );
+
 	mstudioanimdesc_t *panim[4];
 	float	weight[4];
 
@@ -830,14 +837,25 @@ void CIKContext::AddDependencies( mstudioseqdesc_t &seqdesc, int iSequence, floa
 		if ( !Studio_IKSequenceError( m_pStudioHdr, seqdesc, iSequence, flCycle, i, poseParameters, panim, weight, ikrule ) )
 			continue;
 
+		if ( ikrule.chain < 0 || ikrule.chain >= m_pStudioHdr->numikchains() )
+			continue;
+
 		// don't add rule if the bone isn't going to be calculated
 		int bone = m_pStudioHdr->pIKChain( ikrule.chain )->pLink( 2 )->bone;
 		if ( !(m_pStudioHdr->boneFlags( bone ) & m_boneMask))
 			continue;
 
 		// or if its relative bone isn't going to be calculated
-		if ( ikrule.bone >= 0 && !(m_pStudioHdr->boneFlags( ikrule.bone ) & m_boneMask))
+		if ( ikrule.bone >= 0 && ikrule.bone < m_pStudioHdr->numbones() )
+		{
+			if ( !(m_pStudioHdr->boneFlags( ikrule.bone ) & m_boneMask))
+				continue;
+		}
+		else if ( ikrule.type == IK_SELF && ikrule.bone != -1 )
+		{
+			// the other types don't use the bone, theirs is still the number in the model of the animation
 			continue;
+		}
 
 		// FIXME: Brutal hackery to prevent a crash
 		if (m_target.Count() == 0)
@@ -891,6 +909,9 @@ void CIKContext::AddAutoplayLocks( Vector pos[], Quaternion q[] )
 	for (int i = 0; i < m_pStudioHdr->GetNumIKAutoplayLocks(); i++)
 	{
 		const mstudioiklock_t &lock = ((CStudioHdr *)m_pStudioHdr)->pIKAutoplayLock( i );
+		if ( lock.chain < 0 || lock.chain >= m_pStudioHdr->numikchains() )
+			continue;
+
 		mstudioikchain_t *pchain = ((CStudioHdr *)m_pStudioHdr)->pIKChain( lock.chain );
 		int bone = pchain->pLink( 2 )->bone;
 
@@ -951,6 +972,9 @@ void CIKContext::AddSequenceLocks( mstudioseqdesc_t &seqdesc, Vector pos[], Quat
 	for (int i = 0; i < seqdesc.numiklocks; i++)
 	{
 		mstudioiklock_t *plock = seqdesc.pIKLock( i );
+		if ( plock->chain < 0 || plock->chain >= m_pStudioHdr->numikchains() )
+			continue;
+
 		mstudioikchain_t *pchain = m_pStudioHdr->pIKChain( plock->chain );
 		int bone = pchain->pLink( 2 )->bone;
 
@@ -1008,6 +1032,8 @@ void SolveBone(
 	)
 {
 	int iParent = pStudioHdr->boneParent( iBone );
+	if ( iParent < 0 )
+		return;
 
 	matrix3x4a_t worldToBone;
 	MatrixInvert( pBoneToWorld[iParent], worldToBone );
@@ -1240,6 +1266,9 @@ void CIKContext::UpdateTargets( Vector pos[], Quaternion q[], matrix3x4a_t boneT
 			ikcontextikrule_t *pRule = &m_ikChainRule.Element( j ).Element( i );
 
 			// ikchainresult_t *pChainRule = &chainRule[ m_ikRule[i].chain ];
+
+			if ( pRule->slot < 0 || pRule->slot >= m_target.Count() )
+				continue;
 
 			switch( pRule->type )
 			{
@@ -1558,7 +1587,8 @@ void CIKContext::SolveDependencies( Vector pos[], Quaternion q[], matrix3x4a_t b
 	matrix3x4a_t worldTarget;
 	int i, j;
 
-	ikchainresult_t chainResult[32]; // allocate!!!
+	CUtlVectorFixedGrowable< ikchainresult_t, 32 > chainResult;
+	chainResult.SetCount( m_pStudioHdr->numikchains() );
 
 	// init chain rules
 	for (i = 0; i < m_pStudioHdr->numikchains(); i++)
@@ -1921,6 +1951,9 @@ void CIKContext::SolveLock(
 	)
 {
 	BONE_PROFILE_FUNC(); // ex: x360:up to 1.18 ms
+	if ( plock->chain < 0 || plock->chain >= m_pStudioHdr->numikchains() )
+		return;
+
 	mstudioikchain_t *pchain = m_pStudioHdr->pIKChain( plock->chain );
 	int bone = pchain->pLink( 2 )->bone;
 

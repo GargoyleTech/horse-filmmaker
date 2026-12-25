@@ -499,6 +499,12 @@ bool Unserialize( CUtlBuffer &buf, CUtlBinaryBlock &dest )
 	if ( !buf.IsText() )
 	{
 		int nLen = buf.GetInt( );
+		if ( nLen < 0 || nLen > buf.GetBytesRemaining() )
+		{
+			dest.SetLength( 0 );
+			return false;
+		}
+
 		dest.SetLength( nLen );
 		if ( dest.Length() != 0 )
 		{

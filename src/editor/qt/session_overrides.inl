@@ -72,8 +72,7 @@ struct Loaded {
                 raw.replace(int(e.find(overlayFields[field])->data),length,old);
             }
             if(offset!=int(view.size()))return false;
-            // Clear the private payload from the editable basis. Subsequent
-            // saves rebuild it from current values rather than nesting it.
+            // Clear private payload from basis so saves rebuild it cleanly.
             raw.replace(int(a->data),int(view.size())+4,word(0));
             data=raw;first=lo;end=hi;overrides=edits;warning.clear();return true;
         }catch(const std::exception &){return false;}
@@ -87,16 +86,8 @@ static bool readSource(QString path,Loaded &dest){
     dest.hash=digest(dest.data).toHex();return true;
 }
 #include "session_upgrade.inl"
-// CMovieDoc load (moviedoc.cpp:2874) calls CSFMSession::CreateSessionSettings
-// on every open (ifmtool/session_settings.cpp, session_render_settings.cpp,
-// session_export_defaults.cpp): missing renderSettings, ProgressiveRefinement,
-// posterSettings and movieSettings elements are created and each missing
-// field gets its InitValue default. Existing fields are never changed. The
-// bytes are edited before the engine loads them, so the live elements and
-// the editable basis agree. New IDs derive from the session root ID: every
-// reopen of the same bytes (adjustments, recovery, reloads) gets the same IDs.
-// x64: the typed timeSelection, graphEditorState and proceduralPresets
-// elements and sharedPresetGroupSettings are still left to their own paths.
+// Ensure missing render/poster/movie settings elements exist before load,
+// deriving new IDs deterministically from the session root ID.
 static bool createSessionSettings(QByteArray &data){
     try{
         dmx::Document src(dmx::Bytes(data.begin(),data.end()));

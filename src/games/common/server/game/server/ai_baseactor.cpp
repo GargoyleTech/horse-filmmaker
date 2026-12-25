@@ -592,7 +592,10 @@ bool CAI_BaseActor::RandomFaceFlex( CSceneEventInfo *info, CChoreoScene *scene, 
 				// float value = GetFlexWeight( index ) * (1 - scale * pWeights->influence) + scale * pWeights->weight;
 
 				// Add scaled weighting in to total
-				m_flextarget[ index ] = pWeights->weight;
+				if ( index >= 0 && index < ARRAYSIZE( m_flextarget ) )
+				{
+					m_flextarget[ index ] = pWeights->weight;
+				}
 			}
 		}
 		else
@@ -605,7 +608,7 @@ bool CAI_BaseActor::RandomFaceFlex( CSceneEventInfo *info, CChoreoScene *scene, 
 	float intensity = info->UpdateWeight( this ) * event->GetIntensity( scene->GetTime() );
 
 	// slide it up.
-	for (LocalFlexController_t i = LocalFlexController_t(0); i < GetNumFlexControllers(); i++)
+	for (LocalFlexController_t i = LocalFlexController_t(0); i < GetNumFlexControllers() && i < ARRAYSIZE( m_flextarget ); i++)
 	{
 		float weight = GetFlexWeight( i );
 

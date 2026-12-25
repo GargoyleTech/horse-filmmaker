@@ -23,7 +23,6 @@ game/shared/beam_shared.cpp
 common/blackbox_helper.cpp
 public/bone_accessor.cpp
 game/client/bone_merge_cache.cpp
-game/client/c_ai_basehumanoid.cpp
 game/client/c_ai_basenpc.cpp
 game/client/c_baseanimating.cpp
 game/client/sfm_weapon_paint.cpp
@@ -178,7 +177,6 @@ game/client/hud_subtitles.cpp
 game/client/in_camera.cpp
 game/client/in_joystick.cpp
 game/client/in_main.cpp
-game/client/initializer.cpp
 public/tier1/interpolatedvar.cpp
 game/client/isnpcproxy.cpp
 game/shared/mapentities_shared.cpp
@@ -226,7 +224,6 @@ game/client/proxyhealth.cpp
 game/client/ragdoll.cpp
 game/shared/ragdoll_shared.cpp
 game/client/recvproxy.cpp
-game/client/replaycamera.cpp
 game/shared/rope_helpers.cpp
 game/shared/saverestore.cpp
 game/shared/sceneentity_shared.cpp
@@ -387,7 +384,6 @@ game/client/game_controls/teammenu.cpp
 game/client/game_controls/vguitextwindow.cpp
 game/client/game_controls/iconpanel.cpp
 game/client/nextbot/c_nextbot.cpp
-game/shared/sharedfunctorutils.cpp
 game/client/mp3player.cpp
 public/tools/bonelist.cpp
 game/client/entity_client_tools.cpp
@@ -502,7 +498,6 @@ game/client/tf/vgui/character_info_panel.cpp
 game/client/tf/vgui/charinfo_loadout_subpanel.cpp
 game/client/tf/vgui/full_loadout_panel.cpp
 game/client/tf/vgui/objectcontrolpanel.cpp
-game/client/tf/vgui/replay_demobrowser.cpp
 game/client/tf/vgui/tf_classmenu.cpp
 game/client/tf/vgui/tf_clientscoreboard.cpp
 game/client/tf/vgui/tf_controls.cpp
@@ -581,6 +576,8 @@ game/client/c_func_conveyor.cpp
 game/client/c_materialmodifycontrol.cpp
 game/client/camomaterialproxy.cpp
 game/client/clientshadowmgr.cpp
+game/client/sfm_csm_sun.cpp
+game/client/sfm_csm_fit.cpp
 game/client/convarproxy.cpp
 game/client/cycleproxy.cpp
 game/client/entityoriginmaterialproxy.cpp

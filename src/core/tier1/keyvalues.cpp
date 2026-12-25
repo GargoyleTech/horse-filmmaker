@@ -55,6 +55,11 @@ CKeyValuesGrowableStringTable *KeyValues::s_pGrowableStringTable = NULL;
 #define KEYVALUES_TOKEN_SIZE	(1024 * 32) // SFM: 32 KB tokens (stock ReadToken 0x976ef0 caps at 0x7fff, RecursiveSaveToFile 0x977540 passes 0x8000)
 static char s_pTokenBuf[KEYVALUES_TOKEN_SIZE];
 
+// #include/#base nesting, a file can end up including itself. Both are protected by g_KVMutex.
+#define KEYVALUES_MAX_INCLUDE_DEPTH	32
+static int s_nIncludeDepth = 0;
+static bool s_bIncludeTooDeep = false;
+
 #define INTERNALWRITE( pData, len ) InternalWrite( filesystem, f, pBuf, pData, len )
 
 #define MAKE_3_BYTES_FROM_1_AND_2( x1, x2 ) (( (( uint16 )x2) << 8 ) | (uint8)(x1))
@@ -99,14 +104,17 @@ public:
 	void Reset( int stackLevel, int symName )
 	{
 		Assert( stackLevel >= 0 && stackLevel < m_errorIndex );
-		m_errorStack[stackLevel] = symName;
+		if ( stackLevel < MAX_ERROR_STACK )
+		{
+			m_errorStack[stackLevel] = symName;
+		}
 	}
 
 	// Hit an error, report it and the parsing stack for context
 	void ReportError( const char *pError )
 	{
 		Warning( "KeyValues Error: %s in file %s\n", pError, m_pFilename );
-		for ( int i = 0; i < m_maxErrorIndex; i++ )
+		for ( int i = 0; i < MIN( m_maxErrorIndex, MAX_ERROR_STACK ); i++ )
 		{
 			if ( m_errorStack[i] != INVALID_KEY_SYMBOL )
 			{
@@ -925,6 +933,7 @@ KeyValues *KeyValues::FindKey(const char *keyName, bool bCreate)
 
 	// look for '/' characters deliminating sub fields
 	char szBuf[256];
+	CUtlMemory<char> longBuf; // only used for names that don't fit in szBuf
 	const char *subStr = strchr(keyName, '/');
 	const char *searchStr = keyName;
 
@@ -932,9 +941,15 @@ KeyValues *KeyValues::FindKey(const char *keyName, bool bCreate)
 	if (subStr)
 	{
 		int size = subStr - keyName;
-		Q_memcpy( szBuf, keyName, size );
-		szBuf[size] = 0;
-		searchStr = szBuf;
+		char *pBuf = szBuf;
+		if ( size >= sizeof( szBuf ) )
+		{
+			longBuf.EnsureCapacity( size + 1 );
+			pBuf = longBuf.Base();
+		}
+		Q_memcpy( pBuf, keyName, size );
+		pBuf[size] = 0;
+		searchStr = pBuf;
 	}
 
 	// lookup the symbol for the search string,
@@ -2026,13 +2041,33 @@ void KeyValues::ParseIncludedKeys( char const *resourceName, const char *filetoi
 	// Append included file
 	Q_strncat( fullpath, filetoinclude, sizeof( fullpath ), COPY_ALL_CHARACTERS );
 
+	// Once too deep, skip the includes of all open files, else files that include themselves twice take forever
+	if ( s_nIncludeDepth == 0 )
+	{
+		s_bIncludeTooDeep = false;
+	}
+	else if ( s_nIncludeDepth >= KEYVALUES_MAX_INCLUDE_DEPTH && !s_bIncludeTooDeep )
+	{
+		s_bIncludeTooDeep = true;
+		Warning( "KeyValues: #include/#base nested too deep (does the file include itself?), skipping %s\n", fullpath );
+	}
+
+	if ( s_bIncludeTooDeep )
+	{
+		return;
+	}
+
 	KeyValues *newKV = new KeyValues( fullpath );
 
 	// CUtlSymbol save = s_CurrentFileSymbol;	// did that had any use ???
 
 	newKV->UsesEscapeSequences( m_bHasEscapeSequences != 0 );	// use same format as parent
 
-	if ( newKV->LoadFromFile( pFileSystem, fullpath, pPathID, pfnEvaluateSymbolProc ) )
+	++s_nIncludeDepth;
+	bool bLoaded = newKV->LoadFromFile( pFileSystem, fullpath, pPathID, pfnEvaluateSymbolProc );
+	--s_nIncludeDepth;
+
+	if ( bLoaded )
 	{
 		includedKeys.AddToTail( newKV );
 	}
@@ -2251,16 +2286,8 @@ bool KeyValues::LoadFromBuffer( char const *resourceName, CUtlBuffer &buf, IBase
 		}
 	} while ( buf.IsValid() );
 
+	// The included keys are linked in as our peers, so they get deleted along with us
 	AppendIncludedKeys( includedKeys );
-	{
-		// delete included keys!
-		int i;
-		for ( i = includedKeys.Count() - 1; i > 0; i-- )
-		{
-			KeyValues *kv = includedKeys[ i ];
-			kv->deleteThis();
-		}
-	}
 
 	MergeBaseKeys( baseKeys );
 	{

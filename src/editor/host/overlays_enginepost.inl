@@ -1,21 +1,5 @@
-// Included by overlays.cpp inside its anonymous namespace (uses unitClamp,
-// loadChannel, storeChannel, channelSlot, overlayTap, colorLookup,
-// sampleLookup and problem from there).
-//
-// DmeEnginePostFXClip: CDmeEnginePostFXClip::ApplyEffect (ifm.dll
-// 0x1022be80) binds Engine_Post_dx9 in tool mode with FB = the LDR result
-// (_rt_SFM8888Result) and BASETEXTURE = GetBlurTexture() (_rt_SFMBlurTemp),
-// draws into _rt_SFMTemp (RGBA16F) and blits the result back. The pixel
-// math below follows the retail engine_post_ps20b combo (static TOOL_MODE,
-// decoded from platform/shaders/fxc/engine_post_ps20b.vcs) and the combo
-// and constant setup of the retail stdshader_dx9.dll draw (0x100168c0).
-//
-// The blur input: the retail ifm.dll never renders into _rt_SFMBlurTemp.
-// Its only writer is CIFMTool::ClearToBlack (0x102c21d0, run at the start
-// of every interactive and layoff frame), so the shader always reads
-// (0,0,0,0) there. Bloom (amount * blur.rgb) therefore adds nothing, local
-// contrast compares against a blurred luminance of 0 and the blurred
-// vignette fades toward black. That is reproduced as is: no CPU blur.
+// Included by overlays.cpp inside its anonymous namespace. DmeEnginePostFXClip
+// (Engine_Post_dx9 tool mode): _rt_SFMBlurTemp is always cleared black (zero bloom/blur).
 struct PostTexture{
     struct Level{int w=0,h=0;std::vector<float> value;};
     bool loaded=false,valid=false,clampS=false,clampT=false;
@@ -126,10 +110,7 @@ static EnginePostParams enginePostParams(CDmElement *fx){
         if(!std::isfinite(v))p.finite=false;
     return p;
 }
-// Combo gates of the retail draw: local contrast (and the blurred vignette
-// inside it), desaturation replacing color correction, vignette, noise only
-// with a positive scale on a target at least 720 rows high, TV gamma.
-// Bloom and the local contrast midtone mask never change the image here.
+// Active combo gates: noise requires positive scale and target height >= 720.
 static bool enginePostNoise(const EnginePostParams &p,int height){
     return p.noise && p.noiseScale>0.f && (height<0 || height>=720);
 }

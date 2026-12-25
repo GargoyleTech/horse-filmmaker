@@ -513,6 +513,8 @@ public:
 	// Resolve
 	virtual void Resolve();
 
+	virtual void OnElementUnserialized();
+
 	// curve info helpers
 	bool IsUsingCurveTypes() const;
 	const CDmeCurveInfo *GetCurveInfo() const;
@@ -734,6 +736,8 @@ public:
 	virtual size_t GetCompressedSize() const;
 
 	virtual size_t GetDataSize() const;
+
+	virtual void OnElementUnserialized();
 
 protected:
 

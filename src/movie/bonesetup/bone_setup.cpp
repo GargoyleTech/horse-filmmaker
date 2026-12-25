@@ -227,7 +227,7 @@ bool CalcPoseSingle(
 	else if (seqdesc.flags & STUDIO_CYCLEPOSE)
 	{
 		int iPose = pStudioHdr->GetSharedPoseParameter( sequence, seqdesc.cycleposeindex );
-		if (iPose != -1)
+		if (iPose >= 0 && iPose < MAXSTUDIOPOSEPARAM)
 		{
 			/*
 			const mstudioposeparamdesc_t &Pose = pStudioHdr->pPoseParameter( iPose );
@@ -252,6 +252,13 @@ bool CalcPoseSingle(
 			cycle = clamp( cycle, 0.0f, 1.0f );
 		}
 	}
+
+	// A NaN or a huge number would become a frame far outside of the animation
+	if (!IsFinite( cycle ))
+	{
+		cycle = 0.0f;
+	}
+	cycle = clamp( cycle, 0.0f, 1.0f );
 
 	if (s0 < 0.001)
 	{
@@ -423,7 +430,7 @@ void CBoneSetup::AddSequenceLayers(
 			{
 				int iSequence = m_pStudioHdr->iRelativeSeq( sequence, pLayer->iSequence );
 				int iPose = m_pStudioHdr->GetSharedPoseParameter( iSequence, pLayer->iPose );
-				if (iPose != -1)
+				if (iPose >= 0 && iPose < MAXSTUDIOPOSEPARAM)
 				{
 					const mstudioposeparamdesc_t &Pose = ((CStudioHdr *)m_pStudioHdr)->pPoseParameter( iPose );
 					index = m_flPoseParameter[ iPose ] * (Pose.end - Pose.start) + Pose.start;
@@ -602,6 +609,8 @@ CBoneSetup::CBoneSetup( const CStudioHdr *pStudioHdr, int boneMask, const float 
 	m_boneMask = boneMask;
 	m_flPoseParameter = poseParameter;
 	m_pPoseDebugger = pPoseDebugger;
+	m_nLayerDepth = 0;
+	m_bLayerLoop = false;
 }
 
 
@@ -654,6 +663,9 @@ void CalcPose(
 }
 #endif
 
+// Sequence layers can refer back to the sequence that uses them, valid nesting is far below this
+#define MAX_SEQUENCE_LAYER_DEPTH	16
+
 extern ConVar cl_use_simd_bones;
 //-----------------------------------------------------------------------------
 // Purpose: accumulate a pose for a single sequence on top of existing animation
@@ -688,8 +700,26 @@ void CBoneSetup::AccumulatePose(
 	// This shouldn't be necessary, but the Assert should help us catch whoever is screwing this up
 	flWeight = clamp( flWeight, 0.0f, 1.0f );
 
-	if ( sequence < 0 )
+	if ( sequence < 0 || m_pStudioHdr->GetNumSeq() <= 0 )
 		return;
+
+	// Same fallback as pSeqdesc() and CalcPoseSingle(). The other functions called below index
+	// the virtual model with this number.
+	if ( sequence >= m_pStudioHdr->GetNumSeq() )
+	{
+		sequence = 0;
+	}
+
+	if ( m_nLayerDepth == 0 )
+	{
+		m_bLayerLoop = false;
+	}
+	else if ( m_bLayerLoop || m_nLayerDepth >= MAX_SEQUENCE_LAYER_DEPTH )
+	{
+		m_bLayerLoop = true;
+		return;
+	}
+	++m_nLayerDepth;
 
 	// This should help re-use the memory for vectors/quaternions
 	// 	Vector		pos2[MAXSTUDIOBONES];
@@ -742,6 +772,8 @@ void CBoneSetup::AccumulatePose(
 	{
 		seq_ik.SolveSequenceLocks( seqdesc, pos, q );
 	}
+
+	--m_nLayerDepth;
 }
 
 
@@ -1152,7 +1184,8 @@ void DoQuatInterpBone(
 		MatrixAngles( controlmatrix, src, pos ); // FIXME: make a version without pos
 
 		int i;
-		for (i = 0; i < pProc->numtriggers; i++)
+		int numtriggers = MIN( pProc->numtriggers, (int)ARRAYSIZE( weight ) );
+		for (i = 0; i < numtriggers; i++)
 		{
 			float dot = fabs( QuaternionDotProduct( pProc->pTrigger( i )->trigger, src ) );
 			// FIXME: a fast acos should be acceptable
@@ -1174,7 +1207,7 @@ void DoQuatInterpBone(
 		quat.Init( 0, 0, 0, 0);
 		pos.Init( );
 
-		for (i = 0; i < pProc->numtriggers; i++)
+		for (i = 0; i < numtriggers; i++)
 		{
 			if (weight[i])
 			{

@@ -45,6 +45,8 @@ public:
 						CMaterialSubRect( char const *pMaterialName, const char *pTextureGroupName, KeyValues *pVMTKeyValues, KeyValues *pPatchKeyValues, bool bAssumeCreateFromFile );
 	virtual				~CMaterialSubRect();
 
+	void				ReleaseMaterialPages();
+
 	// IMaterial Interface
 	const char 			*GetName() const;
 	const char			*GetTextureGroupName() const;
@@ -232,6 +234,9 @@ private:
 	void				ParseMaterialVars( KeyValues &keyValues );
 	void				SetupMaterialVars( void );
 
+	// Finds the material that $Material or $ModelMaterial names
+	IMaterialInternal	*FindMaterialPage( const char *pMaterialName );
+
 	// Do we use a UNC-specified materal name?
 	bool				UsesUNCFileName() const;
 
@@ -310,6 +315,14 @@ void IMaterialInternal::DestroyMaterialSubRect( IMaterialInternal* pMaterial )
 }
 
 //-----------------------------------------------------------------------------
+// Purpose: Lets go of the pages of a material subrect that is about to be destroyed.
+//-----------------------------------------------------------------------------
+void IMaterialInternal::ReleaseMaterialSubRectPages( IMaterialInternal* pMaterial )
+{
+	static_cast<CMaterialSubRect*>( pMaterial )->ReleaseMaterialPages();
+}
+
+//-----------------------------------------------------------------------------
 // Purpose: Constructor
 //-----------------------------------------------------------------------------
 CMaterialSubRect::CMaterialSubRect( const char *pMaterialName, const char *pTextureGroupName,
@@ -362,7 +375,11 @@ CMaterialSubRect::CMaterialSubRect( const char *pMaterialName, const char *pText
 		Precache();
 	}
 
-	Assert( m_pMaterialPage );
+	// The vmt file did not load
+	if ( !m_pMaterialPage )
+	{
+		m_pMaterialPage = g_pErrorMaterial;
+	}
 
 	// Increment the material page usage counter.
 	m_pMaterialPage->IncrementReferenceCount();
@@ -383,17 +400,7 @@ CMaterialSubRect::~CMaterialSubRect()
 		DevWarning( 1, "Reference Count for Material %s (%d) != 0\n", GetName(), m_nRefCount );
 	}
 
-	if ( m_pMaterialPage )
-	{
-		m_pMaterialPage->DecrementReferenceCount();
-		m_pMaterialPage = NULL;
-	}
-
-	if ( m_pModelMaterialPage )
-	{
-		m_pModelMaterialPage->DecrementReferenceCount();
-		m_pModelMaterialPage = NULL;
-	}
+	ReleaseMaterialPages();
 
 	if ( m_pVMTKeyValues )
 	{
@@ -410,6 +417,24 @@ CMaterialSubRect::~CMaterialSubRect()
 		m_pDebugName = NULL;
 	}
 #endif
+}
+
+//-----------------------------------------------------------------------------
+// Purpose:
+//-----------------------------------------------------------------------------
+void CMaterialSubRect::ReleaseMaterialPages()
+{
+	if ( m_pMaterialPage )
+	{
+		m_pMaterialPage->DecrementReferenceCount();
+		m_pMaterialPage = NULL;
+	}
+
+	if ( m_pModelMaterialPage )
+	{
+		m_pModelMaterialPage->DecrementReferenceCount();
+		m_pModelMaterialPage = NULL;
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -638,6 +663,62 @@ precacheVarsDone:
 }
 
 //-----------------------------------------------------------------------------
+// The subrects that are looking up a material page right now. While they are
+// being created they are not in the material dictionary, so one that leads back
+// to itself would be loaded again without end.
+//-----------------------------------------------------------------------------
+struct SubRectLookup_t
+{
+	const char			*m_pSubRectName;
+	SubRectLookup_t		*m_pOuter;
+};
+static SubRectLookup_t *s_pSubRectLookups = NULL;
+
+#define MAX_SUBRECT_DEPTH 16
+
+//-----------------------------------------------------------------------------
+// Purpose: Returns the error material if the subrect would end up being its own page
+//-----------------------------------------------------------------------------
+IMaterialInternal *CMaterialSubRect::FindMaterialPage( const char *pMaterialName )
+{
+	// The same fixups that FindMaterial makes
+	char szFixedName[MAX_PATH];
+	Q_strncpy( szFixedName, pMaterialName, sizeof( szFixedName ) );
+	Q_StripExtension( szFixedName, szFixedName, sizeof( szFixedName ) );
+	Q_FixSlashes( szFixedName, '/' );
+
+	SubRectLookup_t lookup = { GetName(), s_pSubRectLookups };
+	bool bRecursive = false;
+	int nDepth = 0;
+	for ( SubRectLookup_t *pLookup = &lookup; pLookup && !bRecursive; pLookup = pLookup->m_pOuter )
+	{
+		bRecursive = ( ++nDepth > MAX_SUBRECT_DEPTH ) || !Q_stricmp( pLookup->m_pSubRectName, szFixedName );
+	}
+
+	IMaterialInternal *pMaterial = NULL;
+	if ( !bRecursive )
+	{
+		s_pSubRectLookups = &lookup;
+		pMaterial = static_cast<IMaterialInternal*>( MaterialSystem()->FindMaterial( pMaterialName, TEXTURE_GROUP_DECAL ) );
+		s_pSubRectLookups = lookup.m_pOuter;
+		pMaterial = pMaterial->GetRealTimeVersion(); //always work with the realtime material internally
+
+		// A subrect that is loaded again can find one that already uses it as its page
+		for ( IMaterial *pPage = pMaterial; pPage && !bRecursive; pPage = pPage->GetMaterialPage() )
+		{
+			bRecursive = ( pPage == this );
+		}
+	}
+
+	if ( bRecursive )
+	{
+		Warning( "Subrect material \"%s\" refers back to itself or is nested too deep at \"%s\"\n", GetName(), pMaterialName );
+		return g_pErrorMaterial;
+	}
+	return pMaterial;
+}
+
+//-----------------------------------------------------------------------------
 // Purpose:
 //-----------------------------------------------------------------------------
 void CMaterialSubRect::ParseMaterialVars( KeyValues &keyValues )
@@ -670,13 +751,11 @@ void CMaterialSubRect::ParseMaterialVars( KeyValues &keyValues )
 			}
 			else if ( !Q_stricmp( pVar->GetName(), "$Material" ) )
 			{
-				m_pMaterialPage = static_cast<IMaterialInternal*>( MaterialSystem()->FindMaterial( pVar->GetString(), TEXTURE_GROUP_DECAL ) );
-				m_pMaterialPage = m_pMaterialPage->GetRealTimeVersion(); //always work with the realtime material internally
+				m_pMaterialPage = FindMaterialPage( pVar->GetString() );
 			}
 			else if ( !Q_stricmp( pVar->GetName(), "$ModelMaterial" ) )
 			{
-				IMaterialInternal *pMaterial = static_cast<IMaterialInternal*>( MaterialSystem()->FindMaterial( pVar->GetString(), TEXTURE_GROUP_DECAL ) );
-				pMaterial = pMaterial->GetRealTimeVersion(); //always work with the realtime material internally
+				IMaterialInternal *pMaterial = FindMaterialPage( pVar->GetString() );
 				if ( !pMaterial->IsErrorMaterial() )
 				{
 					m_pModelMaterialPage = pMaterial;
@@ -707,8 +786,8 @@ void CMaterialSubRect::SetupMaterialVars( void )
 {
 	if ( !m_pMaterialPage )
 	{
-		DevWarning( 1, "CMaterialSubRect::SetupMaterialVars: Invalid Material Page!\n" );
-		return;
+		Warning( "Subrect material \"%s\" has no $Material\n", GetName() );
+		m_pMaterialPage = g_pErrorMaterial;
 	}
 
 	// Ask the material page for its size, causes precache to occur

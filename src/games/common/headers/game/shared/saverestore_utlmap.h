@@ -40,7 +40,7 @@ public:
 				NULL, 
 				NULL,
 				pKeyDatamap,
-				sizeof(KEY_TYPE),
+				CDatamapFieldSizeDeducer<KEY_TYPE>::FieldSize(),
 			},
 			
 			{
@@ -53,7 +53,7 @@ public:
 				NULL, 
 				NULL,
 				pFieldDatamap,
-				sizeof(FIELD_TYPE),
+				CDatamapFieldSizeDeducer<FIELD_TYPE>::FieldSize(),
 			}
 		};
 		
@@ -105,7 +105,7 @@ public:
 				NULL, 
 				NULL,
 				pKeyDatamap,
-				sizeof(KEY_TYPE),
+				CDatamapFieldSizeDeducer<KEY_TYPE>::FieldSize(),
 			},
 			
 			{
@@ -118,7 +118,7 @@ public:
 				NULL, 
 				NULL,
 				pFieldDatamap,
-				sizeof(FIELD_TYPE),
+				CDatamapFieldSizeDeducer<FIELD_TYPE>::FieldSize(),
 			}
 		};
 		

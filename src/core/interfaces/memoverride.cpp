@@ -899,7 +899,7 @@ void __cdecl WriteMiniDumpOrBreak( int dummy, const char *pchName )
 	{
 		WriteMiniDump();
 		// Call Plat_ExitProcess so we don't continue in a bad state. 
-		TerminateProcess(GetCurrentProcess(), 0);
+		TerminateProcess(GetCurrentProcess(), 100);
 	}
 }
 

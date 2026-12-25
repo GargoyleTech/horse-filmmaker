@@ -39,10 +39,8 @@ static bool SetupPosterView(CViewSetup &view,const PosterTile &tile,
     const double dy=view.m_bOffCenter?view.m_flOffCenterBottom:0;
     const double x=double(tile.dstX)-b,y=double(tile.dstY)-b;
 
-    // MatrixBuildPerspectiveOffCenterX takes bottom-up normalized edge
-    // coordinates. Extending the ray interval directly is equivalent to
-    // padding the full film gate then scaling each tile into that gate.
-    // Do not clamp outside [0,1] or the edge tile will be stretched.
+    // MatrixBuildPerspectiveOffCenterX uses bottom-up normalized coords;
+    // do not clamp outside [0,1] or edge tiles stretch.
     view.m_bRenderToSubrectOfLargerScreen=true;
     view.m_bOffCenter=true;
     view.m_flOffCenterLeft  =float(dx+x/W);

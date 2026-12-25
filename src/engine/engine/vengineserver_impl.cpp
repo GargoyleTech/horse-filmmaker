@@ -44,7 +44,6 @@
 #include "singleplayersharedmemory.h"
 #include "mapreslistgenerator.h"
 #include "sv_steamauth.h"
-#include "loadscreenupdate.h"
 #include "paint.h"
 #include "r_decal.h"
 #include "igame.h"
@@ -1784,7 +1783,6 @@ public:
 
 	void RefreshScreenIfNecessary()
 	{
-		::RefreshScreenIfNecessary();
 	}
 
 private:

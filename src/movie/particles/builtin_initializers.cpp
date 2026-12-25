@@ -2994,6 +2994,8 @@ class C_INIT_RandomSequence : public CParticleInitializerOperatorInstance
 {
 	DECLARE_PARTICLE_OPERATOR( C_INIT_RandomSequence );
 
+	enum { MAX_LISTED_SEQUENCES = 256 };					// the renderers keep sequence numbers in a byte
+
 	uint32 GetWrittenAttributes( void ) const
 	{
 		return PARTICLE_ATTRIBUTE_SEQUENCE_NUMBER_MASK;
@@ -3006,13 +3008,18 @@ class C_INIT_RandomSequence : public CParticleInitializerOperatorInstance
 
 	virtual void InitParams( CParticleSystemDefinition *pDef )
 	{
+		if ( m_bShuffle || m_bLinear )						// these modes use the sequence numbers as indices into nList
+		{
+			m_nSequenceMin = clamp( m_nSequenceMin, 0, MAX_LISTED_SEQUENCES - 1 );
+			m_nSequenceMax = clamp( m_nSequenceMax, m_nSequenceMin, MAX_LISTED_SEQUENCES - 1 );
+		}
 	}
 
 
 	struct SequenceContext_t
 	{
 		int nCurrent;
-		int nList[64];
+		int nList[MAX_LISTED_SEQUENCES];
 	};
 
 	virtual void InitializeContextData( CParticleCollection *pParticles, void *pContext ) const
@@ -4410,9 +4417,10 @@ void C_INIT_SequenceLifeTime::InitNewParticlesScalar(
 			float *dtime = pParticles->GetFloatAttributePtrForWrite( PARTICLE_ATTRIBUTE_LIFE_DURATION, start_p );
 			int nSequence = *flSequence;
 
-			if ( pParticles->m_Sheet()->m_SheetInfo[nSequence].m_flFrameSpan != 0 )
+			float flFrameSpan = GetSheetInfo( pParticles->m_Sheet(), nSequence ).m_flFrameSpan;
+			if ( flFrameSpan != 0 )
 			{
-				*dtime = pParticles->m_Sheet()->m_SheetInfo[nSequence].m_flFrameSpan / m_flFramerate;
+				*dtime = flFrameSpan / m_flFramerate;
 			}
 			else
 			{
@@ -4982,13 +4990,22 @@ void C_INIT_CreateSequentialPath::InitNewParticlesScalar(
 		{
 			nTotalCPCount = m_PathParams.m_nEndControlPointNumber - m_PathParams.m_nStartControlPointNumber;
 		
-			if ( pCtx->m_flCPCount > nTotalCPCount || pCtx->m_flCPCount < m_PathParams.m_nStartControlPointNumber )
+			if ( m_bLoop )
 			{
-				if ( m_bLoop )
+				if ( pCtx->m_flCPCount > m_PathParams.m_nEndControlPointNumber || pCtx->m_flCPCount < m_PathParams.m_nStartControlPointNumber )
 				{
 					pCtx->m_flCPCount -= nTotalCPCount;
+					// A step longer than the whole path would never get back in range
+					if ( pCtx->m_flCPCount > m_PathParams.m_nEndControlPointNumber || pCtx->m_flCPCount < m_PathParams.m_nStartControlPointNumber )
+					{
+						pCtx->m_flCPCount = m_PathParams.m_nStartControlPointNumber;
+					}
 				}
-				else
+			}
+			else
+			{
+				// Existing effects rely on this comparing against the number of CPs when the start isn't 0
+				if ( pCtx->m_flCPCount > nTotalCPCount || pCtx->m_flCPCount < m_PathParams.m_nStartControlPointNumber )
 				{
 					//Flip CP step direction.
 					pCtx->m_flCPStep *= -1;
@@ -7505,10 +7522,10 @@ class C_INIT_InitFromCPSnapshot : public CParticleInitializerOperatorInstance
 		return nMask;
 	}
 
-	virtual void InitParams( CParticleSystemDefinition *pDef, CDmxElement *pElement )
+	virtual void InitParams( CParticleSystemDefinition *pDef )
 	{
-		m_nControlPointNumber = MAX( 0, MIN( MAX_PARTICLE_CONTROL_POINTS-1, m_nControlPointNumber    ) );
-		m_nLocalSpaceCP       = MAX( 0, MIN( MAX_PARTICLE_CONTROL_POINTS-1, m_nLocalSpaceCP          ) );
+		m_nControlPointNumber = MAX(  0, MIN( MAX_PARTICLE_CONTROL_POINTS-1, m_nControlPointNumber    ) );
+		m_nLocalSpaceCP       = MAX( -1, MIN( MAX_PARTICLE_CONTROL_POINTS-1, m_nLocalSpaceCP          ) );
 		// If m_nAttributeToRead is not specified, just ask the snapshot for the written attribute
 		if ( m_nAttributeToRead == -1 )
 			m_nAttributeToRead = m_nAttributeToWrite;

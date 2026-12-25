@@ -1,6 +1,5 @@
-// The retail CDmePuppet samples authored procedural bones after the DMX
-// channels, before eye attachments, bounds, skinning and bone flex drivers.
-// Keep history in the model instance. Renderer callbacks only see matrices.
+// Sample procedural bones after DMX channels, before eyes/bounds/skinning.
+// History lives on the model instance (renderer callbacks only see matrices).
 struct PuppetProcedures {
     struct Spring {int last=INT_MIN;matrix3x4_t local;};
     CJiggleBones simulation;

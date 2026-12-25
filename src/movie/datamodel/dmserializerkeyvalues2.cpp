@@ -15,6 +15,7 @@
 #include "DmElementFramework.h"
 #include "tier1/utlbuffer.h"
 #include <limits.h>
+#include <windows.h>
 
 
 //-----------------------------------------------------------------------------
@@ -143,7 +144,10 @@ void CKeyValues2ErrorStack::Pop()
 void CKeyValues2ErrorStack::Reset( int stackLevel, CUtlSymbolLarge symName )
 {
 	Assert( stackLevel >= 0 && stackLevel < m_errorIndex );
-	m_errorStack[stackLevel] = symName;
+	if ( stackLevel < MAX_ERROR_STACK )
+	{
+		m_errorStack[stackLevel] = symName;
+	}
 }
 
 
@@ -161,9 +165,9 @@ void CKeyValues2ErrorStack::ReportError( const char *pFmt, ... )
 
 	char temp2[2048];
 	Q_snprintf( temp2, sizeof( temp2 ), "%s(%d) : %s\n", m_pFilename, m_nFileLine, temp );
-	Warning( temp2 );
+	Warning( "%s", temp2 );
 
-	for ( int i = 0; i < m_maxErrorIndex; i++ )
+	for ( int i = 0; i < MIN( m_maxErrorIndex, MAX_ERROR_STACK ); i++ )
 	{
 		if ( !m_errorStack[i].IsValid() )
 			continue;
@@ -629,8 +633,10 @@ CDmSerializerKeyValues2::TokenType_t CDmSerializerKeyValues2::ReadToken( CUtlBuf
 	case '\"':
 		// NOTE: The -1 is because peek includes room for the /0
 		nLength = buf.PeekDelimitedStringLength( GetCStringCharConversion(), false ) - 1;
-		if ( (nLength <= 1) || ( *(const char *)buf.PeekGet( nLength - 1 ) != '\"' ))
+		if ( (nLength <= 1) || ( nLength > buf.GetBytesRemaining() ) || ( *(const char *)buf.PeekGet( nLength - 1 ) != '\"' ))
 		{
+			// The length includes the missing quote
+			nLength = MIN( nLength, buf.GetBytesRemaining() );
 			g_KeyValues2ErrorStack.ReportError( "Unexpected EOF in quoted string" );
 			t = TOKEN_INVALID;
 		}
@@ -832,14 +838,15 @@ bool CDmSerializerKeyValues2::UnserializeAttributeValueFromToken( CDmAttribute *
 	// non-delimited buffers. Sucky. There must be a better way of doing this
 	const char *pBuf = (const char*)tokenBuf.Base();
 	int nLength = tokenBuf.TellMaxPut();
-	char *pTemp = (char*)stackalloc( nLength + 1 );
+	CUtlMemory<char> temp; // on the heap, a single value can be larger than the stack
 
 	bool bIsString = ( pAttribute->GetType() == AT_STRING ) || ( pAttribute->GetType() == AT_STRING_ARRAY );
 	if ( !bIsString )
 	{
+		temp.EnsureCapacity( nLength + 1 );
 		nLength = tokenBuf.PeekDelimitedStringLength( GetCStringCharConversion() );
-		tokenBuf.GetDelimitedString( GetCStringCharConversion(), pTemp, nLength + 1 );
-		pBuf = pTemp;
+		tokenBuf.GetDelimitedString( GetCStringCharConversion(), temp.Base(), nLength + 1 );
+		pBuf = temp.Base();
 	}
 	else
 	{
@@ -970,16 +977,15 @@ bool CDmSerializerKeyValues2::UnserializeAttribute( CUtlBuffer &buf,
 		{
 			// Get the attribute value out
 			CUtlCharConversion *pConv = GetCStringCharConversion();
-			int nLength = tokenBuf.PeekDelimitedStringLength( pConv );
-			char *pAttributeValue = (char*)stackalloc( nLength * sizeof(char) );
-			tokenBuf.GetDelimitedString( pConv, pAttributeValue, nLength );
+			char elementId[ 256 ];
+			tokenBuf.GetDelimitedString( pConv, elementId, sizeof( elementId ) );
 
 			// No string? that's ok, it means we have a NULL pointer
-			if ( !pAttributeValue[0] )
+			if ( !elementId[0] )
 				return true;
 
 			DmObjectId_t id;
-			if ( !UniqueIdFromString( &id, pAttributeValue ) )
+			if ( !UniqueIdFromString( &id, elementId ) )
 			{
 				g_KeyValues2ErrorStack.ReportError("Invalid format for element ID encountered for attribute \"%s\"", pAttributeName );
 				return false;
@@ -1179,6 +1185,15 @@ bool CDmSerializerKeyValues2::UnserializeElement( CUtlBuffer &buf, const char *p
 	// Report errors relative to this type name
 	CKeyValues2ErrorContext errorReport( pElementType );
 
+	// Every level of inlined elements takes up 1 to 2 KB of stack
+	ULONG_PTR nStackLow, nStackHigh;
+	GetCurrentThreadStackLimits( &nStackLow, &nStackHigh );
+	if ( (ULONG_PTR)&nStackLow - nStackLow < 128 * 1024 )
+	{
+		g_KeyValues2ErrorStack.ReportError( "Elements are nested too deep!" );
+		return false;
+	}
+
 	TokenType_t token;
 	CUtlBuffer tokenBuf( 0, 0, CUtlBuffer::TEXT_BUFFER );
 	CUtlCharConversion *pConv = GetCStringCharConversion();
@@ -1314,11 +1329,10 @@ bool CDmSerializerKeyValues2::UnserializeElement( CUtlBuffer &buf, DmElementDict
 	}
 
 	CUtlCharConversion* pConv = GetCStringCharConversion();
-	int nLength = tokenBuf.PeekDelimitedStringLength( pConv );
-	char *pTypeName = (char*)stackalloc( nLength * sizeof(char) );
-	tokenBuf.GetDelimitedString( pConv, pTypeName, nLength );
+	char elementType[ 256 ];
+	tokenBuf.GetDelimitedString( pConv, elementType, sizeof( elementType ) );
 
-	return UnserializeElement( buf, pTypeName, pHandle );
+	return UnserializeElement( buf, elementType, pHandle );
 }
 
 			   
@@ -1366,6 +1380,11 @@ bool CDmSerializerKeyValues2::UnserializeElements( CUtlBuffer &buf, DmFileId_t f
 	m_ElementDict.HookUpElementReferences();
 
 	*ppRoot = m_ElementDict.GetElement( m_hRoot );
+	if ( bOk && m_hRoot == ELEMENT_DICT_HANDLE_INVALID )
+	{
+		g_KeyValues2ErrorStack.ReportError( "The file has no elements!" );
+		bOk = false;
+	}
 
 	// mark all unserialized elements as done unserializing, and call Resolve()
 	for ( DmElementDictHandle_t h = m_ElementDict.FirstElement();

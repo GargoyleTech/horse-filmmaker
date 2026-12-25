@@ -91,20 +91,15 @@ static QString createCameraSetData(QByteArray &data,const QString &shotId,const 
             doc.replaceField(src,ch,"fromAttribute",5,doc.text(attr));
             doc.replaceField(src,ch,"fromIndex",2,word(0));
         };
-        // CreateAnimationSet(camera) in ifm.dll (table 0x10f2f6c0) adds these
-        // eight float controls before the transform. AddFloatControlToAnimationSet
-        // widens lo/hi to the current value and drives the camera through a
-        // normalized slider, a "<attr>_rescale" lerp operator and a pass-through
-        // "scaled_<attr>_channel". Existing drivers keep their raw log units.
+        // Adds the eight float controls before the transform using a normalized
+        // slider -> "<attr>_rescale" lerp -> "scaled_<attr>_channel".
         struct LensControl{const char *field;float lo,hi,neutral;bool scaled;};
         static const LensControl lensControls[]={
             {"fieldOfView",10,120,30,true},{"focalDistance",1,200,72,true},
             {"aperture",0,10,.2f,true},{"toneMapScale",.001f,10,.28f,true},
             {"bloomScale",0,10,.28f,true},{"SSAOBias",0,.01f,.0005f,true},
             {"SSAOStrength",0,25,1,true},{"SSAORadius",0,25,15,true}};
-        // g_cameraControlParams has exactly these eight entries. The x64
-        // bloomWidth/eyeSeparation/zeroParallaxDistance sliders are not made
-        // here; existing drivers of those fields stay untouched, as in retail.
+        // Only the eight g_cameraControlParams entries; leave existing drivers untouched.
         auto lensControl=[&](const LensControl &entry)->QString{
             const char *field=entry.field;
             float neutral=entry.neutral,value=float(src.num(cam,field,neutral));

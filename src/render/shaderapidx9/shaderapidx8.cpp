@@ -42,7 +42,6 @@ mat_fullbright 1 doesn't work properly on alpha materials in testroom_standards
 #include "materialsystem/imorph.h"
 #include "colorformatdx8.h"
 #include "texturedx8.h"
-#include "textureheap.h"
 #include <malloc.h>
 #include "interface.h"
 #include "utlrbtree.h"
@@ -77,6 +76,7 @@ mat_fullbright 1 doesn't work properly on alpha materials in testroom_standards
 #include "vtf/vtf.h"
 #include "datacache/idatacache.h"
 #include "renderparm.h"
+#include "../dx11/backend.h"
 #include "tier2/tier2.h"
 #include "materialsystem/deformations.h"
 #include "bitmap/tgawriter.h"
@@ -104,7 +104,6 @@ mat_fullbright 1 doesn't work properly on alpha materials in testroom_standards
 #endif
 
 
-#include "winutils.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -1170,6 +1169,11 @@ public:
 	virtual const Vector &GetToneMappingScaleLinear( void ) const;
 
 	void SetFloatRenderingParameter(int parm_number, float value);					// Rendering Parameter Setters
+	void BindCsm( int modelLayout, int sunIndex, bool addedSun = false );
+	bool NeedsCsmSun( const MeshInstanceData_t &instance ) const;
+	void BindModelCsm( int layout, const MaterialLightingState_t &lights, bool addedSun );
+	void ClearModelCsm();
+	bool m_bModelCsm = false;
 	void SetIntRenderingParameter(int parm_number, int value);						//
 	void SetTextureRenderingParameter(int parm_number, ITexture *pTexture);			//
 	void SetVectorRenderingParameter(int parm_number, Vector const &value);			//
@@ -6217,7 +6221,10 @@ void CShaderAPIDx8::SetIntegerVertexShaderConstant( int var, int const* pVec, in
 
 FORCEINLINE void CShaderAPIDx8::SetPixelShaderConstantInternal( int nStartConst, float const* pValues, int nNumConsts, bool bForce )
 {
-	Assert( nStartConst + nNumConsts <= g_pHardwareConfig->NumPixelShaderConstants() );
+	// The arrays below only have this many registers
+	nNumConsts = MIN( nNumConsts, g_pHardwareConfig->Caps().m_NumPixelShaderConstants - nStartConst );
+	if ( nNumConsts <= 0 )
+		return;
 
 	if ( IsPC() || IsPS3() )
 	{
@@ -6570,8 +6577,12 @@ void CShaderAPIDx8::ExecuteCommandBuffer( uint8 *pCmdBuf )
 //-----------------------------------------------------------------------------
 // Executes a command buffer containing per-instance data
 //-----------------------------------------------------------------------------
+static ConVar sfm_csm_models( "sfm_csm_models", "1", FCVAR_NONE, "Receive map sun shadows on dynamically lit models." );
+
 void CShaderAPIDx8::ExecuteInstanceCommandBuffer( const unsigned char *pCmdBuf, int nInstanceIndex, bool bForceStateSet )
 {
+	// Instances of the same material need not share a lighting state.
+	if ( m_bModelCsm ) ClearModelCsm();
 	if ( !pCmdBuf )
 		return;
 
@@ -6672,6 +6683,27 @@ void CShaderAPIDx8::ExecuteInstanceCommandBuffer( const unsigned char *pCmdBuf, 
 	const unsigned char **pSP = &pReturnStack[ARRAYSIZE(pReturnStack)];
 	const unsigned char *pLastCmd;
 	bool bConstantsChanged = false;
+	// Use the same light count as the shader combo. Keep the extra record
+	// local to this draw, separate from cached lights and ambient data.
+	const bool addedSun = m_DynamicState.m_bLightStateComputed && pInfo->m_bAddCsmSun;
+	const MaterialLightingState_t *lights = instance.m_pLightingState;
+	MaterialLightingState_t augmented;
+	CompiledLightingState_t scratch;
+	CompiledLightingState_t *compiledLights = pCompiledState;
+	if ( addedSun )
+	{
+		augmented = *lights;
+		LightDesc_t &sun = augmented.m_pLocalLightDesc[augmented.m_nLocalLightCount++];
+		// Black by default. Only a successfully bound CSM variant can
+		// supply the color, so fallback shaders cannot light an interior.
+		sun.InitDirectional( VectorRenderingParameters[VECTOR_RENDERPARM_CSM_DIRECTION], vec3_origin );
+		sun.m_Position = vec3_origin;
+		lights = &augmented;
+		compiledLights = &scratch;
+	}
+
+	// Both stages may request lighting. Pixel lighting takes precedence.
+	int csmLighting = -1;
 
 #ifdef _DEBUG
 	uint32 nEncounteredCmd = 0;
@@ -6696,6 +6728,9 @@ void CShaderAPIDx8::ExecuteInstanceCommandBuffer( const unsigned char *pCmdBuf, 
 			{
 				if ( pSP == &pReturnStack[ARRAYSIZE(pReturnStack)] )
 				{
+					if ( csmLighting > 0 && IntRenderingParameters[INT_RENDERPARM_CSM_ENABLED] &&
+						 !IntRenderingParameters[INT_RENDERPARM_CSM_DRAW] && config.nFullbright == 0 )
+						BindModelCsm( csmLighting, *lights, addedSun );
 					if ( bConstantsChanged )
 					{
 						NotifyShaderConstantsChangedInRenderPass();
@@ -6742,13 +6777,14 @@ void CShaderAPIDx8::ExecuteInstanceCommandBuffer( const unsigned char *pCmdBuf, 
 				pCmdBuf += sizeof( int );
 				if ( instance.m_pLightingState )
 				{
-					if ( !pInfo->m_bVertexShaderLocalLightsCompiled )
+					if ( addedSun || !pInfo->m_bVertexShaderLocalLightsCompiled )
 					{
-						CompileVertexShaderLocalLights( pCompiledState, instance.m_pLightingState->m_nLocalLightCount, instance.m_pLightingState );
-						pInfo->m_bVertexShaderLocalLightsCompiled = true;
+						CompileVertexShaderLocalLights( compiledLights, lights->m_nLocalLightCount, lights );
+						if ( !addedSun ) pInfo->m_bVertexShaderLocalLightsCompiled = true;
 					}
 
-					CommitVertexShaderLighting( pCompiledState );
+					CommitVertexShaderLighting( compiledLights );
+					if ( csmLighting < 0 ) csmLighting = 1;
 					bConstantsChanged = true;
 				}
 			}
@@ -6760,13 +6796,14 @@ void CShaderAPIDx8::ExecuteInstanceCommandBuffer( const unsigned char *pCmdBuf, 
 				pCmdBuf += 2 * sizeof( int );
 				if ( instance.m_pLightingState )
 				{
-					if ( !pInfo->m_bPixelShaderLocalLightsCompiled )
+					if ( addedSun || !pInfo->m_bPixelShaderLocalLightsCompiled )
 					{
-						CompilePixelShaderLocalLights( pCompiledState, instance.m_pLightingState->m_nLocalLightCount, instance.m_pLightingState );
-						pInfo->m_bPixelShaderLocalLightsCompiled = true;
+						CompilePixelShaderLocalLights( compiledLights, lights->m_nLocalLightCount, lights );
+						if ( !addedSun ) pInfo->m_bPixelShaderLocalLightsCompiled = true;
 					}
 
-					CommitPixelShaderLighting( nReg, pCompiledState );
+					CommitPixelShaderLighting( nReg, compiledLights );
+					csmLighting = nReg;
 					bConstantsChanged = true;
 				}
 			}
@@ -9812,6 +9849,7 @@ void CShaderAPIDx8::RenderPass( const unsigned char *pInstanceCommandBuffer, int
 	{
 		MeshMgr()->RenderPassWithVertexAndIndexBuffers( pInstanceCommandBuffer );
 	}
+	if ( m_bModelCsm ) ClearModelCsm();
 	m_nCurrentSnapshot = -1;
 }
 
@@ -12188,6 +12226,9 @@ void CShaderAPIDx8::RecomputeAggregateLightingState( )
 	for ( int i = 0; i < m_nRenderInstanceCount; ++i )
 	{
 		const MaterialLightingState_t *pLightingState = m_pRenderInstances[i].m_pLightingState;
+		// Lock the light layout to the combo selected for this batch. The
+		// command buffer may execute again for an overlay or flashlight pass.
+		m_pRenderInstanceInfo[i].m_bAddCsmSun = NeedsCsmSun( m_pRenderInstances[i] );
 		if ( !pLightingState )
 			continue;
 
@@ -12212,7 +12253,8 @@ void CShaderAPIDx8::RecomputeAggregateLightingState( )
 		}
 #endif
 
-		m_DynamicState.m_ShaderLightState.m_nNumLights = MAX( m_DynamicState.m_ShaderLightState.m_nNumLights, pLightingState->m_nLocalLightCount );
+		const int count = pLightingState->m_nLocalLightCount + int( m_pRenderInstanceInfo[i].m_bAddCsmSun );
+		m_DynamicState.m_ShaderLightState.m_nNumLights = MAX( m_DynamicState.m_ShaderLightState.m_nNumLights, count );
 
 	}
 }
@@ -12381,10 +12423,7 @@ int CShaderAPIDx8::OcclusionQuery_GetNumPixelsRendered( ShaderAPIOcclusionQuery_
 #ifdef SFM_NATIVE_FRAME
 	if ( hResult == S_FALSE && s_WaitForFilmQueries )
 	{
-		// Wait only for the requested visibility result, never the entire
-		// device. Bound the wait if a driver stops making progress. New
-		// shaders can take seconds to compile before the query is reached,
-		// and giving up early would leave an old result in the picture.
+		// Wait only for this visibility query, bounded so a hung driver can't stall forever.
 		const double start = Plat_FloatTime();
 		const bool canSleep = SfmDX11FilmPasses() != NULL;
 		for ( int i = 1; ; ++i )
@@ -12771,6 +12810,111 @@ void CShaderAPIDx8::SetIntRenderingParameter( int parm_number, int value )
 	LOCK_SHADERAPI();
 	if ( parm_number < ARRAYSIZE( IntRenderingParameters ))
 		IntRenderingParameters[parm_number] = value;
+
+	if ( parm_number != INT_RENDERPARM_CSM_DRAW || !SfmDX11FilmPasses() )
+		return;
+	if ( !value || !IntRenderingParameters[INT_RENDERPARM_CSM_ENABLED] )
+	{
+		SfmSetDX11Csm( nullptr );
+		return;
+	}
+
+	BindCsm( 0, 0 );
+}
+
+void CShaderAPIDx8::ClearModelCsm()
+{
+	SfmSetDX11Csm( nullptr );
+	m_bModelCsm = false;
+}
+
+bool CShaderAPIDx8::NeedsCsmSun( const MeshInstanceData_t &instance ) const
+{
+	if ( !IntRenderingParameters[INT_RENDERPARM_CSM_ENABLED] || IntRenderingParameters[INT_RENDERPARM_CSM_DRAW] ||
+		 !sfm_csm_models.GetBool() || !instance.m_pLightingState || instance.m_pColorBuffer ||
+		 !m_pMaterial || InFlashlightMode() || ShaderUtil()->GetConfig().nFullbright ||
+		 IntRenderingParameters[INT_RENDERPARM_ENABLE_FIXED_LIGHTING] )
+		return false;
+
+	// The origin still owns the ambient cube and every selected local light.
+	// Don't displace any of them or duplicate an existing directional light.
+	const auto &lights = *instance.m_pLightingState;
+	if ( lights.m_nLocalLightCount >= MATERIAL_MAX_LIGHT_COUNT ||
+		 lights.m_nLocalLightCount >= g_pHardwareConfig->MaxNumLights() ) return false;
+	for ( int i = 0; i < lights.m_nLocalLightCount; ++i )
+		if ( lights.m_pLocalLightDesc[i].m_Type == MATERIAL_LIGHT_DIRECTIONAL ) return false;
+
+	const char *shader = m_pMaterial->GetShaderName();
+	return shader && ( !V_stricmp( shader, "VertexLitGeneric" ) || !V_stricmp( shader, "Teeth" ) ||
+		!V_stricmp( shader, "Eyes" ) || !V_stricmp( shader, "EyeRefract" ) );
+}
+
+void CShaderAPIDx8::BindModelCsm( int layout, const MaterialLightingState_t &lights, bool addedSun )
+{
+	if ( !sfm_csm_models.GetBool() || InFlashlightMode() ) return;
+	if ( layout != 1 && layout != 13 && layout != 20 ) return;
+
+	const Vector &sun = VectorRenderingParameters[VECTOR_RENDERPARM_CSM_DIRECTION];
+	for ( int i = 0; i < lights.m_nLocalLightCount && i < 4; ++i )
+	{
+		const LightDesc_t &light = lights.m_pLocalLightDesc[i];
+		if ( light.m_Type == MATERIAL_LIGHT_DIRECTIONAL && DotProduct( light.m_Direction, sun ) > 0.995f )
+		{
+			BindCsm( layout, i, addedSun );
+			return;
+		}
+	}
+}
+
+void CShaderAPIDx8::BindCsm( int modelLayout, int sunIndex, bool addedSun )
+{
+	SfmCsmState state{};
+	state.modelLayout = modelLayout;
+	state.params[3] = float( sunIndex );
+
+	// Use the original vertex shader's clip position, after all morphs and
+	// bone transforms. Fold clip-to-world into each world-to-shadow matrix.
+	D3DXMATRIX inverseTranspose;
+	if ( modelLayout )
+	{
+		D3DXMATRIX vp = GetTransform( MATERIAL_VIEW ) * GetProjectionMatrix();
+		D3DXMATRIX clipToWorld;
+		if ( !D3DXMatrixInverse( &clipToWorld, nullptr, &vp ) ) return;
+		// D3DX uses row vectors. The cascade matrices use column vectors.
+		D3DXMatrixTranspose( &inverseTranspose, &clipToWorld );
+	}
+	for ( int i = 0; i < 3; ++i )
+	{
+		ITexture *texture = TextureRenderingParameters[TEXTURE_RENDERPARM_CSM_FIRST + i];
+		if ( !texture ) return;
+		auto handle = g_pShaderUtil->GetShaderAPITextureBindHandle( texture, 0, 0 );
+		if ( handle == INVALID_SHADERAPI_TEXTURE_HANDLE ) return;
+		state.depth[i] = GetD3DTexture( handle );
+		if ( !state.depth[i] ) return;
+		for ( int col = 0; col < 4; ++col )
+			for ( int row = 0; row < 3; ++row )
+				state.worldToTexture[i][row][col] = VectorRenderingParameters[VECTOR_RENDERPARM_CSM_FIRST + i*4 + col][row];
+		state.worldToTexture[i][3][3] = 1;
+		if ( modelLayout )
+		{
+			D3DXMATRIX shadow, combined;
+			memcpy( &shadow, state.worldToTexture[i], sizeof( shadow ) );
+			combined = shadow * inverseTranspose;
+			memcpy( state.worldToTexture[i], &combined, sizeof( combined ) );
+		}
+	}
+	const Vector &settings = VectorRenderingParameters[VECTOR_RENDERPARM_CSM_SETTINGS];
+	// The map color includes a factor of three for the lightmap bump basis.
+	const float scale = modelLayout ? 3.f : GetLightMapScaleFactor();
+	for ( int i = 0; i < 3; ++i )
+		state.sun[i] = VectorRenderingParameters[VECTOR_RENDERPARM_CSM_SUN][i] / scale;
+	state.sun[3] = settings.x;
+	state.params[0] = settings.y;
+	state.params[1] = settings.z;
+	// Model shaders use a negative source flag for a sun absent from the cache.
+	state.params[2] = modelLayout ? -float( addedSun ) : float( IntRenderingParameters[INT_RENDERPARM_CSM_ENABLED] == 1 );
+	SfmSetDX11Csm( &state );
+	m_bModelCsm = modelLayout != 0;
 }
 
 void CShaderAPIDx8::SetTextureRenderingParameter( int parm_number, ITexture *pTexture )

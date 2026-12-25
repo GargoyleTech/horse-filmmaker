@@ -172,7 +172,10 @@ void CNeurotoxinCountdown::SetTransmit( CCheckTransmitInfo *pInfo, bool bAlways 
 	for ( int i=0; i < m_hScreens.Count(); i++ )
 	{
 		CVGuiScreen *pScreen = m_hScreens[i].Get();
-		pScreen->SetTransmit( pInfo, bAlways );
+		if ( pScreen )
+		{
+			pScreen->SetTransmit( pInfo, bAlways );
+		}
 	}
 }
 
@@ -213,6 +216,9 @@ void CNeurotoxinCountdown::ScreenVisible( bool bVisible )
 	for ( int iScreen = 0; iScreen < m_hScreens.Count(); ++iScreen )
 	{
 		CVGuiScreen *pScreen = m_hScreens[ iScreen ].Get();
+		if ( !pScreen )
+			continue;
+
 		if ( bVisible )
 			pScreen->RemoveEffects( EF_NODRAW );
 		else
@@ -312,7 +318,7 @@ void CNeurotoxinCountdown::RestoreControlPanels( void )
 
 		CVGuiScreen *pScreen = (CVGuiScreen *)gEntList.FindEntityByClassname( NULL, pScreenClassname );
 
-		while ( ( pScreen && pScreen->GetOwnerEntity() != this ) || Q_strcmp( pScreen->GetPanelName(), pScreenName ) != 0 )
+		while ( pScreen && ( pScreen->GetOwnerEntity() != this || Q_strcmp( pScreen->GetPanelName(), pScreenName ) != 0 ) )
 		{
 			pScreen = (CVGuiScreen *)gEntList.FindEntityByClassname( pScreen, pScreenClassname );
 		}

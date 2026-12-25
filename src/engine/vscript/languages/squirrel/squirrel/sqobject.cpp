@@ -164,6 +164,7 @@ bool SQGenerator::Resume(SQVM *v,SQInteger target)
 	if(_state==eDead){ v->Raise_Error(_SC("resuming dead generator")); return false; }
 	if(_state==eRunning){ v->Raise_Error(_SC("resuming active generator")); return false; }
 	SQInteger prevtop=v->_top-v->_stackbase;
+	sq_reservestack(v,size + (_funcproto(_ci._closure._unVal.pClosure->_function)->_stacksize<<1));
 	PUSH_CALLINFO(v,_ci);
 	SQInteger oldstackbase=v->_stackbase;
 	v->_stackbase = v->_top;
@@ -172,12 +173,15 @@ bool SQGenerator::Resume(SQVM *v,SQInteger target)
 	v->ci->_vargs.size = (unsigned short)_vargsstack.size();
 	
 	for(SQInteger i=0;i<_ci._etraps;i++) {
-		v->_etraps.push_back(_etraps.top());
+		SQExceptionTrap et = _etraps.top();
 		_etraps.pop_back();
+		et._stacksize += v->_stackbase - et._stackbase;
+		et._stackbase = v->_stackbase;
+		v->_etraps.push_back(et);
 	}
 	for(SQInteger n =0; n<size; n++) {
 		v->_stack[v->_stackbase+n] = _stack._vals[n];
-		_stack._vals[0] = _null_;
+		_stack._vals[n] = _null_;
 	}
 	while(_vargsstack.size()) {
 		v->_vargsstack.push_back(_vargsstack.back());
@@ -486,104 +490,111 @@ bool SQFunctionProto::Load(SQVM *v,SQUserPointer up,SQREADFUNC read,SQObjectPtr 
 
 #ifndef NO_GARBAGE_COLLECTOR
 
-#define START_MARK() 	if(!(_uiRef&MARK_FLAG)){ \
-		_uiRef|=MARK_FLAG;
-
-#define END_MARK() RemoveFromChain(&_sharedstate->_gc_chain, this); \
-		AddToChain(chain, this); }
-
-void SQVM::Mark(SQCollectable **chain)
+// Data can be nested in any depth, so marking an object doesn't mark its contents. CollectGarbage does that later.
+void SQCollectable::Mark(SQCollectable **chain)
 {
-	START_MARK()
-		SQSharedState::MarkObject(_lasterror,chain);
-		SQSharedState::MarkObject(_errorhandler,chain);
-		SQSharedState::MarkObject(_debughook,chain);
-		SQSharedState::MarkObject(_roottable, chain);
-		SQSharedState::MarkObject(temp_reg, chain);
-		for(SQUnsignedInteger i = 0; i < _stack.size(); i++) SQSharedState::MarkObject(_stack[i], chain);
-		for(SQUnsignedInteger j = 0; j < _vargsstack.size(); j++) SQSharedState::MarkObject(_vargsstack[j], chain);
-		for(SQInteger k = 0; k < _callsstacksize; k++) SQSharedState::MarkObject(_callsstack[k]._closure, chain);
-	END_MARK()
+	if(_uiRef&MARK_FLAG) return;
+	_uiRef|=MARK_FLAG;
+	RemoveFromChain(&_sharedstate->_gc_chain, this);
+	AddToChain(chain, this);
 }
 
-void SQArray::Mark(SQCollectable **chain)
+// Destroying an object releases its contents. The outermost release also destroys what is nested too deep for that.
+#define MAX_NESTED_RELEASES 200
+
+void SQCollectable::Release()
 {
-	START_MARK()
-		SQInteger len = _values.size();
-		for(SQInteger i = 0;i < len; i++) SQSharedState::MarkObject(_values[i], chain);
-	END_MARK()
-}
-void SQTable::Mark(SQCollectable **chain)
-{
-	START_MARK()
-		if(_delegate) _delegate->Mark(chain);
-		SQInteger len = _numofnodes;
-		for(SQInteger i = 0; i < len; i++){
-			SQSharedState::MarkObject(_nodes[i].key, chain);
-			SQSharedState::MarkObject(_nodes[i].val, chain);
-		}
-	END_MARK()
+	SQSharedState *ss = _sharedstate;
+	if(ss->_nreleases >= MAX_NESTED_RELEASES) {
+		RemoveFromChain(&ss->_gc_chain, this);
+		AddToChain(&ss->_release_chain, this);
+		return;
+	}
+	ss->_nreleases++;
+	Destroy();
+	while(ss->_nreleases == 1 && ss->_release_chain) {
+		SQCollectable *o = ss->_release_chain;
+		RemoveFromChain(&ss->_release_chain, o);
+		AddToChain(&ss->_gc_chain, o);
+		o->Release();
+	}
+	ss->_nreleases--;
 }
 
-void SQClass::Mark(SQCollectable **chain)
+void SQVM::MarkContents(SQCollectable **chain)
 {
-	START_MARK()
-		_members->Mark(chain);
-		if(_base) _base->Mark(chain);
-		SQSharedState::MarkObject(_attributes, chain);
-		for(SQUnsignedInteger i =0; i< _defaultvalues.size(); i++) {
-			SQSharedState::MarkObject(_defaultvalues[i].val, chain);
-			SQSharedState::MarkObject(_defaultvalues[i].attrs, chain);
-		}
-		for(SQUnsignedInteger j =0; j< _methods.size(); j++) {
-			SQSharedState::MarkObject(_methods[j].val, chain);
-			SQSharedState::MarkObject(_methods[j].attrs, chain);
-		}
-		for(SQUnsignedInteger k =0; k< _metamethods.size(); k++) {
-			SQSharedState::MarkObject(_metamethods[k], chain);
-		}
-	END_MARK()
+	SQSharedState::MarkObject(_lasterror,chain);
+	SQSharedState::MarkObject(_errorhandler,chain);
+	SQSharedState::MarkObject(_debughook,chain);
+	SQSharedState::MarkObject(_roottable, chain);
+	SQSharedState::MarkObject(temp_reg, chain);
+	for(SQUnsignedInteger i = 0; i < _stack.size(); i++) SQSharedState::MarkObject(_stack[i], chain);
+	for(SQUnsignedInteger j = 0; j < _vargsstack.size(); j++) SQSharedState::MarkObject(_vargsstack[j], chain);
+	for(SQInteger k = 0; k < _callsstacksize; k++) SQSharedState::MarkObject(_callsstack[k]._closure, chain);
 }
 
-void SQInstance::Mark(SQCollectable **chain)
+void SQArray::MarkContents(SQCollectable **chain)
 {
-	START_MARK()
-		_class->Mark(chain);
-		SQUnsignedInteger nvalues = _class->_defaultvalues.size();
-		for(SQUnsignedInteger i =0; i< nvalues; i++) {
-			SQSharedState::MarkObject(_values[i], chain);
-		}
-	END_MARK()
+	SQInteger len = _values.size();
+	for(SQInteger i = 0;i < len; i++) SQSharedState::MarkObject(_values[i], chain);
+}
+void SQTable::MarkContents(SQCollectable **chain)
+{
+	if(_delegate) _delegate->Mark(chain);
+	SQInteger len = _numofnodes;
+	for(SQInteger i = 0; i < len; i++){
+		SQSharedState::MarkObject(_nodes[i].key, chain);
+		SQSharedState::MarkObject(_nodes[i].val, chain);
+	}
 }
 
-void SQGenerator::Mark(SQCollectable **chain)
+void SQClass::MarkContents(SQCollectable **chain)
 {
-	START_MARK()
-		for(SQUnsignedInteger i = 0; i < _stack.size(); i++) SQSharedState::MarkObject(_stack[i], chain);
-		for(SQUnsignedInteger j = 0; j < _vargsstack.size(); j++) SQSharedState::MarkObject(_vargsstack[j], chain);
-		SQSharedState::MarkObject(_closure, chain);
-	END_MARK()
+	_members->Mark(chain);
+	if(_base) _base->Mark(chain);
+	SQSharedState::MarkObject(_attributes, chain);
+	for(SQUnsignedInteger i =0; i< _defaultvalues.size(); i++) {
+		SQSharedState::MarkObject(_defaultvalues[i].val, chain);
+		SQSharedState::MarkObject(_defaultvalues[i].attrs, chain);
+	}
+	for(SQUnsignedInteger j =0; j< _methods.size(); j++) {
+		SQSharedState::MarkObject(_methods[j].val, chain);
+		SQSharedState::MarkObject(_methods[j].attrs, chain);
+	}
+	for(SQUnsignedInteger k =0; k< _metamethods.size(); k++) {
+		SQSharedState::MarkObject(_metamethods[k], chain);
+	}
 }
 
-void SQClosure::Mark(SQCollectable **chain)
+void SQInstance::MarkContents(SQCollectable **chain)
 {
-	START_MARK()
-		for(SQUnsignedInteger i = 0; i < _outervalues.size(); i++) SQSharedState::MarkObject(_outervalues[i], chain);
-		for(SQUnsignedInteger i = 0; i < _defaultparams.size(); i++) SQSharedState::MarkObject(_defaultparams[i], chain);
-	END_MARK()
+	_class->Mark(chain);
+	SQUnsignedInteger nvalues = _class->_defaultvalues.size();
+	for(SQUnsignedInteger i =0; i< nvalues; i++) {
+		SQSharedState::MarkObject(_values[i], chain);
+	}
 }
 
-void SQNativeClosure::Mark(SQCollectable **chain)
+void SQGenerator::MarkContents(SQCollectable **chain)
 {
-	START_MARK()
-		for(SQUnsignedInteger i = 0; i < _outervalues.size(); i++) SQSharedState::MarkObject(_outervalues[i], chain);
-	END_MARK()
+	for(SQUnsignedInteger i = 0; i < _stack.size(); i++) SQSharedState::MarkObject(_stack[i], chain);
+	for(SQUnsignedInteger j = 0; j < _vargsstack.size(); j++) SQSharedState::MarkObject(_vargsstack[j], chain);
+	SQSharedState::MarkObject(_closure, chain);
 }
 
-void SQUserData::Mark(SQCollectable **chain){
-	START_MARK()
-		if(_delegate) _delegate->Mark(chain);
-	END_MARK()
+void SQClosure::MarkContents(SQCollectable **chain)
+{
+	for(SQUnsignedInteger i = 0; i < _outervalues.size(); i++) SQSharedState::MarkObject(_outervalues[i], chain);
+	for(SQUnsignedInteger i = 0; i < _defaultparams.size(); i++) SQSharedState::MarkObject(_defaultparams[i], chain);
+}
+
+void SQNativeClosure::MarkContents(SQCollectable **chain)
+{
+	for(SQUnsignedInteger i = 0; i < _outervalues.size(); i++) SQSharedState::MarkObject(_outervalues[i], chain);
+}
+
+void SQUserData::MarkContents(SQCollectable **chain){
+	if(_delegate) _delegate->Mark(chain);
 }
 
 void SQCollectable::UnMark() { _uiRef&=~MARK_FLAG; }

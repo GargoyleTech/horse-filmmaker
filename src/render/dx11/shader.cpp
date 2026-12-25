@@ -1,4 +1,5 @@
 #include "shader.h"
+#include "csm.h"
 #include <atomic>
 #include <cstdio>
 #include <sstream>
@@ -145,6 +146,16 @@ struct Raster {
     float4 t8:TEXCOORD8; float4 t9:TEXCOORD9;
     float4 d0:COLOR0; float4 d1:COLOR1;
     float4 fog:FOG;
+#ifdef SFM_CSM
+    float3 world:TEXCOORD10;
+#elif defined(SFM_CSM_MODEL)
+    float4 csmClip:TEXCOORD10;
+#ifdef SFM_CSM_VERTEX
+    float4 noSun0:TEXCOORD11;
+    float4 noSun1:TEXCOORD12;
+    float3 noSunDiffuse:TEXCOORD13;
+#endif
+#endif
 };
 bool alphaPass(float a) {
     switch(alphaFunc) {
@@ -158,9 +169,8 @@ bool alphaPass(float a) {
     default: return true;
     }
 }
-// Source's D3D9 environment maps clamp filtering to each face. D3D11
-// normally blends across the edge, including on the small, rough mips.
-// Derive LOD from the original direction and clamp each mip independently.
+// D3D9 cubemaps clamp per face; D3D11 blends across edges.
+// Derive LOD from the original vector and clamp each mip independently.
 float3 boundedCube(float3 d,float size) {
     float3 a=abs(d);
     float m=max(max(a.x,a.y),a.z);
@@ -233,7 +243,18 @@ struct Translator {
         switch (kind) {
         case D3DSPR_TEMP: return "r"+i;
         case D3DSPR_INPUT: return bc.vertex ? "v"+i : "io."+(bc.major==2 ? "d"+i : in[n%16]);
-        case D3DSPR_CONST: return "c["+i+relative+"]";
+        case D3DSPR_CONST: {
+            string data="c["+i+relative+"]";
+            if (bc.vertex && (options&CsmVertex) && n<47 &&
+                (!relative.empty() || (n>=27 && (n-27)%5==0)))
+                return "vertexLight("+data+","+i+relative+",removeSun)";
+            if (!bc.vertex && (options&(CsmPixel13|CsmPixel20))) {
+                UINT base=(options&CsmPixel13) ? 13 : 20;
+                if (n>=base && n<base+6)
+                    return "shadowLight("+data+","+to_string(n-base)+",csmSample.a)";
+            }
+            return data;
+        }
         case D3DSPR_CONSTINT: return "float4(ci["+i+"])";
         case D3DSPR_CONSTBOOL: return "float(cb["+to_string(n/4)+"]["+to_string(n%4)+"]).xxxx";
         case D3DSPR_ADDR: return bc.vertex ? "a0" : "io.t"+i;
@@ -298,6 +319,8 @@ struct Translator {
         } else if ((inst&0xffff)==D3DSIO_TEXLDL || bc.vertex) fetch=".SampleLevel("+a+","+coord+".w)";
         else if (inst & D3DSI_TEXLD_BIAS) fetch=".SampleBias("+a+","+coord+".w)";
         else fetch=".Sample("+a+")";
+        if (!bc.vertex && (options&CsmLightmap) && n==1)
+            return "shadowLightmap("+obj+fetch+",csmSample)"+swizzle(s);
         return obj+fetch+swizzle(s);
     }
 
@@ -397,7 +420,16 @@ struct Translator {
         for (auto p=bc.tokens.data()+1; *p!=D3DSIO_END && !failed; p+=1+length(*p)) instruction(p);
         if (failed) return {};
         std::ostringstream h;
+        if (options&CsmLightmap) h<<"#define SFM_CSM 1\n";
+        if (options&CsmModel) h<<"#define SFM_CSM_MODEL 1\n";
+        if (options&CsmVertex) h<<"#define SFM_CSM_VERTEX 1\n";
         h<<common<<header.str();
+        if (!bc.vertex && (options&(CsmLightmap|CsmModel)))
+            h<<"#define CSM_SAMPLER s"<<csmSamplerSlot(bc.samplerMask)<<"\n"<<csmShader;
+        if (bc.vertex && (options&CsmVertex)) {
+            // The five-register light records begin at VERTEX_SHADER_LIGHTS.
+            h<<csmVertexLight;
+        }
         for (UINT i=0;i<16;++i) {
             UINT bit=1u<<i;
             if (!(bc.samplerMask & bit)) continue;
@@ -405,6 +437,7 @@ struct Translator {
             h<<kind<<(comparison&bit ? "<float>" : "<float4>")<<" tex"<<i<<":register(t"<<i<<");\n"
              <<(comparison&bit ? "SamplerComparisonState" : "SamplerState")<<" samp"<<i<<":register(s"<<i<<");\n";
         }
+        const char *clipArgs=options&ClipPlanes ? ", out float4 clip0:SV_ClipDistance0, out float2 clip1:SV_ClipDistance1" : "";
         if (bc.vertex) {
             std::ostringstream assignments;
             h<<"struct Input {\n";
@@ -420,8 +453,10 @@ struct Translator {
                 h<<(sign?"int4":uns?"uint4":"float4")<<" a"<<i<<":ATTR"<<i<<";\n";
                 assignments<<"float4 v"<<i<<"=vin.a"<<i<<(e->Type==D3DDECLTYPE_D3DCOLOR?".bgra":"")<<";\n";
             }
-            h<<"};\nRaster main(Input vin"<<(options&ClipPlanes ? ", out float4 clip0:SV_ClipDistance0, out float2 clip1:SV_ClipDistance1" : "")
-             <<") {\nRaster io=(Raster)0; io.fog=1; float4 pointSize=1;\n"<<assignments.str();
+            h<<"};\n";
+            if (options&CsmVertex) h<<"Raster evaluate(Input vin, bool removeSun";
+            else h<<"Raster main(Input vin"<<clipArgs;
+            h<<") {\nRaster io=(Raster)0; io.fog=1; float4 pointSize=1;\n"<<assignments.str();
         } else {
             h<<"void main(Raster io, bool front:SV_IsFrontFace";
             for (UINT i=0;i<4;++i) if (targets&(1u<<i)) h<<",out float4 col"<<i<<":SV_Target"<<i;
@@ -431,9 +466,35 @@ struct Translator {
         }
         h<<"float4 pred=0,a0=0,aL=0;\n";
         for (int i=0;i<32;++i) h<<"float4 r"<<i<<"=0;\n";
+        if (options&CsmLightmap) {
+            if (bc.vertex) {
+                // Source VERTEX_SHADER_MODEL, the current affine brush transform.
+                for (UINT i=0;i<16;++i) if ((bc.inputMask&(1u<<i)) && bc.inputs[i]==D3DDECLUSAGE_POSITION) {
+                    h<<"float4 localPos=float4(v"<<i<<".xyz,1);\n"
+                       "io.world=float3(dot(c[58],localPos),dot(c[59],localPos),dot(c[60],localPos));\n";
+                    break;
+                }
+            } else h<<"float4 csmSample=sampleCascades(float4(io.world,1));\n";
+        }
+        if (!bc.vertex && (options&CsmModel)) {
+            h<<"float4 csmSample=sampleCascades(io.csmClip);\n";
+            if (options&CsmVertex)
+                h<<"io.d0.rgb=lerp(io.noSun0.rgb,io.d0.rgb,csmSample.a);\n"
+                   "io.d1.rgb=lerp(io.noSun1.rgb,io.d1.rgb,csmSample.a);\n"
+                   "io.t6.rgb=lerp(io.noSunDiffuse,io.t6.rgb,csmSample.a);\n";
+        }
         h<<body.str();
+        if (!bc.vertex && (options&(CsmLightmap|CsmModel)))
+            h<<"if(csmParams.y==2) color0.rgb=csmSample.rgb; if(csmParams.y==3) color0.rgb=csmSample.aaa;\n";
         if (bc.vertex) {
             if (bc.major<3) h<<"io.d0=saturate(io.d0); io.d1=saturate(io.d1);\n";
+            // VertexLitGeneric uses TEXCOORD6 for diffuse, older shaders use COLOR.
+            // Interpolate both endpoints per pixel without disturbing other outputs.
+            if (options&CsmVertex)
+                h<<"return io;\n}\nRaster main(Input vin"<<clipArgs<<") {\n"
+                   "Raster io=evaluate(vin,false), dark=evaluate(vin,true);\n"
+                   "io.noSun0=dark.d0; io.noSun1=dark.d1; io.noSunDiffuse=dark.t6.rgb;\n";
+            if (options&CsmModel) h<<"io.csmClip=io.pos;\n";
             for (int i=0;i<6 && options&ClipPlanes;++i)
                 h<<"clip"<<i/4<<"["<<i%4<<"]=(clipMask & "<<(1<<i)<<")?dot(io.pos,plane["<<i<<"]):1;\n";
             h<<"return io;\n";
@@ -460,16 +521,16 @@ Program *Bytecode::select(Owner owner, const Declaration *decl, UINT comparison,
     comparison &= samplerMask;
     uint64_t key = comparison | uint64_t(options)<<16;
     if (vertex) {
-        auto known=byDeclaration.find(decl->id<<1 | (options!=0));
+        auto known=byDeclaration.find(decl->id<<8 | options);
         if (known!=byDeclaration.end()) return known->second;
-        key=uint64_t(options!=0)<<63;
+        key=uint64_t(options)<<48;
         for (UINT i=0;i<16;++i) {
             if (!(inputMask&(1u<<i))) continue;
             auto e=decl->find(inputs[i]);
             UINT kind = !e ? 1 : e->Type==D3DDECLTYPE_D3DCOLOR ? 2 :
                 e->Type==D3DDECLTYPE_UBYTE4 || e->Type==D3DDECLTYPE_UDEC3 ? 3 :
                 e->Type==D3DDECLTYPE_SHORT2 || e->Type==D3DDECLTYPE_SHORT4 ? 4 : 0;
-            key|=uint64_t(kind)<<(4*i);
+            key|=uint64_t(kind)<<(3*i);
         }
     }
     auto it=variants.try_emplace(key);
@@ -494,7 +555,7 @@ Program *Bytecode::select(Owner owner, const Declaration *decl, UINT comparison,
         shaderCost.seconds+=double(ended.QuadPart-began.QuadPart)/frequency.QuadPart;
     }
     auto result = program.vs || program.ps ? &program : nullptr;
-    if (vertex && result) byDeclaration[decl->id<<1 | (options!=0)] = result;
+    if (vertex && result) byDeclaration[decl->id<<8 | options] = result;
     return result;
 }
 } // namespace dx11

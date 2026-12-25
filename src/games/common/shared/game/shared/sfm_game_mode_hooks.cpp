@@ -131,11 +131,7 @@ void SfmLoadAllSoundScripts()
 	}
 }
 
-//-----------------------------------------------------------------------------
-// Portal 2 and HL2 read every particles/particles_manifest.txt on the GAME path, lowest
-// priority first, so a name defined twice resolves to the higher row's copy, and before each
-// .pcf the copies of it a higher row hides, so the systems only those define exist too.
-//-----------------------------------------------------------------------------
+// Load all particle manifests (lowest-first) plus shadowed .pcf copies.
 void CSfmGameModeHooks::GetParticleManifests( CUtlVector< CUtlString > &files )
 {
 	GetAllParticleManifests( files );
@@ -148,15 +144,13 @@ void CSfmGameModeHooks::OnSoundEmitterInit()
 	SfmLoadAllSoundScripts();
 }
 
-// Constant-initialised (no constructor code runs), so g_pSfmGameModeHooks is valid before any
-// dynamic initialiser of this DLL, including a game tree's registration object.
+// Constant-initialized so g_pSfmGameModeHooks is valid before dynamic init.
 static CSfmGameModeHooks s_DefaultGameModeHooks;
 ISfmGameModeHooks *g_pSfmGameModeHooks = &s_DefaultGameModeHooks;
 
 void SfmSetGameModeHooks( ISfmGameModeHooks *pHooks )
 {
-	// One game tree registers once per DLL. A second registration would make the result depend
-	// on static initialisation order.
+	// One registration per DLL.
 	Assert( g_pSfmGameModeHooks == &s_DefaultGameModeHooks || !pHooks );
 	g_pSfmGameModeHooks = pHooks ? pHooks : &s_DefaultGameModeHooks;
 }
@@ -197,8 +191,7 @@ static const char *const s_pszHookCallNames[ SFM_HOOK_CALL_COUNT ] =
 extern "C" __declspec( dllexport ) void SfmGameModeHooksReport( const char *pszWhen )
 {
 	ISfmGameModeHooks *pHooks = SfmGameModeHooks();
-	// What the default reads (every particles_manifest.txt, plus the .pcf copies a higher row
-	// hides), to compare the game's list with.
+	// Default manifest list for comparison with this game's list.
 	CUtlVector< CUtlString > all;
 	GetAllParticleManifests( all );
 	SfmAddShadowedParticleFiles( all );
@@ -222,8 +215,7 @@ extern "C" __declspec( dllexport ) void SfmGameModeHooksReport( const char *pszW
 		pHooks->ShouldDrawDropdownConsole() ? 1 : 0, pHooks->WantsPaintmapRender() ? 1 : 0,
 		g_nSfmSoundOriginsAdded, g_nSfmItemTintsRecorded, g_nSfmLastItemTint,
 		g_nSfmViewModelEventsRemapped, szFired );
-	// Burn overlay of a TF player skin as an unbound (puppet) draw sees it: BurnLevel writes 0 at
-	// Init, so the VMT's $detailblendfactor .01 never shows. -1 when the material is not available.
+	// BurnLevel writes 0 at Init, overriding the VMT's $detailblendfactor. -1 if missing.
 	float flBurnBlend = -1.0f;
 	IMaterial *pScout = materials->FindMaterial( "models/player/scout/scout_red", TEXTURE_GROUP_MODEL, false );
 	if ( pScout && !pScout->IsErrorMaterial() )

@@ -132,10 +132,8 @@ static void RegisterSoundEditor(CDmeFilmClip *film){
     QtTrackHost({draft,&film->GetId(),group?&group->GetId():nullptr,narration?&narration->GetId():nullptr,AttachTrack,DetachTrack});
 }
 
-// PreviewSelectedSoundClips_175800 (lines 126-146) calls TriggerTempEnt on
-// every DmeGameTempEnt targeted by a selected channels clip. Queue element
-// handles; the render thread fires them at the next ApplyScene, with the
-// values evaluated for the current frame, then clears the queue.
+// Queues DmeGameTempEnt handles targeted by selected channels clips;
+// the render thread fires them on the next ApplyScene, then clears the queue.
 static std::vector<DmElementHandle_t> previewTempEnts;
 void QtPreviewTempEnts(void *const *clips,int count){
     for(int i=0;clips && i<count;++i){

@@ -1,5 +1,4 @@
-// Re-resolve by object ID for undo and adjustment reload. Handles are only
-// used to pick a value from the active inspection tree.
+// Re-resolve by object ID for undo/reload; handles only pick from the active tree.
 static CDmElement *FieldOwner(void *film,int handle,const void *guid){
     auto h=DmElementHandle_t(handle);
     if(guid){
@@ -59,8 +58,7 @@ static bool AccessField(void *film,int handle,const void *guid,const char *name,
             if(array)CDmrGenericArray(a).Set(index,kind,value);
             else a->SetValue(kind,value);
         }
-        // Render settings edits re-run ResolveRenderSettings (session.inl),
-        // as retail does after a property refresh (moviedoc.cpp:3124).
+        // Render settings edits re-run ResolveRenderSettings (session.inl).
         if(!array && (!strcmp(name,"lightAverage") || !strcmp(name,"modelLod")) &&
            root->HasAttribute("ProgressiveRefinement"))
             ResolveRenderSettings(root);
@@ -149,10 +147,8 @@ bool QtElementNeverCopy(const void *guid,const char *field){
     auto a=element->GetAttribute(field);
     return a && a->IsFlagSet(FATTRIB_NEVERCOPY);
 }
-// Retail CQPropertyEditorTreeView::OnAddItem (propeditor_r8.cpp:291) appends
-// to any array attribute, including external ones such as CDmeFilmClip's
-// convars/concommands (CDmaStringArray::Init adds them FATTRIB_EXTERNAL).
-// FATTRIB_EXTERNAL only blocks rename/remove (canrename_12c850.cpp).
+// Appends to any array attribute, including FATTRIB_EXTERNAL ones
+// (which only blocks rename/remove).
 bool QtResizableArray(void *film,int owner,const char *name,FieldData &out){
     auto root=FieldOwner(film,owner,nullptr);
     auto a=root && name?root->GetAttribute(name):nullptr;
@@ -177,8 +173,7 @@ static void InspectElement(int handle,const char *array,int offset,ElementRow se
             if(type==AT_ELEMENT){link(name,a->GetValueElement<CDmElement>());continue;}
             int count=-1;text[0]=0;
             if(IsArrayType(type))count=CDmrGenericArrayConst(a).Count();
-            // Retail Slot44_12e8b0: "%1 Byte(s)" for binary. The "4x4 matrix"
-            // placeholder is applied by addField, which keeps the real value.
+            // "%1 Byte(s)" for binary; "4x4 matrix" placeholder keeps the real value in addField.
             else if(type==AT_VOID){
                 const int length=a->GetValue<CUtlBinaryBlock>().Length();
                 sprintf_s(text,length==1?"%d Byte":"%d Bytes",length);

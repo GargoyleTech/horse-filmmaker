@@ -128,7 +128,8 @@ CDmeEditorAttributeInfo *CBaseAttributePanel::GetEditorInfo()
 //-----------------------------------------------------------------------------
 bool CBaseAttributePanel::HasAttribute() const
 {
-	return GetPanelElement()->HasAttribute( m_szAttributeName );
+	const CDmElement *pElement = GetPanelElement();
+	return pElement && pElement->HasAttribute( m_szAttributeName );
 }
 
 
@@ -185,13 +186,18 @@ void CBaseAttributePanel::ApplySchemeSettings( IScheme *pScheme )
 //-----------------------------------------------------------------------------
 void CBaseAttributePanel::SetAttributeValueFromString( const char *pString )
 {
+	// The element can be deleted while the panel is still up
+	CDmElement *pElement = GetPanelElement();
+	if ( !pElement )
+		return;
+
 	if ( m_nArrayIndex < 0 )
 	{
-		GetPanelElement()->SetValueFromString( m_szAttributeName, pString );
+		pElement->SetValueFromString( m_szAttributeName, pString );
 	}
 	else
 	{
-		CDmrGenericArray array( GetPanelElement(), m_szAttributeName );
+		CDmrGenericArray array( pElement, m_szAttributeName );
 		array.SetFromString( m_nArrayIndex, pString );
 	}
 }

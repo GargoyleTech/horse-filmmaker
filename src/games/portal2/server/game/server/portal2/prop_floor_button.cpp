@@ -663,7 +663,7 @@ void CPropFloorCubeButton::Press( CBaseEntity *pActivator )
 	if ( sv_slippery_cube_button.GetBool() )
 	{
 		// set the object material type to be ice so it will slip into the cube button
-		IPhysicsObject* pPhysObject = pActivator->VPhysicsGetObject();
+		IPhysicsObject* pPhysObject = pActivator ? pActivator->VPhysicsGetObject() : NULL;
 		if( pPhysObject )
 		{
 			m_nStoredMaterialIndex = pPhysObject->GetMaterialIndex();
@@ -680,7 +680,7 @@ void CPropFloorCubeButton::UnPress( CBaseEntity *pActivator )
 {
 	if ( sv_slippery_cube_button.GetBool() )
 	{
-		IPhysicsObject* pPhysObject = pActivator->VPhysicsGetObject();
+		IPhysicsObject* pPhysObject = pActivator ? pActivator->VPhysicsGetObject() : NULL;
 		if( pPhysObject )
 		{
 			pPhysObject->SetMaterialIndex( m_nStoredMaterialIndex );

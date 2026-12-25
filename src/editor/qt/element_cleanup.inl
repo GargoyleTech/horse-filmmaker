@@ -14,10 +14,7 @@
                 if(!clips.contains(guid))clips<<guid;
             }else if(!strcmp(info.owner,"DmeChannelsClip") && !clips.contains(guid))clips<<guid;
         }
-        // ExtendMenu 0x145c40 keys visibility on the clicked row: the film
-        // block (Replace, Orphaned, Adapt, Trim) needs a DmeFilmClip and the
-        // key reduction entry any DmeClip. The selection only supplies targets.
-        // The separator before Replace in Timeline comes from the caller.
+        // Menu visibility keys on the clicked row (DmeFilmClip / DmeClip); selection supplies targets.
         FieldData clicked={};
         const auto clickedId=QByteArray::fromHex(item->data(0,GuidRole).toString().toLatin1());
         if(clickedId.size()!=16 || !QtScriptValue(s.film,-1,clickedId.constData(),nullptr,-1,clicked) ||

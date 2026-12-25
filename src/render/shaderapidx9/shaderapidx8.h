@@ -74,6 +74,7 @@ struct InstanceInfo_t
 	bool		m_bAmbientCubeCompiled : 1;
 	bool		m_bPixelShaderLocalLightsCompiled : 1;
 	bool		m_bVertexShaderLocalLightsCompiled : 1;
+	bool		m_bAddCsmSun : 1;
 
 	// Have we set various shader constants?
 	bool		m_bSetSkinConstants : 1;

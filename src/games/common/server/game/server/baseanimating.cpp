@@ -884,6 +884,9 @@ bool CBaseAnimating::IsRagdoll()
 bool CBaseAnimating::CanBecomeRagdoll( void ) 
 {
 	MDLCACHE_CRITICAL_SECTION();
+	if ( !GetModelPtr() )
+		return false;
+
 	int ragdollSequence = SelectWeightedSequence( ACT_DIERAGDOLL );
 
 	//Can't cause we don't have a ragdoll sequence.
@@ -1279,7 +1282,7 @@ float CBaseAnimating::SetPoseParameter( CStudioHdr *pStudioHdr, int iParameter, 
 		return flValue;
 	}
 
-	if (iParameter >= 0)
+	if (iParameter >= 0 && iParameter < NUM_POSEPAREMETERS)
 	{
 		float flNewValue;
 		flValue = Studio_SetPoseParameter( pStudioHdr, iParameter, flValue, flNewValue );
@@ -1311,7 +1314,7 @@ float CBaseAnimating::GetPoseParameter( int iParameter )
 		return 0;
 	}
 
-	if (iParameter >= 0)
+	if (iParameter >= 0 && iParameter < NUM_POSEPAREMETERS)
 	{
 		return Studio_GetPoseParameter( pstudiohdr, iParameter, m_flPoseParameter[ iParameter ] );
 	}
@@ -2506,7 +2509,8 @@ LocalFlexController_t CBaseAnimating::GetNumFlexControllers( void )
 	if (! pstudiohdr)
 		return LocalFlexController_t(0);
 
-	return pstudiohdr->numflexcontrollers();
+	// the weight arrays only have room for this many
+	return MIN( pstudiohdr->numflexcontrollers(), LocalFlexController_t(MAXSTUDIOFLEXCTRL) );
 }
 
 

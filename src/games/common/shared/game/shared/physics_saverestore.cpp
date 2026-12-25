@@ -42,8 +42,8 @@ struct PhysBlockHeader_t
 };
 BEGIN_SIMPLE_DATADESC( PhysBlockHeader_t )
 	DEFINE_FIELD( nSaved,	FIELD_INTEGER ),
-	// NOTE: We want to save the actual address here for remapping, so use an integer
-	DEFINE_FIELD( pWorldObject, FIELD_INTEGER ),	
+	// NOTE: We want to save the actual address here for remapping, so use its bytes
+	DEFINE_ARRAY( pWorldObject, FIELD_CHARACTER, sizeof( IPhysicsObject * ) ),
 END_DATADESC()
 
 #if defined(_STATIC_LINKED) && defined(CLIENT_DLL)
@@ -238,10 +238,9 @@ public:
 				physenv->PreRestore( params );
 			}
 
-			PhysObjectHeader_t header;
-
 			while ( m_blockHeader.nSaved-- )
 			{
+				PhysObjectHeader_t header;
 				pRestore->ReadAll( &header );
 				pRestore->StartBlock();
 				
@@ -334,6 +333,15 @@ public:
 #endif
 				{
 					modelIndex = modelinfo->GetModelIndex( STRING( header.modelName ) );
+
+					// SFM: a model named "./models/..." in the map is saved without the "./" but precached with it.
+					if ( modelIndex == -1 && pGlobalEntity )
+					{
+						int entityModelIndex = pGlobalEntity->GetModelIndex();
+						const model_t *pModel = modelinfo->GetModel( entityModelIndex );
+						if ( pModel && !V_stricmp( modelinfo->GetModelName( pModel ), STRING( header.modelName ) ) )
+							modelIndex = entityModelIndex;
+					}
 					pGlobalEntity = NULL;
 				}
 

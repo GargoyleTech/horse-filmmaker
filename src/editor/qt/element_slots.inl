@@ -53,7 +53,7 @@ void Editor::refreshElements(){
         int scroll=same?elements->verticalScrollBar()->value():0;
         elements->blockSignals(true);elements->clear();inspectedValue->clear();
         if(id!=-1 && inspectRead){
-            // Retail slot44_12e8b0: the root's Data column shows its type.
+            // Root's Data column shows its type.
             auto root=new QTreeWidgetItem(elements,QStringList()<<(title.isEmpty()?place.type:title)
                 <<place.type<<displayUniqueId(place.id.constData())<<place.type);
             root->setData(0,ClassRole,place.type);root->setData(0,NameRole,place.name);
@@ -77,13 +77,13 @@ void Editor::elementMenu(QPoint point){
         pause();
         QTreeView *menuView=sender()==elementData?static_cast<QTreeView*>(elementData):elements;
         auto item=elements->itemFromIndex(menuView->indexAt(point));if(!item)return;
+        // Timers run while the menu is open and can rebuild the tree under it.
+        const QPersistentModelIndex row(elements->indexFromItem(item));
         QString guid=item->data(0,GuidRole).toString();
         QMenu menu;
         FieldKey key;FieldChange field;
         bool canEdit=fieldFor(item,key,field);
-        // Retail OnCustomContextMenuRequested (propeditor_r9.cpp:432-466)
-        // opens with a CQMenuTitleAction (propeditor_r8.cpp:127-170) and
-        // Make Root, then the clipboard, attribute and kind-specific groups.
+        // Menu order: title, Make Root, clipboard, attribute, then kind-specific groups.
         {
             LinkTarget linkRow;ArrayTarget arrayRow;QString heading;
             if(linkTarget(item,linkRow))heading=linkRow.header()?tr("Element Array Operations"):
@@ -107,7 +107,7 @@ void Editor::elementMenu(QPoint point){
             auto targetColor=ElementColors::average(source);
             auto select=menu.addAction(QIcon(ElementColors::sample(color,16,16)),rows.colors.size()>1?
                 tr("Edit %1 Colors...").arg(rows.colors.size()):tr("Edit Color..."));
-            connect(select,&QAction::triggered,this,[this,item]{editFieldDialog(item);});
+            connect(select,&QAction::triggered,this,[this,row]{if(auto item=elements->itemFromIndex(row))editFieldDialog(item);});
             auto copyColor=menu.addAction(QIcon(ElementColors::sample(color,16,16)),tr("&Copy"));
             connect(copyColor,&QAction::triggered,this,[rows]{
                 auto data=new QMimeData;data->setText(ElementColors::encodeSet(rows.colors));
@@ -136,8 +136,7 @@ void Editor::elementMenu(QPoint point){
         ArrayTarget source;
         bool header=!multiple && clipboardArray(item,source);
         LinkTarget linkRow;
-        // Element rows use the element Cut/Copy/Paste set only (retail has
-        // a single clipboard group); array headers keep Copy Array Contents.
+        // Element rows use element Cut/Copy/Paste only; array headers keep Copy Array Contents.
         const bool elementRow=!multiple && !header && linkTarget(item,linkRow);
         // Clipboard group: Cut, Copy, Paste, Paste Special, Delete.
         QAction *cutRows=nullptr;
@@ -148,7 +147,7 @@ void Editor::elementMenu(QPoint point){
             QVector<SessionFile::DeleteField> fields;
             cutRows=menu.addAction(tr("Cut Array Contents\tCtrl+X"));
             cutRows->setEnabled(elementDeleteSelection(item,fields));
-            connect(cutRows,&QAction::triggered,this,[this,item]{copyElementRows(true,item);});
+            connect(cutRows,&QAction::triggered,this,[this,row]{if(auto item=elements->itemFromIndex(row))copyElementRows(true,item);});
         }
         auto value=menu.addAction(tr("Copy value"));
         auto paste=menu.addAction(tr("Paste value"));paste->setEnabled(canEdit && QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->hasText());
@@ -179,9 +178,7 @@ void Editor::elementMenu(QPoint point){
         else if(remove->isEnabled() && requests.size()==1 && requests.first().index<0 && requests.first().count==0)
             remove->setText(tr("Remove Empty Array Attribute\tDel"));
         if(!multiple){
-            // Attribute group: Rename..., Add Attribute, Remove Attribute.
-            // Retail always shows them and drives setEnabled
-            // (propeditor_menu_r16.cpp:40-65).
+            // Always list Rename, Add Attribute, and Remove Attribute; toggle enabled state.
             menu.addSeparator();
             const int first=int(menu.actions().size());
             bool renamable=addValueAttributeCommands(menu,item);
@@ -190,10 +187,7 @@ void Editor::elementMenu(QPoint point){
                 menu.addAction(tr("Rename Attribute..."))->setEnabled(false);
                 menu.addAction(tr("Remove Attribute"))->setEnabled(false);
             }
-            // Retail CreateAddAttributeMenu_12f150 lists every attribute type
-            // (AT_FIRST_VALUE_TYPE..AT_TYPE_COUNT) and propeditor_menu_r16.cpp
-            // enables it only on element rows: the root, a linked element
-            // attribute and an element array item.
+            // List every attribute type; enabled only on element rows (root, link, array item).
             auto types=new QMenu(tr("Add Attribute"),&menu);
             types->setEnabled(target!=nullptr && target==item);
             if(target){
@@ -260,6 +254,7 @@ void Editor::elementMenu(QPoint point){
         auto select=menu.addAction(tr("Find in Animation Set Editor"));select->setEnabled(!guid.isEmpty());
         auto action=menu.exec(menuView->viewport()->mapToGlobal(point));
         if(!action)return;
+        item=elements->itemFromIndex(row);if(!item)return;
         if(action==remove){deleteElementRows(item);return;}
         if(action==group){groupElementRows(item);return;}
         if(action==toggle){toggleElementVisibility(item);return;}
@@ -306,8 +301,7 @@ void Editor::setMenu(QPoint point){
         auto elementId=item->data(0,SceneTree::SetElementRole).toString();
         if(elementId.isEmpty())elementId=item->data(0,Qt::UserRole+12).toString();
         QSet<QByteArray> visibilityIds;
-        // Retail (contextmenuevent.cpp:149) puts a set's Hidden entry after
-        // Rename/Copy/Delete. Control groups and folders keep it on top.
+        // Put Hidden after Rename/Copy/Delete on set rows; on top for groups/folders.
         QAction *hiddenAction=nullptr;
         const auto hiddenRow=item;
         if(object.isEmpty())hiddenAction=hiddenGroupAction(menu,item,visibilityIds);
@@ -339,15 +333,12 @@ void Editor::setMenu(QPoint point){
         FieldChange texture;
         bool hasTexture=false;
         if(!lightId.isEmpty()){FieldKey key;hasTexture=lightOption(lights[lightId],"texture",key,texture);}
-        // Retail contextmenuevent.cpp:360-388 adds the light items after the
-        // model block (Export/Import/Utilities, Rig); see addLightItems below.
+        // Light items follow the model block; see addLightItems below.
         auto addLightItems=[&]{
             if(lightId.isEmpty())return;
             const auto &l=lights[lightId];
             menu.addSeparator();
-            // Retail lists Set Light Gobo Texture, the frustum, shadow and
-            // volumetric toggles on every light set, all enabled. x64 keeps
-            // them listed and disables a toggle it cannot apply.
+            // Always list gobo, frustum, shadow, and volumetric items; disable inapplicable toggles.
             gobo=menu.addAction(tr("Set Light Gobo Texture"));
             if(!hasTexture)gobo->setStatusTip(tr("This light's texture attribute cannot be read."));
             auto toggle=[&](QByteArray attr,QString on,QString off){
@@ -386,19 +377,13 @@ void Editor::setMenu(QPoint point){
             auto n=hierarchy.nodes.value(object);
             const bool setRow=n.set!=-1;
             rename=menu.addAction(setRow?tr("Rename AnimationSet"):tr("Rename Dag"));
-            // contextmenuevent.cpp:127-148: every animation-set row (models,
-            // lights, cameras and particle systems alike) lists Rename
-            // AnimationSet, Copy AnimationSet(s), Delete AnimationSet(s), all
-            // enabled, then Group Selected Dags only in Show Scene Hierarchy
-            // mode (m_b88). x64 extras (Duplicate, Cut, Paste) follow.
+            // Set rows list Rename, Copy, Delete, and (in Scene Hierarchy mode) Group Selected Dags.
             if(setRow){
                 copySet=menu.addAction(tr("Copy AnimationSet(s)\tCtrl+C"));
                 deleteSet=menu.addAction(tr("Delete AnimationSet(s)\tDel"));
                 if(sceneHierarchy->isChecked() && !n.parent.isEmpty())group=menu.addAction(tr("Group Selected Dags"));
             }
-            // contextmenuevent.cpp:110 always lists Delete Empty Dag on a DAG
-            // row and enables it only when the DAG has no children. x64 can
-            // remove only an unreferenced plain group (removeGroup).
+            // Always list Delete Empty Dag on DAG rows; only enabled for unreferenced plain groups.
             if(n.set==-1 && !n.parent.isEmpty()){
                 deleteEmpty=menu.addAction(tr("Delete Empty Dag"));
                 deleteEmpty->setEnabled(n.children.isEmpty() && n.plain);
@@ -430,12 +415,7 @@ void Editor::setMenu(QPoint point){
         }
         menu.addAction(pasteSetsAction);
         if(Transfer::buffer.sets())menu.addAction(tr("Paste Animation Set(s) Aligned to Playhead"),this,SLOT(pasteSetsAligned()));
-        // Retail AddMocapActions_85f90 (contextmenuevent.cpp:149) puts the
-        // mocap block on a set row just before the Hidden entry: Start Mocap
-        // (0x1c1), one Start Mocap Sixense %d (0x1c2) per free controller, or
-        // a disabled status row, and Stop Mocap (0x1c3) while the set is
-        // captured. x64 has no mocap or Sixense support, so it shows Start
-        // Mocap disabled with retail's no-controllers row; Stop never applies.
+        // Mocap/Sixense is unsupported here; show Start Mocap disabled with no-controllers row.
         if(!object.isEmpty() && hierarchy.nodes.value(object).set!=-1){
             menu.addSeparator();
             auto mocap=menu.addAction(tr("Start Mocap"));
@@ -462,10 +442,7 @@ void Editor::setMenu(QPoint point){
         // after the Element Viewer menu on a game model's set row.
         AppearanceMenu appearance;
         if(models.contains(id) && !partial)addGameModelExplorer(menu,id,appearance);
-        // Retail adds Show Overlay Material in Explorer (0x1d8580) right after
-        // the Element Viewer menu; the light's overlay is its current gobo.
-        // contextmenuevent.cpp:179 lists it on every light set; 0x1d8580 does
-        // nothing when the light has no texture.
+        // Always list Show Overlay Material in Explorer on light sets (no-op without gobo).
         if(!lightId.isEmpty() && lightRow==lightId){
             const auto name=hasTexture?texture.value:QByteArray();
             menu.addAction(tr("Show Overlay Material in Explorer"),this,[this,name]{
@@ -475,9 +452,7 @@ void Editor::setMenu(QPoint point){
         }
         QString dag=selectedDag();QAction *follow=nullptr,*lockTo=nullptr;
         if(sets->itemAt(point) && !dag.isEmpty() && object.isEmpty()){
-            // CQAnimationSetControlTree::contextMenuEvent starts the transform
-            // block with a separator before Set Work Camera Lock. Set rows
-            // take the animation-set branch (goto finish) and never get it.
+            // Leading separator for transform rows only (set rows take the animation-set branch).
             menu.addSeparator();
             // contextmenuevent.cpp:442-452 enables both entries. attachWork
             // reports a DAG it cannot lock to; Clear without a lock is a no-op.
@@ -521,8 +496,7 @@ void Editor::setMenu(QPoint point){
         for(const auto &id:lockControls)if(canAnimateStatic(id))candidates.insert(id);
         if(!candidates.isEmpty())menu.addAction(tr("Create Animation Channels"),this,[this,candidates]{animateStaticTransforms(candidates);});
         if(!lockTarget.isEmpty()){
-            // Retail shows the submenu on any transform row, right after
-            // Set/Clear Work Camera Lock.
+            // Shown on any transform row after Set/Clear Work Camera Lock.
             auto samples=new QMenu(tr("Generate Samples"),&menu);
             if(lockTo)menu.insertMenu(lockTo,samples);else menu.addMenu(samples);
             QString name=QString(lockTargetName).replace("&","&&");
@@ -564,9 +538,7 @@ void Editor::setMenu(QPoint point){
                 else{scale->setEnabled(false);scale->setStatusTip(tr("No selected transform can take another scale control."));}
             }
         }
-        // contextmenuevent.cpp:463 ends the transform-control block with
-        // AddTransformItems (0x87810): the DAG Utilities Menu. Set rows take
-        // the animation-set branch (goto finish) and never reach it.
+        // DAG Utilities menu for transform-control rows only.
         if(sets->itemAt(point) && !dag.isEmpty() && object.isEmpty())addDagScripts(menu);
         QMap<QAction*,int> fxActions;
         QMap<QAction*,QStringList> detachRigs;
@@ -581,11 +553,7 @@ void Editor::setMenu(QPoint point){
         }
         QAction *partialImport=nullptr,*partialExport=nullptr,*partialSequence=nullptr;
         bool phonemes=false;
-        // Retail ImportExportAnimations_95750 also accepts whole non-model
-        // sets. The active camera keeps its dedicated take/reimport dialogs.
-        // contextmenuevent.cpp:251-262 gives every non-model set flat Export
-        // Animation then Import Animation. The active camera keeps its take
-        // dialog behind the same labels; Reimport Animation... is x64.
+        // Non-model sets get flat Export/Import Animation; active camera uses take dialogs.
         const bool activeCamera=!partial && id!=-1 && id==inspectCamera && !models.contains(id);
         const bool wholeSet=!activeCamera && !object.isEmpty() && !owner.isEmpty() && !modelRows &&
             (lights.contains(object) || particles.contains(object) || hierarchy.nodes.value(object).dagSet ||
@@ -648,9 +616,7 @@ void Editor::setMenu(QPoint point){
             reattach=utilities->addAction(tr("Reattach To Model"));
             regroup=utilities->addAction(tr("Rebuild Control Groups"));
             regroup->setStatusTip(tr("Reset this model's control folders, order, colors and flags to the mounted defaults."));
-            // contextmenuevent.cpp:228-244 always lists one of Bake/Enable
-            // Procedural Bones (by ShouldEvaluateProceduralBones) and Add
-            // Scale Control To Models. x64 greys out what it cannot apply.
+            // List Bake/Enable Procedural Bones and Add Scale Control; disable when inapplicable.
             int helpers[256];bool automatic=false;
             const int procedural=QtProceduralBones(id,helpers,256,automatic);
             auto bones=automatic?utilities->addAction(tr("Bake Procedural Bones"),this,SLOT(bakeProcedures())):
@@ -666,8 +632,7 @@ void Editor::setMenu(QPoint point){
         // contextmenuevent.cpp:262-267 and 480-485 add Unlock Transforms after
         // the Export/Import (and Extract Phonemes) items, before the Rig menu.
         if(!unlockIds.isEmpty() && (controls.size()>1 || dag.isEmpty()))unlockSet=menu.addAction(tr("Unlock Transforms"));
-        // Retail 0x87a60 adds the Rig menu (AddAnimationSetItems 0x871c0)
-        // before the game model's skin, body, item, material and weapon items.
+        // Rig menu precedes skin, body, item, material, and weapon actions.
         const bool modelRig=models.contains(id) && !partial;
         const bool otherRig=!object.isEmpty() && !partial && hierarchy.nodes.value(object).set>=0 &&
             !hierarchy.nodes.value(object).groupOnly() && scriptObject()==object;
@@ -739,9 +704,7 @@ void Editor::setMenu(QPoint point){
             }
         }
         if(models.contains(id) && !partial){
-            // contextmenuevent.cpp: separator, Set Skin, Set Body Groups, Add
-            // Team Fortress Item, Add/Remove Override Materials, then Add Fire
-            // Weapon Effects. x64 model items follow.
+            // Model items: Skin, Body Groups, TF Item, Override Materials, Fire Weapon Effects.
             menu.addSeparator();
             addAppearanceMenu(menu,id,appearance);
             if(!TFItems::player(id).isEmpty())tfAction=menu.addAction(tr("Add Team Fortress Item"));
@@ -767,8 +730,7 @@ void Editor::setMenu(QPoint point){
         QMap<QAction*,int> definitions;
         if(particles.contains(system)){
             auto &p=particles[system];
-            // Retail contextmenuevent.cpp:390-405 always lists both, enabled, after a
-            // separator. editParticle and freezeParticles report unsupported layouts.
+            // Always list both; editParticle/freezeParticles report unsupported layouts.
             menu.addSeparator();
             menu.addAction(tr("Edit Particle System Start/Stop/End Times"),this,SLOT(editSelectedParticle()));
             menu.addAction(tr("Freeze Particle Systems"),this,SLOT(freezeParticles()));
@@ -848,8 +810,7 @@ void Editor::setMenu(QPoint point){
         if(action && action==instance){instanceParticle(system);return;}
         if(definitions.contains(action)){editDefinition(system,definitions.value(action));return;}
         if(action && action==gobo){
-            // Retail always lists the item; x64 cannot write a light whose
-            // texture attribute it cannot read, so say so before the picker.
+            // Report unreadable texture attribute before opening the picker.
             if(!hasTexture){statusBar()->showMessage(tr("Unable to change the light texture."),5000);return;}
             GoboPicker picker(this,QString::fromUtf8(texture.value));
             if(picker.exec()!=QDialog::Accepted)return;

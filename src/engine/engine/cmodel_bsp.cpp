@@ -10,6 +10,7 @@
 #include "dispcoll_common.h"
 #include "modelloader.h"
 #include "common.h"
+#include "host.h"
 #include "zone.h"
 
 // UNDONE: Abstract the texture/material lookup stuff and all of this goes away
@@ -21,6 +22,7 @@
 
 
 #include "vphysics_interface.h"
+#include "vcollide_check.h"
 #include "sys_dll.h"
 #include "tier3/tier3.h"
 
@@ -312,8 +314,9 @@ void CollisionBSPData_LoadTextures( CCollisionBSPData *pBSPData )
 
 	CMapLoadHelper lhStringTable( LUMP_TEXDATA_STRING_TABLE );
 	if( lhStringTable.LumpSize() % sizeof( int ) )
-		Sys_Error( "CMod_LoadTextures: funny lump size");
+		Host_Error( "CMod_LoadTextures: funny lump size");
 	int *pStringTable = ( int * )lhStringTable.LumpBase();
+	int nStringCount = lhStringTable.LumpSize() / sizeof( int );
 
 	dtexdata_t	*in;
 	int			i, count;
@@ -322,16 +325,16 @@ void CollisionBSPData_LoadTextures( CCollisionBSPData *pBSPData )
 	in = (dtexdata_t *)lh.LumpBase();
 	if (lh.LumpSize() % sizeof(*in))
 	{
-		Sys_Error( "CMod_LoadTextures: funny lump size");
+		Host_Error( "CMod_LoadTextures: funny lump size");
 	}
 	count = lh.LumpSize() / sizeof(*in);
 	if (count < 1)
 	{
-		Sys_Error( "Map with no textures");
+		Host_Error( "Map with no textures");
 	}
 	if (count > MAX_MAP_TEXDATA)
 	{
-		Sys_Error( "Map has too many textures");
+		Host_Error( "Map has too many textures");
 	}
 
 	int nSize = count * sizeof(csurface_t);
@@ -339,13 +342,17 @@ void CollisionBSPData_LoadTextures( CCollisionBSPData *pBSPData )
 
 	pBSPData->numtextures = count;
 
-	pBSPData->map_texturenames = (char *)Hunk_Alloc( lhStringData.LumpSize() * sizeof(char), false );
+	pBSPData->map_texturenames = (char *)Hunk_Alloc( lhStringData.LumpSize() * sizeof(char) + 1, false );
 	memcpy( pBSPData->map_texturenames, pStringData, lhStringData.LumpSize() );
+	pBSPData->map_texturenames[lhStringData.LumpSize()] = 0;
  
 	for ( i=0 ; i<count ; i++, in++ )
 	{
-		Assert( in->nameStringTableID >= 0 );
-		Assert( pStringTable[in->nameStringTableID] >= 0 );
+		if ( in->nameStringTableID < 0 || in->nameStringTableID >= nStringCount ||
+			 pStringTable[in->nameStringTableID] < 0 || pStringTable[in->nameStringTableID] >= lhStringData.LumpSize() )
+		{
+			Host_Error( "Map has a bad texture name");
+		}
 
 		const char *pInName = &pStringData[pStringTable[in->nameStringTableID]];
 		int index = pInName - pStringData;
@@ -377,6 +384,12 @@ void CollisionBSPData_LoadTexinfo( CCollisionBSPData *pBSPData, texinfo_t *pTexi
 {
 	for ( int i=0 ; i<texinfoCount; i++ )
 	{
+		// -1 is legal
+		if ( pTexinfo[i].texdata < -1 || pTexinfo[i].texdata >= pBSPData->numtextures )
+		{
+			Host_Error( "Map has a bad texinfo");
+		}
+
 		unsigned short out = pTexinfo[i].texdata;
 		
 		if ( out >= pBSPData->numtextures )
@@ -399,20 +412,20 @@ void CollisionBSPData_LoadLeafs_Version_0( CCollisionBSPData *pBSPData, CMapLoad
 	in = (dleaf_version_0_t *)lh.LumpBase();
 	if (lh.LumpSize() % sizeof(*in))
 	{
-		Sys_Error( "CollisionBSPData_LoadLeafs: funny lump size");
+		Host_Error( "CollisionBSPData_LoadLeafs: funny lump size");
 	}
 
 	count = lh.LumpSize() / sizeof(*in);
 
 	if (count < 1)
 	{
-		Sys_Error( "Map with no leafs");
+		Host_Error( "Map with no leafs");
 	}
 
 	// need to save space for box planes
 	if (count > MAX_MAP_PLANES)
 	{
-		Sys_Error( "Map has too many planes");
+		Host_Error( "Map has too many planes");
 	}
 
 	// Need an extra one for the emptyleaf below
@@ -444,7 +457,7 @@ void CollisionBSPData_LoadLeafs_Version_0( CCollisionBSPData *pBSPData, CMapLoad
 	pBSPData->allcontents = allcontents;
 	if (pBSPData->map_leafs[0].contents != CONTENTS_SOLID)
 	{
-		Sys_Error( "Map leaf 0 is not CONTENTS_SOLID");
+		Host_Error( "Map leaf 0 is not CONTENTS_SOLID");
 	}
 
 	pBSPData->solidleaf = 0;
@@ -464,20 +477,20 @@ void CollisionBSPData_LoadLeafs_Version_1( CCollisionBSPData *pBSPData, CMapLoad
 	in = (dleaf_t *)lh.LumpBase();
 	if (lh.LumpSize() % sizeof(*in))
 	{
-		Sys_Error( "CollisionBSPData_LoadLeafs: funny lump size");
+		Host_Error( "CollisionBSPData_LoadLeafs: funny lump size");
 	}
 
 	count = lh.LumpSize() / sizeof(*in);
 
 	if (count < 1)
 	{
-		Sys_Error( "Map with no leafs");
+		Host_Error( "Map with no leafs");
 	}
 
 	// need to save space for box planes
 	if (count > MAX_MAP_PLANES)
 	{
-		Sys_Error( "Map has too many planes");
+		Host_Error( "Map has too many planes");
 	}
 
 	// Need an extra one for the emptyleaf below
@@ -509,7 +522,7 @@ void CollisionBSPData_LoadLeafs_Version_1( CCollisionBSPData *pBSPData, CMapLoad
 
 	if (pBSPData->map_leafs[0].contents != CONTENTS_SOLID)
 	{
-		Sys_Error( "Map leaf 0 is not CONTENTS_SOLID");
+		Host_Error( "Map leaf 0 is not CONTENTS_SOLID");
 	}
 
 	pBSPData->solidleaf = 0;
@@ -532,7 +545,7 @@ void CollisionBSPData_LoadLeafs( CCollisionBSPData *pBSPData )
 		break;
 	default:
 		Assert( 0 );
-		Error( "Unknown LUMP_LEAFS version\n" );
+		Host_Error( "Unknown LUMP_LEAFS version\n" );
 		break;
 	}
 
@@ -551,19 +564,19 @@ void CollisionBSPData_LoadLeafBrushes( CCollisionBSPData *pBSPData )
 	in = (unsigned short *)lh.LumpBase();
 	if (lh.LumpSize() % sizeof(*in))
 	{
-		Sys_Error( "CMod_LoadLeafBrushes: funny lump size");
+		Host_Error( "CMod_LoadLeafBrushes: funny lump size");
 	}
 
 	count = lh.LumpSize() / sizeof(*in);
 	if (count < 1)
 	{
-		Sys_Error( "Map with no planes");
+		Host_Error( "Map with no planes");
 	}
 
 	// need to save space for box planes
 	if (count > MAX_MAP_LEAFBRUSHES)
 	{
-		Sys_Error( "Map has too many leafbrushes");
+		Host_Error( "Map has too many leafbrushes");
 	}
 
 	pBSPData->map_leafbrushes.Attach( count, (unsigned short*)Hunk_Alloc( count * sizeof(unsigned short), false ) );
@@ -572,6 +585,15 @@ void CollisionBSPData_LoadLeafBrushes( CCollisionBSPData *pBSPData )
 	for ( i=0 ; i<count ; i++, in++)
 	{
 		pBSPData->map_leafbrushes[i] = *in;
+	}
+
+	for ( i=0 ; i<pBSPData->numleafs ; i++ )
+	{
+		const cleaf_t &leaf = pBSPData->map_leafs[i];
+		if ( leaf.firstleafbrush + leaf.numleafbrushes > count )
+		{
+			Host_Error( "Map leaf %d has bad leafbrushes", i );
+		}
 	}
 }
 
@@ -590,20 +612,20 @@ void CollisionBSPData_LoadPlanes( CCollisionBSPData *pBSPData )
 	in = (dplane_t *)lh.LumpBase();
 	if (lh.LumpSize() % sizeof(*in))
 	{
-		Sys_Error( "CollisionBSPData_LoadPlanes: funny lump size");
+		Host_Error( "CollisionBSPData_LoadPlanes: funny lump size");
 	}
 
 	count = lh.LumpSize() / sizeof(*in);
 
 	if (count < 1)
 	{
-		Sys_Error( "Map with no planes");
+		Host_Error( "Map with no planes");
 	}
 
 	// need to save space for box planes
 	if (count > MAX_MAP_PLANES)
 	{
-		Sys_Error( "Map has too many planes");
+		Host_Error( "Map has too many planes");
 	}
 
 	int nSize = count * sizeof(cplane_t);
@@ -643,13 +665,21 @@ void CollisionBSPData_LoadBrushes( CCollisionBSPData *pBSPData )
 	in = (dbrush_t *)lh.LumpBase();
 	if (lh.LumpSize() % sizeof(*in))
 	{
-		Sys_Error( "CMod_LoadBrushes: funny lump size");
+		Host_Error( "CMod_LoadBrushes: funny lump size");
 	}
 
 	count = lh.LumpSize() / sizeof(*in);
 	if (count > MAX_MAP_BRUSHES)
 	{
-		Sys_Error( "Map has too many brushes");
+		Host_Error( "Map has too many brushes");
+	}
+
+	for ( i=0 ; i<pBSPData->numleafbrushes ; i++ )
+	{
+		if ( pBSPData->map_leafbrushes[i] >= count )
+		{
+			Host_Error( "Map has a bad leafbrush");
+		}
 	}
 
 	int nSize = count * sizeof(cbrush_t);
@@ -657,8 +687,14 @@ void CollisionBSPData_LoadBrushes( CCollisionBSPData *pBSPData )
 
 	pBSPData->numbrushes = count;
 
+	int inputSideCount = CMapLoadHelper::LumpSize( LUMP_BRUSHSIDES ) / sizeof(dbrushside_t);
 	for (i=0 ; i<count ; i++, in++)
 	{
+		if ( in->firstside < 0 || in->numsides < 0 || in->firstside > inputSideCount - in->numsides )
+		{
+			Host_Error( "Map brush %d has bad brushsides", i );
+		}
+
 		cbrush_t *out = &pBSPData->map_brushes[i];
 		out->firstbrushside = in->firstside;
 		out->numsides = in->numsides;
@@ -679,7 +715,7 @@ inline bool IsBoxBrush( const cbrush_t &brush, dbrushside_t *pSides, cplane_t *p
 			countAxial++;
 		}
 	}
-	return (countAxial == brush.numsides) ? true : false;
+	return countAxial == 6;
 }
 
 inline void ExtractBoxBrush( cboxbrush_t *pBox, const cbrush_t &brush, dbrushside_t *pSides, cplane_t *pPlanes, texinfo_t *pTexinfo, int texinfoCount )
@@ -728,7 +764,7 @@ void CollisionBSPData_LoadBrushSides( CCollisionBSPData *pBSPData, texinfo_t *pT
 	in = (dbrushside_t *)lh.LumpBase();
 	if (lh.LumpSize() % sizeof(*in))
 	{
-		Sys_Error( "CMod_LoadBrushSides: funny lump size");
+		Host_Error( "CMod_LoadBrushSides: funny lump size");
 	}
 
 	int inputSideCount = lh.LumpSize() / sizeof(*in);
@@ -736,9 +772,8 @@ void CollisionBSPData_LoadBrushSides( CCollisionBSPData *pBSPData, texinfo_t *pT
 	// need to save space for box planes
 	if (inputSideCount > MAX_MAP_BRUSHSIDES)
 	{
-		Sys_Error( "Map has too many planes");
+		Host_Error( "Map has too many brush sides");
 	}
-
 
 	// Brushes are compressed on load to remove any AABB brushes.  The brushsides for those are removed
 	// and those brushes are stored as cboxbrush_t.  But the texinfo/surface data needs to be copied
@@ -751,11 +786,24 @@ void CollisionBSPData_LoadBrushSides( CCollisionBSPData *pBSPData, texinfo_t *pT
 	// done
 	//
 
+	for ( i = 0; i < inputSideCount; i++ )
+	{
+		if ( in[i].planenum >= pBSPData->numplanes )
+		{
+			Host_Error( "Bad brushside plane");
+		}
+		if ( in[i].texinfo >= texinfoCount )
+		{
+			Host_Error( "Bad brushside texinfo");
+		}
+	}
+
 	int boxBrushCount = 0;
 	int brushSideCount = 0;
 	for ( i = 0; i < pBSPData->numbrushes; i++ )
 	{
-		if ( IsBoxBrush(pBSPData->map_brushes[i], in, pBSPData->map_planes.Base()) )
+		const cbrush_t &brush = pBSPData->map_brushes[i];
+		if ( IsBoxBrush( brush, in, pBSPData->map_planes.Base() ) )
 		{
 			// mark as axial
 			pBSPData->map_brushes[i].numsides = NUMSIDES_BOXBRUSH;
@@ -763,13 +811,15 @@ void CollisionBSPData_LoadBrushSides( CCollisionBSPData *pBSPData, texinfo_t *pT
 		}
 		else
 		{
-			brushSideCount += pBSPData->map_brushes[i].numsides;
+			if ( brush.numsides > MAX_MAP_BRUSHSIDES - brushSideCount )
+				Host_Error( "Map has too many brushsides" );
+			brushSideCount += brush.numsides;
 		}
 	}
 
 	int nSize = brushSideCount * sizeof(cbrushside_t);
 	pBSPData->map_brushsides.Attach( brushSideCount, (cbrushside_t*)Hunk_Alloc( nSize, false ) );
-	pBSPData->map_boxbrushes.Attach( boxBrushCount, (cboxbrush_t*)Hunk_Alloc( boxBrushCount*sizeof(cboxbrush_t), false ) );
+	pBSPData->map_boxbrushes.Attach( boxBrushCount, (cboxbrush_t*)Hunk_Alloc( boxBrushCount*sizeof(cboxbrush_t) ) );
 
 	pBSPData->numbrushsides = brushSideCount;
 	pBSPData->numboxbrushes = boxBrushCount;
@@ -799,10 +849,6 @@ void CollisionBSPData_LoadBrushSides( CCollisionBSPData *pBSPData, texinfo_t *pT
 				dbrushside_t * RESTRICT pInputSide = in + firstInputSide + j;
 				pSide->plane = &pBSPData->map_planes[pInputSide->planenum];
 				int t = pInputSide->texinfo;
-				if (t >= texinfoCount)
-				{
-					Sys_Error( "Bad brushside texinfo");
-				}
 
 				// BUGBUG: Why is vbsp writing out -1 as the texinfo id?  (TEXINFO_NODE ?)
 				pSide->surfaceIndex = (t < 0) ? SURFACE_INDEX_INVALID : pTexinfo[t].texdata;
@@ -827,13 +873,13 @@ void CollisionBSPData_LoadSubmodels( CCollisionBSPData *pBSPData )
 
 	in = (dmodel_t *)lh.LumpBase();
 	if (lh.LumpSize() % sizeof(*in))
-		Sys_Error("CMod_LoadSubmodels: funny lump size");
+		Host_Error("CMod_LoadSubmodels: funny lump size");
 	count = lh.LumpSize() / sizeof(*in);
 
 	if (count < 1)
-		Sys_Error( "Map with no models" );
+		Host_Error( "Map with no models" );
 	if (count > MAX_MAP_MODELS)
-		Sys_Error( "Map has too many models" );
+		Host_Error( "Map has too many models" );
 
 	int nSize = count * sizeof(cmodel_t);
 	pBSPData->map_cmodels.Attach( count, (cmodel_t*)Hunk_Alloc( nSize ) );
@@ -865,13 +911,13 @@ void CollisionBSPData_LoadNodes( CCollisionBSPData *pBSPData )
 	
 	in = (dnode_t *)lh.LumpBase();
 	if (lh.LumpSize() % sizeof(*in))
-		Sys_Error( "CollisionBSPData_LoadNodes: funny lump size");
+		Host_Error( "CollisionBSPData_LoadNodes: funny lump size");
 	count = lh.LumpSize() / sizeof(*in);
 
 	if (count < 1)
-		Sys_Error( "Map has no nodes");
+		Host_Error( "Map has no nodes");
 	if (count > MAX_MAP_NODES)
-		Sys_Error( "Map has too many nodes");
+		Host_Error( "Map has too many nodes");
 
 	// 6 extra for box hull
 	int nSize = ( count + 6 ) * sizeof(cnode_t);
@@ -880,13 +926,28 @@ void CollisionBSPData_LoadNodes( CCollisionBSPData *pBSPData )
 	pBSPData->numnodes = count;
 	pBSPData->map_rootnode = pBSPData->map_nodes.Base();
 
+	for ( i=0 ; i<pBSPData->numcmodels ; i++ )
+	{
+		int headnode = pBSPData->map_cmodels[i].headnode;
+		if ( headnode >= count || -1 - headnode >= pBSPData->emptyleaf )
+			Host_Error( "Map model %d has a bad headnode", i );
+	}
+
 	for (i=0; i<count; i++, in++)
 	{
+		if ( in->planenum < 0 || in->planenum >= pBSPData->numplanes )
+			Host_Error( "Map node %d has a bad plane", i );
+
 		cnode_t	*out = &pBSPData->map_nodes[i];
 		out->plane = &pBSPData->map_planes[ in->planenum ];
 		for (j=0; j<2; j++)
 		{
-			out->children[j] = in->children[j];
+			// a child node always comes after its parent, anything else would be an endless tree
+			int child = in->children[j];
+			if ( child >= count || -1 - child >= pBSPData->emptyleaf || ( child >= 0 && child <= i ) )
+				Host_Error( "Map node %d has a bad child", i );
+
+			out->children[j] = child;
 		}
 	}
 }
@@ -905,19 +966,29 @@ void CollisionBSPData_LoadAreas( CCollisionBSPData *pBSPData )
 	in = (darea_t *)lh.LumpBase();
 	if (lh.LumpSize() % sizeof(*in))
 	{
-		Sys_Error( "CMod_LoadAreas: funny lump size");
+		Host_Error( "CMod_LoadAreas: funny lump size");
 	}
 
 	count = lh.LumpSize() / sizeof(*in);
 	if (count > MAX_MAP_AREAS)
 	{
-		Sys_Error( "Map has too many areas");
+		Host_Error( "Map has too many areas");
 	}
 
 	int nSize = count * sizeof(carea_t);
 	pBSPData->map_areas.Attach( count, (carea_t*)Hunk_Alloc( nSize ) );
 
 	pBSPData->numareas = count;
+
+	for ( i=0 ; i<pBSPData->numleafs ; i++ )
+	{
+		const cleaf_t &leaf = pBSPData->map_leafs[i];
+		// negative contents would mark it as a node in the renderer
+		if ( leaf.contents < 0 || leaf.cluster < -1 || leaf.area < 0 || ( leaf.area > 0 && leaf.area >= count ) )
+		{
+			Host_Error( "Map leaf %d has bad contents, cluster or area", i );
+		}
+	}
 
 	for ( i=0 ; i<count ; i++, in++)
 	{
@@ -942,13 +1013,31 @@ void CollisionBSPData_LoadAreaPortals( CCollisionBSPData *pBSPData )
 	in = (dareaportal_t *)lh.LumpBase();
 	if (lh.LumpSize() % sizeof(*in))
 	{
-		Sys_Error( "CMod_LoadAreaPortals: funny lump size");
+		Host_Error( "CMod_LoadAreaPortals: funny lump size");
 	}
 		   
 	count = lh.LumpSize() / sizeof(*in);
 	if (count > MAX_MAP_AREAPORTALS)
 	{
-		Sys_Error( "Map has too many area portals");
+		Host_Error( "Map has too many area portals");
+	}
+
+	for ( int i=0 ; i<pBSPData->numareas ; i++ )
+	{
+		const carea_t &area = pBSPData->map_areas[i];
+		if ( area.firstareaportal < 0 || area.numareaportals < 0 || area.firstareaportal > count - area.numareaportals )
+		{
+			Host_Error( "Map area %d has bad area portals", i );
+		}
+	}
+
+	for ( int i=0 ; i<count ; i++ )
+	{
+		if ( in[i].m_PortalKey > count || in[i].otherarea >= pBSPData->numareas ||
+			 in[i].planenum < 0 || in[i].planenum >= pBSPData->numplanes )
+		{
+			Host_Error( "Map has a bad area portal");
+		}
 	}
 
 	// Need to add one more in owing to 1-based instead of 0-based data!
@@ -978,7 +1067,7 @@ void CollisionBSPData_LoadVisibility( CCollisionBSPData *pBSPData )
 
 	pBSPData->numvisibility = lh.LumpSize();
 	if (lh.LumpSize() > MAX_MAP_VISIBILITY)
-		Sys_Error( "Map has too large visibility lump");
+		Host_Error( "Map has too large visibility lump");
 
 	int visDataSize = lh.LumpSize();
 	if ( visDataSize == 0 )
@@ -987,6 +1076,10 @@ void CollisionBSPData_LoadVisibility( CCollisionBSPData *pBSPData )
 	}
 	else
 	{
+		int numclusters = visDataSize >= (int)sizeof(int) ? *(int *)lh.LumpBase() : -1;
+		if ( numclusters < 0 || numclusters > ( visDataSize - (int)sizeof(int) ) / (int)( 2 * sizeof(int) ) )
+			Host_Error( "Map has a bad visibility lump");
+
 		pBSPData->map_vis = (dvis_t *) Hunk_Alloc( visDataSize, false );
 		memcpy( pBSPData->map_vis, lh.LumpBase(), visDataSize );
 	}
@@ -1015,7 +1108,7 @@ void CollisionBSPData_LoadPhysics( CCollisionBSPData *pBSPData )
 	CMapLoadHelper lh( LUMP_PHYSCOLLIDE );
 
 
-	if ( !lh.LumpSize() )
+	if ( lh.LumpSize() < (int)sizeof(dphysmodel_t) )
 		return;
 
 	byte *ptr = lh.LumpBase();
@@ -1032,6 +1125,16 @@ void CollisionBSPData_LoadPhysics( CCollisionBSPData *pBSPData )
 
 		if ( physModel.dataSize > 0 )
 		{
+			int nBytesLeft = lh.LumpSize() - (int)(ptr - basePtr);
+			if ( physModel.modelIndex < 0 || physModel.modelIndex >= pBSPData->numcmodels ||
+				 physModel.keydataSize < 0 || physModel.dataSize > nBytesLeft ||
+				 physModel.keydataSize > nBytesLeft - physModel.dataSize ||
+				 !VCollideSolidsFit( (const char *)ptr, physModel.dataSize, physModel.solidCount ) )
+			{
+				Warning( "CMod_LoadPhysics: bad physics model in map!\n" );
+				break;
+			}
+
 			cmodel_t *pModel = &pBSPData->map_cmodels[ physModel.modelIndex ];
 			physcollision->VCollideLoad( &pModel->vcollisionData, physModel.solidCount, (const char *)ptr, physModel.dataSize + physModel.keydataSize );
 			ptr += physModel.dataSize;
@@ -1039,7 +1142,7 @@ void CollisionBSPData_LoadPhysics( CCollisionBSPData *pBSPData )
 		}
 		
 		// avoid infinite loop on badly formed file
-		if ( (int)(ptr - basePtr) > lh.LumpSize() )
+		if ( (int)(ptr - basePtr) + (int)sizeof(physModel) > lh.LumpSize() )
 			break;
 
 	} while ( physModel.dataSize > 0 );
@@ -1052,9 +1155,13 @@ void CollisionBSPData_LoadDispInfo( CCollisionBSPData *pBSPData, texinfo_t *pTex
 {
 	// How many displacements in the map?
 	CMapLoadHelper lhDispInfo( LUMP_DISPINFO );
+	if ( lhDispInfo.LumpSize() % sizeof( ddispinfo_t ) )
+		Host_Error( "CMod_LoadDispInfo: bad displacement lump size!" );
 	int coreDispCount = lhDispInfo.LumpSize() / sizeof( ddispinfo_t );
 	if ( coreDispCount == 0 )
 		return;	
+	if ( coreDispCount > MAX_MAP_DISPINFO )
+		Host_Error( "Map has too many displacements" );
 
     //
     // get the vertex data
@@ -1062,7 +1169,7 @@ void CollisionBSPData_LoadDispInfo( CCollisionBSPData *pBSPData, texinfo_t *pTex
  	CMapLoadHelper lhv( LUMP_VERTEXES );
 	dvertex_t *pVerts = ( dvertex_t* )lhv.LumpBase();
 	if ( lhv.LumpSize() % sizeof( dvertex_t ) )
-		Sys_Error( "CMod_LoadDispInfo: bad vertex lump size!" );
+		Host_Error( "CMod_LoadDispInfo: bad vertex lump size!" );
 
     //
     // get the edge data
@@ -1070,7 +1177,7 @@ void CollisionBSPData_LoadDispInfo( CCollisionBSPData *pBSPData, texinfo_t *pTex
  	CMapLoadHelper lhe( LUMP_EDGES );
     dedge_t *pEdges = ( dedge_t* )lhe.LumpBase();
     if ( lhe.LumpSize() % sizeof( dedge_t ) )
-        Sys_Error( "CMod_LoadDispInfo: bad edge lump size!" );
+        Host_Error( "CMod_LoadDispInfo: bad edge lump size!" );
 
     //
     // get surf edges data
@@ -1078,7 +1185,7 @@ void CollisionBSPData_LoadDispInfo( CCollisionBSPData *pBSPData, texinfo_t *pTex
  	CMapLoadHelper lhs( LUMP_SURFEDGES );
     int *pSurfEdges = ( int* )lhs.LumpBase();
     if ( lhs.LumpSize() % sizeof( int ) )
-        Sys_Error( "CMod_LoadDispInfo: bad surf edge lump size!" );
+        Host_Error( "CMod_LoadDispInfo: bad surf edge lump size!" );
 
     //
     // get face data
@@ -1092,8 +1199,12 @@ void CollisionBSPData_LoadDispInfo( CCollisionBSPData *pBSPData, texinfo_t *pTex
 	CMapLoadHelper lhf( face_lump_to_load );
     dface_t *pFaces = ( dface_t* )lhf.LumpBase();
     if ( lhf.LumpSize() % sizeof( dface_t ) )
-        Sys_Error( "CMod_LoadDispInfo: bad face lump size!" );
+        Host_Error( "CMod_LoadDispInfo: bad face lump size!" );
     int faceCount = lhf.LumpSize() / sizeof( dface_t );
+
+	int vertCount = lhv.LumpSize() / sizeof( dvertex_t );
+	int edgeCount = lhe.LumpSize() / sizeof( dedge_t );
+	int surfEdgeCount = lhs.LumpSize() / sizeof( int );
 
 	dface_t *pFaceList = pFaces;
 	if ( !pFaceList )
@@ -1105,22 +1216,22 @@ void CollisionBSPData_LoadDispInfo( CCollisionBSPData *pBSPData, texinfo_t *pTex
 	g_pDispBounds = (alignedbbox_t *)Hunk_Alloc( g_DispCollTreeCount * sizeof(alignedbbox_t), false );
 
 	// Build the inverse mapping from disp index to face
-	int nMemSize = coreDispCount * sizeof(unsigned short);
-	unsigned short *pDispIndexToFaceIndex = (unsigned short*)stackalloc( nMemSize );
-	memset( pDispIndexToFaceIndex, 0xFF, nMemSize );
+	CUtlVector<int> dispIndexToFaceIndex( 0, coreDispCount );
+	dispIndexToFaceIndex.SetCount( coreDispCount );
+	memset( dispIndexToFaceIndex.Base(), 0xFF, coreDispCount * sizeof(int) );
 	
 	int i;
     for ( i = 0; i < faceCount; ++i, ++pFaces )
     {
         // check face for displacement data
-        if ( pFaces->dispinfo == -1 )
+        if ( pFaces->dispinfo < 0 )
             continue;
 
         // get the current displacement build surface
-		if ( pFaces->dispinfo >= coreDispCount )
+		if ( pFaces->dispinfo < 0 || pFaces->dispinfo >= coreDispCount )
 			continue;
 
-		pDispIndexToFaceIndex[pFaces->dispinfo] = (unsigned short)i;
+		dispIndexToFaceIndex[pFaces->dispinfo] = i;
     }
 
 	// Load one dispinfo from disk at a time and set it up.
@@ -1139,21 +1250,27 @@ void CollisionBSPData_LoadDispInfo( CCollisionBSPData *pBSPData, texinfo_t *pTex
 	for ( i = 0; i < coreDispCount; ++i )
 	{
 		// Find the face associated with this dispinfo
-		unsigned short nFaceIndex = pDispIndexToFaceIndex[i];
-		if ( nFaceIndex == 0xFFFF )
-			continue;
+		int nFaceIndex = dispIndexToFaceIndex[i];
+		if ( nFaceIndex < 0 )
+			Host_Error( "CMod_LoadDispInfo: displacement %d has no face!", i );
 
 		// Load up the dispinfo and create the CCoreDispInfo from it.
 		ddispinfo_t dispInfo;
 		lhDispInfo.LoadLumpElement( i, sizeof(ddispinfo_t), &dispInfo );
+		if ( dispInfo.power < MIN_MAP_DISP_POWER || dispInfo.power > MAX_MAP_DISP_POWER )
+			Host_Error( "CMod_LoadDispInfo: bad displacement power!" );
 
 		// Read in the vertices.
 		int nVerts = NUM_DISP_POWER_VERTS( dispInfo.power );
+		if ( ( iCurVert + nVerts ) * (int)sizeof(CDispVert) > lhDispVerts.LumpSize() )
+			Host_Error( "CMod_LoadDispInfo: bad displacement vertex lump size!" );
 		lhDispVerts.LoadLumpData( iCurVert * sizeof(CDispVert), nVerts*sizeof(CDispVert), tempVerts );
 		iCurVert += nVerts;
 		
 		// Read in the tris.
 		int nTris = NUM_DISP_POWER_TRIS( dispInfo.power );
+		if ( ( iCurTri + nTris ) * (int)sizeof(CDispTri) > lhDispTris.LumpSize() )
+			Host_Error( "CMod_LoadDispInfo: bad displacement triangle lump size!" );
 		lhDispTris.LoadLumpData( iCurTri * sizeof( CDispTri ), nTris*sizeof( CDispTri), tempTris );
 		iCurTri += nTris;
 
@@ -1169,8 +1286,9 @@ void CollisionBSPData_LoadDispInfo( CCollisionBSPData *pBSPData, texinfo_t *pTex
 		pDispSurf->SetHandle( nFaceIndex );
 
 		// get points
-		if ( pFaces->numedges > 4 )
-			continue;
+		if ( pFaces->numedges != 4 || pFaces->firstedge < 0 || pFaces->firstedge > surfEdgeCount - 4 ||
+			 pFaces->texinfo < 0 || pFaces->texinfo >= texinfoCount )
+			Host_Error( "CMod_LoadDispInfo: displacement %d has a bad face!", i );
 
 		Vector surfPoints[4];
 		pDispSurf->SetPointCount( pFaces->numedges );
@@ -1178,14 +1296,13 @@ void CollisionBSPData_LoadDispInfo( CCollisionBSPData *pBSPData, texinfo_t *pTex
 		for ( j = 0; j < pFaces->numedges; j++ )
 		{
 			int eIndex = pSurfEdges[pFaces->firstedge+j];
-			if ( eIndex < 0 )
-			{
-				VectorCopy( pVerts[pEdges[-eIndex].v[1]].point, surfPoints[j] );
-			}
-			else
-			{
-				VectorCopy( pVerts[pEdges[eIndex].v[0]].point, surfPoints[j] );
-			}
+			if ( eIndex <= -edgeCount || eIndex >= edgeCount )
+				Host_Error( "CMod_LoadDispInfo: bad surf edge!" );
+
+			int vIndex = ( eIndex < 0 ) ? pEdges[-eIndex].v[1] : pEdges[eIndex].v[0];
+			if ( vIndex >= vertCount )
+				Host_Error( "CMod_LoadDispInfo: bad edge!" );
+			VectorCopy( pVerts[vIndex].point, surfPoints[j] );
 		}
 
 		for ( j = 0; j < 4; j++ )
@@ -1193,7 +1310,8 @@ void CollisionBSPData_LoadDispInfo( CCollisionBSPData *pBSPData, texinfo_t *pTex
 			pDispSurf->SetPoint( j, surfPoints[j] );
 		}
 
-		pDispSurf->FindSurfPointStartIndex();
+		if ( pDispSurf->FindSurfPointStartIndex() < 0 )
+			Host_Error( "CMod_LoadDispInfo: bad displacement start position!" );
 		pDispSurf->AdjustSurfPointData();
 
 		//

@@ -74,7 +74,8 @@ extern bool gbCheckNotMultithreaded;
 
 	#define CHECK_NOT_MULTITHREADED()
 
-#define MAX_THREADS_SUPPORTED 32
+// g_nThreadID is always below this, so per-thread tables can be indexed with it directly
+#define MAX_THREADS_SUPPORTED 128
 
 
 

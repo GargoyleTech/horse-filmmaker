@@ -7838,7 +7838,7 @@ pset_t * PSET_Alloc ( int ipsettemplate )
 
 	// don't excede array bounds
 
-	if ( ipsettemplate >= g_cpsettemplates)
+	if ( ipsettemplate < 0 || ipsettemplate >= g_cpsettemplates)
 		ipsettemplate = 0;
 
 	// find free slot
@@ -9738,6 +9738,13 @@ int DSP_ConstructPreset( bool bskyabove, int width, int length, int height, floa
 			ipset_min += 2;
 
 	ipset_max = ipset_min + 1;
+	ipreset = DSP_AUTO_BASE + inode;
+
+	if ( ipset_min < 0 || ipset_max >= g_cpsettemplates || ipreset >= g_cpsettemplates )
+	{
+		// dsp_presets.txt has no presets for automatic dsp
+		return 0;
+	}
 
 	pset_min = g_psettemplates[ipset_min];
 	pset_max = g_psettemplates[ipset_max];
@@ -9758,8 +9765,6 @@ int DSP_ConstructPreset( bool bskyabove, int width, int length, int height, floa
 	ADSP_InterpolatePreset( &new_pset, &pset_min, &pset_max, &ap, 1 );
 
 	// copy constructed preset back into node's template location
-
-	ipreset = DSP_AUTO_BASE + inode;
 
 	g_psettemplates[ipreset] = new_pset;
 
@@ -11511,6 +11516,7 @@ void DSP_ReleaseMemory( void )
 	{
 		delete[] g_psettemplates;
 		g_psettemplates = NULL;
+		g_cpsettemplates = 0;
 	}
 }
 
@@ -11551,6 +11557,9 @@ bool DSP_LoadPresetFile( void )
 	// figure out how many presets we're loading - count outer parens.
 
 	cpresets = DSP_CountFilePresets( pstart );
+
+	// preset 0 is always used, even if the file has none
+	cpresets = MAX( cpresets, 1 );
 	
 	g_cpsettemplates = cpresets;
 
@@ -11586,6 +11595,11 @@ bool DSP_LoadPresetFile( void )
 			break;
 		}
 
+		// end of file, there are fewer presets than counted
+
+		if ( com_token[0] != CHAR_LEFT_PAREN )
+			break;
+
 		// found start of a new preset definition
 
 		// get preset #, type, cprocessors, gain
@@ -11614,14 +11628,24 @@ bool DSP_LoadPresetFile( void )
 		pstart = COM_Parse( pstart );
 		db_mixdrop = atof( com_token );
 
+		// a preset with a # outside of the array still has to be parsed to find the next one, but is not kept
 
-		g_psettemplates[ipreset].fused = true;
-		g_psettemplates[ipreset].mix_min = mix_min;
-		g_psettemplates[ipreset].mix_max = mix_max;
-		g_psettemplates[ipreset].duration = duration;
-		g_psettemplates[ipreset].fade = fadeout;
-		g_psettemplates[ipreset].db_min = db_min;
-		g_psettemplates[ipreset].db_mixdrop = db_mixdrop;
+		pset_t pset_ignored;
+		prc_t prc_ignored;
+		pset_t *ppset = &pset_ignored;
+
+		if ( ipreset >= 0 && ipreset < cpresets )
+			ppset = &g_psettemplates[ipreset];
+		else
+			Warning( "DSP PARSE ERROR!!! dsp_presets.txt: preset #: %d ignored, the file has %d presets and they must be numbered from 0\n", ipreset, cpresets );
+
+		ppset->fused = true;
+		ppset->mix_min = mix_min;
+		ppset->mix_max = mix_max;
+		ppset->duration = duration;
+		ppset->fade = fadeout;
+		ppset->db_min = db_min;
+		ppset->db_mixdrop = db_mixdrop;
 		
 		// parse each processor for this preset
 		
@@ -11637,7 +11661,11 @@ bool DSP_LoadPresetFile( void )
 				pstart = COM_Parse( pstart );
 
 				if ( strlen(com_token) <= 0)
+				{
+					// end of file, missing }
+					fdone = true;
 					break;
+				}
 
 				if (com_token[0] == CHAR_LEFT_PAREN)
 					break;
@@ -11655,8 +11683,10 @@ bool DSP_LoadPresetFile( void )
 
 			// get processor type
 
+			prc_t *pprc = ( cproc < CPSET_PRCS ) ? &ppset->prcs[cproc] : &prc_ignored;
+
 			pstart = COM_Parse( pstart );
-			g_psettemplates[ipreset].prcs[cproc].type = (int)DSP_LookupStringToken( com_token, ipreset );
+			pprc->type = (int)DSP_LookupStringToken( com_token, ipreset );
 
 			// get param 0..n or stop when hit closing CHAR_RIGHT_PAREN
 
@@ -11672,11 +11702,12 @@ bool DSP_LoadPresetFile( void )
 				if ( com_token[0] == CHAR_RIGHT_PAREN )
 					break;
 
-				g_psettemplates[ipreset].prcs[cproc].prm[ip++] = DSP_LookupStringToken( com_token, ipreset );
+				float prm = DSP_LookupStringToken( com_token, ipreset );
 				
 				// cap at max params
 
-				ip = MIN(ip, CPRCPARAMS);
+				if ( ip < CPRCPARAMS )
+					pprc->prm[ip++] = prm;
 			}
 			
 			cproc++;
@@ -11690,8 +11721,8 @@ bool DSP_LoadPresetFile( void )
 		if ( cproc == 1)
 			itype = PSET_SIMPLE;
 
-		g_psettemplates[ipreset].type = itype;
-		g_psettemplates[ipreset].cprcs = cproc;
+		ppset->type = itype;
+		ppset->cprcs = cproc;
 	
 	}
 
@@ -11831,6 +11862,12 @@ void DSP_DEBUGSetParams(int ipreset, int iproc, float *pvalues, int cparams)
 	pset_t new_pset;	// preset
 	int cparam = iclamp (cparams, 0, CPRCPARAMS);
 	prc_t *pprct;
+
+	if ( ipreset < 0 || ipreset >= g_cpsettemplates || iproc < 0 || iproc >= CPSET_PRCS )
+	{
+		Msg( "dsp_reload: preset %d, processor %d doesn't exist\n", ipreset, iproc );
+		return;
+	}
 
 	// copy template preset from template array
 

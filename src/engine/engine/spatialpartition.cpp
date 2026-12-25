@@ -703,8 +703,8 @@ inline void ClampStartPoint( Ray_t &ray, const Vector &vecEnd )
 		{
 			if ( ray.m_Start[iAxis] < MIN_COORD_FLOAT )
 			{
-				// Add some bloat inward.
-				flDistStart = ( MIN_COORD_FLOAT + 5.0f ) - ray.m_Start[iAxis];
+				// Add some bloat inward, but don't go beyond the end.
+				flDistStart = MIN( MIN_COORD_FLOAT + 5.0f, vecEnd[iAxis] ) - ray.m_Start[iAxis];
 				flT = flDistStart / ray.m_Delta[iAxis];
 				VectorMA( ray.m_Start, flT, ray.m_Delta, ray.m_Start );
 			}
@@ -713,8 +713,8 @@ inline void ClampStartPoint( Ray_t &ray, const Vector &vecEnd )
 		{
 			if ( ray.m_Start[iAxis] > MAX_COORD_FLOAT )
 			{
-				// Add some bloat inward.
-				flDistStart = ray.m_Start[iAxis] - ( MAX_COORD_FLOAT - 5.0f );
+				// Add some bloat inward, but don't go beyond the end.
+				flDistStart = ray.m_Start[iAxis] - MAX( MAX_COORD_FLOAT - 5.0f, vecEnd[iAxis] );
 				flT = flDistStart / -ray.m_Delta[iAxis];
 				VectorMA( ray.m_Start, flT, ray.m_Delta, ray.m_Start );
 			}
@@ -736,22 +736,22 @@ inline void ClampEndPoint( Ray_t &ray, Vector &vecEnd )
 		if ( fabs(ray.m_Delta[iAxis]) < 1e-10 )
 			continue;
 
+		// A box can still touch elements at the edge while its center is outside.
+		const float flBloat = fabs( ray.m_Extents[iAxis] ) + 5.0f;
 		if ( ray.m_Delta[iAxis] < 0.0f )
 		{
-			if ( vecEnd[iAxis] < MIN_COORD_FLOAT )
+			if ( vecEnd[iAxis] < MIN_COORD_FLOAT - flBloat )
 			{
-				// Add some bloat inward.
-				flDistStart = ray.m_Start[iAxis] - ( MIN_COORD_FLOAT + 5.0f );
+				flDistStart = ray.m_Start[iAxis] - ( MIN_COORD_FLOAT - flBloat );
 				flT = flDistStart / -ray.m_Delta[iAxis];
 				VectorMA( ray.m_Start, flT, ray.m_Delta, vecEnd );
 			}
 		}
 		else
 		{
-			if ( vecEnd[iAxis] > MAX_COORD_FLOAT )
+			if ( vecEnd[iAxis] > MAX_COORD_FLOAT + flBloat )
 			{
-				// Add some bloat inward.
-				flDistStart = ray.m_Start[iAxis] - ( -MAX_COORD_FLOAT + 5.0f );
+				flDistStart = ( MAX_COORD_FLOAT + flBloat ) - ray.m_Start[iAxis];
 				flT = flDistStart / ray.m_Delta[iAxis];
 				VectorMA( ray.m_Start, flT, ray.m_Delta, vecEnd );
 			}
@@ -1364,6 +1364,13 @@ bool CVoxelHash::EnumerateElementsAlongRay_ExtrudedRaySlice( SpatialPartitionLis
 		mins[iAxis] = maxs[iAxis];
 	}
 
+	// All elements are in voxels inside of the partition
+	for ( int i = 0; i < 3; ++i )
+	{
+		mins[i] = MAX( mins[i], 0 );
+		maxs[i] = MIN( maxs[i], m_nVoxelDelta[i] );
+	}
+
 	// Create leaf cache.
 	Voxel_t voxel;
 	int iX, iY, iZ;
@@ -1910,12 +1917,17 @@ void CVoxelTree::EnumerateElementsInBox( SpatialPartitionListMask_t listMask,
 	VectorMax( vecMaxs, s_PartitionMin, maxs );
 	VectorMin( maxs, s_PartitionMax, maxs );
 
+	// The walk over the voxels of a box that is inside out would nearly never end
+	Vector vecFirst, vecLast;
+	VectorMin( mins, maxs, vecFirst );
+	VectorMax( mins, maxs, vecLast );
+
 	// Callbacks.
 	CPartitionVisits *pPrevVisits = BeginVisit();
 
 	m_lock.LockForRead();
-	Voxel_t vs = m_pVoxelHash[0].VoxelIndexFromPoint( mins );
-	Voxel_t ve = m_pVoxelHash[0].VoxelIndexFromPoint( maxs );
+	Voxel_t vs = m_pVoxelHash[0].VoxelIndexFromPoint( vecFirst );
+	Voxel_t ve = m_pVoxelHash[0].VoxelIndexFromPoint( vecLast );
 	if ( !m_pVoxelHash[0].EnumerateElementsInBox( listMask, vs, ve, mins, maxs, pIterator ) )
 	{
 		m_lock.UnlockRead();
@@ -2144,15 +2156,23 @@ bool CVoxelTree::EnumerateElementsAlongRay_ExtrudedRay( SpatialPartitionListMask
 		voxelBounds[i][1][1] = voxelBounds[0][1][1] >> ( i * SPHASH_LEVEL_SKIP );
 		voxelBounds[i][1][2] = voxelBounds[0][1][2] >> ( i * SPHASH_LEVEL_SKIP );
 
+		// All elements are in voxels inside of the partition
+		int mins[3], maxs[3];
+		for ( int j = 0; j < 3; ++j )
+		{
+			mins[j] = MAX( voxelBounds[i][0][j], 0 );
+			maxs[j] = MIN( voxelBounds[i][1][j], CVoxelHash::ComputeVoxelCountAtLevel( i ) );
+		}
+
 		Voxel_t voxel;
 		int iX, iY, iZ;
-		for ( iX = voxelBounds[i][0][0]; iX <= voxelBounds[i][1][0]; ++iX )
+		for ( iX = mins[0]; iX <= maxs[0]; ++iX )
 		{
 			voxel.bitsVoxel.x = iX;
-			for ( iY = voxelBounds[i][0][1]; iY <= voxelBounds[i][1][1]; ++iY )
+			for ( iY = mins[1]; iY <= maxs[1]; ++iY )
 			{
 				voxel.bitsVoxel.y = iY;
-				for ( iZ = voxelBounds[i][0][2]; iZ <= voxelBounds[i][1][2]; ++iZ )
+				for ( iZ = mins[2]; iZ <= maxs[2]; ++iZ )
 				{
 					voxel.bitsVoxel.z = iZ;
 					if ( !m_pVoxelHash[i].EnumerateElementsInVoxel( voxel, intersectSweptBox, listMask, pIterator ) )
@@ -2314,6 +2334,13 @@ void CVoxelTree::EnumerateElementsAlongRay( SpatialPartitionListMask_t listMask,
 	if ( !bStartIn && !bEndIn )
 		return;
 
+	// With a NaN the walk along the ray would never end
+	if ( !ray.m_Extents.IsValid() )
+		return;
+
+	// This already covers the whole partition, the voxels of a larger box may not fit an int
+	ClampVector( clippedRay.m_Extents, 2.0f * s_PartitionMin, 2.0f * s_PartitionMax );
+
 	// Callbacks.
 	if ( !bStartIn )
 	{
@@ -2322,6 +2349,15 @@ void CVoxelTree::EnumerateElementsAlongRay( SpatialPartitionListMask_t listMask,
 	else if ( !bEndIn )
 	{
 		ClampEndPoint( clippedRay, vecEnd );
+	}
+
+	// 1 over a denormal is infinite, and the walk along the ray would never end
+	for ( int i = 0; i < 3; ++i )
+	{
+		if ( fabs( clippedRay.m_Delta[i] ) < FLT_MIN )
+		{
+			clippedRay.m_Delta[i] = 0.0f;
+		}
 	}
 
 	vecInvDelta[0] = ( clippedRay.m_Delta[0] != 0.0f ) ? 1.0f / clippedRay.m_Delta[0] : FLT_MAX;
@@ -2617,6 +2653,8 @@ void CSpatialPartition::Remove( SpatialPartitionListMask_t listId, SpatialPartit
 {
 	Assert( m_aHandles.IsValidIndex( handle ) );
 	Assert( listId <= USHRT_MAX );
+	if ( handle == PARTITION_INVALID_HANDLE )	// the entity never got as far as being inserted
+		return;
 	m_aHandles[handle].m_fList &= ~listId;
 }
 

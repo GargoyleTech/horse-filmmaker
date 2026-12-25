@@ -19,6 +19,18 @@ struct Target {
     RECT bounds() const { auto d = desc(); return {0,0,LONG(d.Width),LONG(d.Height)}; }
 };
 
+// Layout matches PS b2. Keep the images alive through the second film pass.
+struct CsmConstants {
+    float worldToTexture[3][4][4];
+    float sun[4];
+    float params[4];
+};
+struct CsmBinding {
+    std::shared_ptr<Image> depth[3];
+    CsmConstants constants{};
+    UINT option = CsmLightmap;
+};
+
 // What the command stream has set. The interface side keeps the objects alive
 // until after the command that replaces them.
 struct Bindings {
@@ -38,6 +50,7 @@ struct Bindings {
     RECT scissor{};
     Target rt[4], ds;
     UINT programOptions = 0;
+    CsmBinding csm;
 };
 
 // The opaque part of a scene, which runs twice. The first run leaves depth and
@@ -119,6 +132,12 @@ struct Renderer : Bindings {
     ComPtr<ID3D11Buffer> immediateRing;
     UINT immediateCursor = 0;
 
+    ComPtr<ID3D11Buffer> csmBuffer;
+    ComPtr<ID3D11SamplerState> csmSampler;
+    CsmConstants uploadedCsm{};
+    bool boundCsm = false;
+    UINT boundCsmSlot = 0;
+
     ComPtr<ID3D11VertexShader> copyVS;
     ComPtr<ID3D11PixelShader> copyPS;
     ComPtr<ID3D11Buffer> copyParams;
@@ -171,6 +190,8 @@ struct Renderer : Bindings {
     HRESULT apply();
     HRESULT bindStates();
     HRESULT bindSamples(UINT mask);
+    void unbindCsm();
+    HRESULT bindCsm(UINT mask);
     HRESULT bindProgram();
     HRESULT bindConstants();
     HRESULT uploadConstants(UINT bank, const void *data, UINT bytes);

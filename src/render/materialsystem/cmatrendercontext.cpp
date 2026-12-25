@@ -2083,8 +2083,13 @@ int CMatRenderContext::CompareMaterialCombos( IMaterial *pMaterial1, IMaterial *
 	IMaterialVar **pParams1 = pMat1->GetShaderParams();
 	IMaterialVar **pParams2 = pMat2->GetShaderParams();
 
-	if( pParams1[BASETEXTURE]->GetType() == MATERIAL_VAR_TYPE_TEXTURE ||
-		pParams2[BASETEXTURE]->GetType() == MATERIAL_VAR_TYPE_TEXTURE )
+	// A material whose .vmt is missing has no params
+	int dParams = ( pParams2 != NULL ) - ( pParams1 != NULL );
+	if ( dParams )
+		return dParams;
+
+	if( pParams1 && ( pParams1[BASETEXTURE]->GetType() == MATERIAL_VAR_TYPE_TEXTURE ||
+		pParams2[BASETEXTURE]->GetType() == MATERIAL_VAR_TYPE_TEXTURE ) )
 	{
 		if( pParams1[BASETEXTURE]->GetType() != pParams2[BASETEXTURE]->GetType() )
 		{

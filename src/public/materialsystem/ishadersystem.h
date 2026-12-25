@@ -35,6 +35,15 @@ struct ShaderComboSemantics_t;
 #define SHADERSYSTEM_INTERFACE_VERSION		"ShaderSystem002"
 
 
+//-----------------------------------------------------------------------------
+// The most passes one material can draw (VertexLitGeneric with the cloak,
+// emissive blend and flesh interior passes all enabled)
+//-----------------------------------------------------------------------------
+enum
+{
+	MAX_RENDER_PASSES = 4
+};
+
 
 //-----------------------------------------------------------------------------
 // The shader system (a singleton)

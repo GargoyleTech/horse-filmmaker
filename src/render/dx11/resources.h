@@ -11,9 +11,8 @@ struct Format {
     UINT bytes = 4, block = 1;
 };
 
-// One texture or surface allocation. The interface side owns the lock state,
-// the render thread owns the views and the copies. Commands hold plain
-// pointers, which stay valid because objects are deleted in stream order.
+// Interface owns lock state; render thread owns views and copies.
+// Raw pointers in commands stay valid because deletion runs in stream order.
 struct Image : std::enable_shared_from_this<Image> {
     Owner owner;
     D3DSURFACE_DESC desc;
@@ -170,9 +169,8 @@ inline Image *imageOf(IDirect3DBaseTexture9 *t) {
     }
 }
 
-// The memory of a vertex or index buffer. A rehearsed range of commands runs
-// twice, so its discards have to leave the earlier contents alone. They move
-// on to spare buffers, in the same order both times. See Renderer::rehearse.
+// Vertex/index buffer storage. Discards inside Renderer::rehearse rotate
+// through spare buffers in matching order so both runs see the same data.
 struct Storage {
     ComPtr<ID3D11Buffer> gpu;
     bool dynamic = false;

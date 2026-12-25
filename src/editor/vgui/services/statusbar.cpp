@@ -447,12 +447,18 @@ void CStatusBar::OnThink()
 
 void CStatusBar::OnToggleFrameSnapping()
 {
+	if ( !m_pDoc )
+		return;
+
 	m_pDoc->SetUsingFrameSnapping( !m_pDoc->IsUsingFrameSnapping() );
 }
 
 
 void CStatusBar::OnToggleSnapping()
 {
+	if ( !m_pDoc )
+		return;
+
 	m_pDoc->SetUsingSnapping( !m_pDoc->IsUsingSnapping() );
 }
 

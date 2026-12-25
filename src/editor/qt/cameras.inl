@@ -194,13 +194,8 @@ struct CameraChanges{
         return true;
     }
 };
-// CopyCurrentCameraIntoShot 0x2ad230 and AddCamera 0x2a6340 (MoveCameraIntoClip)
-// parent new cameras under the scene root's FindOrAddChild("Cameras"). Saved
-// camera poses are relative to the scene, so, as for lights, an existing group
-// is reused only while its transform is a static identity and it is visible.
-// The scene tree shows new cameras as scene children; camera_set.inl installs
-// this check so a camera Group Selected Dags regrouped stays a scene child in
-// the file, where SceneTree::write's group op finds it.
+// Parent new cameras under scene "Cameras" only while it is visible and has a
+// static identity transform so saved camera poses remain scene-relative.
 static bool (*camerasGroupedInTree)(const QString &id)=nullptr;
 static int existingCamerasGroup(const dmx::Document &src,int shot){
     const auto *sceneAttr=src[shot].find("scene");
@@ -244,8 +239,7 @@ static void writeCameras(SessionFile::DmxWriter &doc,const dmx::Document &src,co
         const auto *sceneAttr=src[shot].find("scene");
         const int scene=sceneAttr && sceneAttr->kind==1 && sceneAttr->strings.empty()?src[shot].ref("scene"):-1;
         if(scene>=0 && groupByScene.contains(scene))return groupByShot[shot]=groupByScene.value(scene);
-        // A "Cameras" child that does not qualify keeps new cameras at the root
-        // rather than adding a second group with the same name.
+        // Non-qualifying "Cameras" group leaves new cameras at root to avoid duplicate groups.
         bool otherGroup=false;
         if(scene>=0)for(int child:src[scene].refs("children"))
             if(child>=0 && child<int(src.nodes.size()) && src[child].type=="DmeDag" && src[child].name=="Cameras")otherGroup=true;

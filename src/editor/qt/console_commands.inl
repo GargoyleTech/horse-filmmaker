@@ -3,13 +3,8 @@
 // sfm_printDependencies reads the film the editor has open.
 void *QtSessionFilm(){return window && !sessionHome?s.film:nullptr;}
 
-// sfm_export_image / sfm_export_image_to_clipboard. Retail ExportViewportImage_a1af0
-// returns without a document; otherwise it uses the same path as File > Export >
-// Image... / Image to Clipboard. Queued so the file picker never opens inside the
-// engine's command buffer and the work always runs on the GUI thread.
-// Unattended runs (SFM_QT_MOVIE, SFM_QT_SILENT, HDR workers) never open the
-// picker or its message boxes; requests during a modal dialog or while one is
-// already queued are dropped.
+// sfm_export_image / sfm_export_image_to_clipboard: queued to GUI thread so
+// dialogs stay out of engine command buffer; suppressed in unattended/modal runs.
 void QtConsoleExportImage(bool clipboard){
     if(!qApp)return;
     const char *command=clipboard?"sfm_export_image_to_clipboard":"sfm_export_image";
@@ -30,13 +25,8 @@ void QtConsoleExportImage(bool clipboard){
 }
 
 // sfm_watchfile_add <file> <shell command> <engine command>
-// (controller_qt/sfm_controller_r7.cpp, CQSFMController::OnWatchedFileChanged in
-// sfm_controller_r8b.cpp). When the file changes, the shell command runs with <FILE>
-// replaced by the native path. After it exits, or after 30 seconds, the engine command
-// runs and the views refresh. Retail blocks the UI for that wait; x64 waits
-// asynchronously. Watches are only added from the Console window input line. The
-// engine command refuses configs, scripts, shot commands and triggers, so a session
-// file cannot start a shell command.
+// On change, runs shell command asynchronously (<FILE> -> native path), then after
+// exit or 30s timeout runs engine command. Console-only; rejects scripts/configs/triggers.
 namespace WatchedFiles {
 struct Entry {QString file,shell,engine;};
 static QList<Entry> entries;
@@ -124,10 +114,7 @@ bool QtConsoleWatchFile(const QString &line){
     return true;
 }
 
-// sfm_watchfile_remove <file> (shared/sfm_watchfile_remove.cpp:22-39): removes
-// the first entry whose file matches without case and stops watching it. A
-// command already running for it finishes but no longer rewatches the file.
-// It only removes, so the engine command may come from any source.
+// sfm_watchfile_remove <file>: case-insensitive remove; in-flight command won't rewatch.
 void QtConsoleWatchFileRemove(const char *file){
     if(!qApp || !file || !*file)return;
     const QString name=QString::fromLocal8Bit(file);
@@ -143,11 +130,8 @@ void QtConsoleWatchFileRemove(const char *file){
     },Qt::QueuedConnection);
 }
 
-// sfm_reloadstylesheet / sfm_smallstylesheet / sfm_removestylesheet
-// (cvars_a69.cpp:18-20). Reload and remove are the CQSFMApplication slots that
-// Python also reaches (script_widgets.inl). Small reads tools:stylesheets/small.qss
-// alone (ifmtool_cls/r4_stylesheet.cpp) and, like retail, still applies the
-// empty result when the file is missing. Queued to the GUI thread.
+// sfm_reloadstylesheet / sfm_smallstylesheet / sfm_removestylesheet (queued to GUI thread).
+// Small reads tools:stylesheets/small.qss and applies even if empty/missing.
 void QtConsoleStyleSheet(int mode){
     if(!qApp)return;
     QMetaObject::invokeMethod(qApp,[mode]{

@@ -221,10 +221,71 @@ HRESULT Renderer::bindStates() {
     return S_OK;
 }
 
+// t16..18 are independent of the legacy sampler table (its entries 16..19
+// are vertex textures). Only the comparison sampler needs a free slot.
+void Renderer::unbindCsm() {
+    if (!boundCsm) return;
+    ID3D11ShaderResourceView *empty[3]{};
+    ctx->PSSetShaderResources(16,3,empty);
+    ID3D11SamplerState *none=nullptr;
+    ctx->PSSetSamplers(boundCsmSlot,1,&none);
+    boundSamplers[boundCsmSlot]=nullptr;
+    dirtySamples|=1u<<boundCsmSlot;
+    boundCsm=false;
+    dirtyProgram=true;
+}
+
+HRESULT Renderer::bindCsm(UINT mask) {
+    if (!csm.depth[0] || drawWork!=Shade || !ps || (csm.option==CsmLightmap && !(mask&2)) || mask==0xffff) {
+        unbindCsm();
+        return S_OK;
+    }
+    const UINT slot=csmSamplerSlot(mask);
+    if (boundCsm && boundCsmSlot==slot) return S_OK;
+    unbindCsm();
+    boundCsmSlot=slot;
+    ID3D11ShaderResourceView *views[3]{};
+    for (unsigned i=0;i<3;++i) {
+        auto image=csm.depth[i].get();
+        if (image==ds.image) return S_OK;
+        for (auto &target:rt) if (image==target.image) return S_OK;
+        views[i]=image->srv(ctx.Get(),false);
+        if (!views[i]) return S_OK;
+    }
+    if (!csmSampler) {
+        D3D11_SAMPLER_DESC d{};
+        d.Filter=D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+        d.ComparisonFunc=D3D11_COMPARISON_LESS_EQUAL;
+        d.AddressU=d.AddressV=d.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
+        d.MaxAnisotropy=1;
+        DX_TRY(gpu->CreateSamplerState(&d,&csmSampler));
+    }
+    const auto &data=csm.constants;
+    if (!csmBuffer) {
+        D3D11_BUFFER_DESC d{sizeof(data),D3D11_USAGE_DEFAULT,D3D11_BIND_CONSTANT_BUFFER};
+        D3D11_SUBRESOURCE_DATA init{&data};
+        DX_TRY(gpu->CreateBuffer(&d,&init,&csmBuffer));
+        uploadedCsm=data;
+        log("CSM: binding three %ux%u depth maps to sunlit draws.",csm.depth[0]->desc.Width,csm.depth[0]->desc.Height);
+    } else if (memcmp(&data,&uploadedCsm,sizeof(data))) {
+        ctx->UpdateSubresource(csmBuffer.Get(),0,nullptr,&data,0,0);
+        uploadedCsm=data;
+    }
+    ctx->PSSetConstantBuffers(2,1,csmBuffer.GetAddressOf());
+    if (csm.option==CsmVertex) ctx->VSSetConstantBuffers(2,1,csmBuffer.GetAddressOf());
+    ctx->PSSetShaderResources(16,3,views);
+    ctx->PSSetSamplers(slot,1,csmSampler.GetAddressOf());
+    boundSamplers[slot]=csmSampler.Get();
+    boundCsm=true;
+    dirtyProgram=true;
+    return S_OK;
+}
+
 HRESULT Renderer::bindProgram() {
-    auto vertex=vs->select(owner(),decl,0,programOptions & ClipPlanes);
+    const UINT csmOption=boundCsm ? csm.option : 0;
+    auto vertex=vs->select(owner(),decl,0,(programOptions & ClipPlanes)|csmOption);
     const bool shade=ps && drawWork!=DepthOnly && drawWork<Normal;
-    const UINT options=(programOptions & (AlphaTest|Fog)) | (drawWork==NormalTest ? NormalOutput : 0);
+    const UINT options=csmOption | (programOptions & (AlphaTest|Fog)) | (drawWork==NormalTest ? NormalOutput : 0);
     auto pixel=shade ? ps->select(owner(),nullptr,comparisons,options) : nullptr;
     if (!vertex || (shade && !pixel)) return E_FAIL;
     auto layout=vs->layout(owner(),*vertex,*decl,instanceStreams);
@@ -235,6 +296,8 @@ HRESULT Renderer::bindProgram() {
     if (shader!=boundPS || !shader) ctx->PSSetShader(boundPS=shader,nullptr,0);
     // Each program declares how much of the register file it can read.
     usedConstants[0]=vs->constantBytes;
+    // The cascade variant also reads the three model rows at c58..60.
+    if (csmOption==CsmLightmap) usedConstants[0]=std::max(usedConstants[0],UINT(offsetof(Registers,c)+61*16));
     usedConstants[1]=shade ? ps->constantBytes : 0;
     dirtyProgram=false;
     return S_OK;
@@ -306,6 +369,7 @@ HRESULT Renderer::apply() {
     if (dirtyStates) DX_TRY(bindStates());
     UINT samplers=ps && work!=DepthOnly ? ps->samplerMask : 0;
     if (work>=Normal) samplers&=work==WrinkledNormal ? BumpSampler|WrinkleSamplers : work==BumpedNormal ? BumpSampler : 0;
+    DX_TRY(bindCsm(samplers));
     DX_TRY(bindSamples(samplers|(vs->samplerMask<<16)));
     if (dirtyProgram) DX_TRY(bindProgram());
     if (dirtyStreams) {

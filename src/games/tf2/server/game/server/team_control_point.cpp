@@ -88,6 +88,12 @@ void CTeamControlPoint::Spawn( void )
 		m_iDefaultOwner = TEAM_UNASSIGNED;
 	}
 
+	if ( m_iCPGroup < 0 || m_iCPGroup >= MAX_CONTROL_POINT_GROUPS )
+	{
+		Warning( "team_control_point '%s' has bad point_group.\n", GetDebugName() );
+		m_iCPGroup = 0;
+	}
+
 #ifdef TF_DLL
 	if ( m_iszCaptureStartSound == NULL_STRING )
 	{
@@ -137,6 +143,18 @@ void CTeamControlPoint::Spawn( void )
 }
 
 //-----------------------------------------------------------------------------
+// Purpose: The team number is part of the key's name, so a map can supply any value
+//-----------------------------------------------------------------------------
+static bool IsTeamKeyValid( CTeamControlPoint *pPoint, const char *szKeyName, int iTeam, int iNumTeams )
+{
+	if ( iTeam >= 0 && iTeam < iNumTeams )
+		return true;
+
+	Warning( "%s '%s' has key '%s' with a bad team number.\n", pPoint->GetClassname(), pPoint->GetDebugName(), szKeyName );
+	return false;
+}
+
+//-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
 bool CTeamControlPoint::KeyValue( const char *szKeyName, const char *szValue )
@@ -144,52 +162,65 @@ bool CTeamControlPoint::KeyValue( const char *szKeyName, const char *szValue )
 	if ( !Q_strncmp( szKeyName, "team_capsound_", 14 ) )
 	{
 		int iTeam = atoi(szKeyName+14);
-		Assert( iTeam >= 0 && iTeam < m_TeamData.Count() );
+		if ( !IsTeamKeyValid( this, szKeyName, iTeam, m_TeamData.Count() ) )
+			return true;
 
 		m_TeamData[iTeam].iszCapSound = AllocPooledString(szValue);
 	}
 	else if ( !Q_strncmp( szKeyName, "team_model_", 11 ) )
 	{
 		int iTeam = atoi(szKeyName+11);
-		Assert( iTeam >= 0 && iTeam < m_TeamData.Count() );
+		if ( !IsTeamKeyValid( this, szKeyName, iTeam, m_TeamData.Count() ) )
+			return true;
 
 		m_TeamData[iTeam].iszModel = AllocPooledString(szValue);
 	}
 	else if ( !Q_strncmp( szKeyName, "team_timedpoints_", 17 ) )
 	{
 		int iTeam = atoi(szKeyName+17);
-		Assert( iTeam >= 0 && iTeam < m_TeamData.Count() );
+		if ( !IsTeamKeyValid( this, szKeyName, iTeam, m_TeamData.Count() ) )
+			return true;
 
 		m_TeamData[iTeam].iTimedPoints = atoi(szValue);
 	}
 	else if ( !Q_strncmp( szKeyName, "team_bodygroup_", 15 ) )
 	{
 		int iTeam = atoi(szKeyName+15);
-		Assert( iTeam >= 0 && iTeam < m_TeamData.Count() );
+		if ( !IsTeamKeyValid( this, szKeyName, iTeam, m_TeamData.Count() ) )
+			return true;
 
 		m_TeamData[iTeam].iModelBodygroup = atoi(szValue);
 	}
 	else if ( !Q_strncmp( szKeyName, "team_icon_", 10 ) )
 	{
 		int iTeam = atoi(szKeyName+10);
-		Assert( iTeam >= 0 && iTeam < m_TeamData.Count() );
+		if ( !IsTeamKeyValid( this, szKeyName, iTeam, m_TeamData.Count() ) )
+			return true;
 
 		m_TeamData[iTeam].iszIcon = AllocPooledString(szValue);
 	}
 	else if ( !Q_strncmp( szKeyName, "team_overlay_", 13 ) )
 	{
 		int iTeam = atoi(szKeyName+13);
-		Assert( iTeam >= 0 && iTeam < m_TeamData.Count() );
+		if ( !IsTeamKeyValid( this, szKeyName, iTeam, m_TeamData.Count() ) )
+			return true;
 
 		m_TeamData[iTeam].iszOverlay = AllocPooledString(szValue);
 	}
 	else if ( !Q_strncmp( szKeyName, "team_previouspoint_", 19 ) )
 	{
-		int iTeam;
+		int iTeam = -1;
 		int iPoint = 0;
 		sscanf( szKeyName+19, "%d_%d", &iTeam, &iPoint );
-		Assert( iTeam >= 0 && iTeam < m_TeamData.Count() );
-		Assert( iPoint >= 0 && iPoint < MAX_PREVIOUS_POINTS );
+		if ( !IsTeamKeyValid( this, szKeyName, iTeam, m_TeamData.Count() ) )
+			return true;
+
+		if ( iPoint < 0 || iPoint >= MAX_PREVIOUS_POINTS )
+		{
+			Warning( "%s '%s' has key '%s' with a bad previous point number.\n", GetClassname(), GetDebugName(), szKeyName );
+			return true;
+		}
+
 		m_TeamData[iTeam].iszPreviousPoint[iPoint] = AllocPooledString(szValue);
 	}
 	else
@@ -307,7 +338,11 @@ void CTeamControlPoint::InputSetOwner( inputdata_t &input )
 {
 	int iCapTeam = input.value.Int();
 
-	Assert( iCapTeam >= 0 && iCapTeam < GetNumberOfTeams() );
+	if ( iCapTeam < 0 || iCapTeam >= GetNumberOfTeams() )
+	{
+		Warning( "team_control_point '%s' received SetOwner input with a bad team number.\n", GetDebugName() );
+		return;
+	}
 
 	Assert( input.pCaller );
 
@@ -401,6 +436,10 @@ int	CTeamControlPoint::GetPreviousPointForTeam( int iGameTeam, int iPrevPoint )
 //-----------------------------------------------------------------------------
 void CTeamControlPoint::ForceOwner( int iTeam )
 {
+	// The master's SetWinnerAndForceCaps input passes the map's value through
+	if ( iTeam < 0 || iTeam >= GetNumberOfTeams() )
+		return;
+
 	InternalSetOwner( iTeam, false, 0, 0 );
 	ObjectiveResource()->SetOwningTeam( GetPointIndex(), m_iTeam );
 }
@@ -815,7 +854,8 @@ void CTeamControlPoint::UpdateCapPercentage( void )
 //-----------------------------------------------------------------------------
 float CTeamControlPoint::GetTeamCapPercentage( int iTeam )
 {
-	int iCappingTeam = ObjectiveResource()->GetCappingTeam( GetPointIndex() );
+	// While spawning, the index is still the raw map value and can be negative
+	int iCappingTeam = ( GetPointIndex() >= 0 ) ? ObjectiveResource()->GetCappingTeam( GetPointIndex() ) : TEAM_UNASSIGNED;
 	if ( iCappingTeam == TEAM_UNASSIGNED )
 	{
 		// No-one's capping this point.

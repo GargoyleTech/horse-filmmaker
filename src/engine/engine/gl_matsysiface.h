@@ -49,6 +49,8 @@ void InitMaterialSystem( void );
 void ShutdownMaterialSystem( void );
 void InitStartupScreen();
 void UpdateMaterialSystemConfig( void );
+// Fullbright for a map without lighting, until a lit map is loaded.
+void SetUnlitMapFullbright( void );
 bool MaterialConfigLightingChanged();
 void ClearMaterialConfigLightingChanged();
 void OverrideMaterialSystemConfig( MaterialSystem_Config_t &config );

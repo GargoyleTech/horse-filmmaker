@@ -5,10 +5,7 @@ os.chdir(d)
 root=d.parents[1]
 rt=root/'modules/x64_runtime'
 editor=root/'modules/x64_qt/editor'
-# Round 318 (64-final): the right-click menus of shots, sounds, effects or channel
-# clips, the clip browser and the film track. Reads every submenu, checks that each
-# command appears exactly once, then picks commands in the real popup and checks the
-# edit and its undo. Uses mtt_heavy, which has many adjacent shots.
+# Round 318: verify context menus across clips, clip browser, and film track have no duplicates and undo cleanly.
 hook=r"""
     static int stage318=0;
     auto path318=qEnvironmentVariable("SFM_TEST318");

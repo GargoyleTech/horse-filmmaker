@@ -1829,6 +1829,9 @@ template< class T >
 bool CDmArrayAttributeOp<T>::SerializeElement( const CDmAttribute *pAttribute, int nElement, CUtlBuffer &buf )
 {
 	CDmrArrayConst<T> array( pAttribute );
+	if ( nElement < 0 || array.Count() <= nElement )
+		return false;
+
 	return ::Serialize( buf, array[ nElement ] );
 }
 
@@ -1879,7 +1882,7 @@ bool CDmArrayAttributeOp<T>::UnserializeElement( CDmAttribute *pAttribute, int n
 		return false;
 
 	CDmrArray<T> array( pAttribute );
-	if ( array.Count() <= nElement )
+	if ( nElement < 0 || array.Count() <= nElement )
 		return false;
 
 	MEM_ALLOC_CREDIT_CLASS();
@@ -1899,7 +1902,7 @@ bool CDmArrayAttributeOp< CUtlSymbolLarge >::UnserializeElement( CDmAttribute *p
 		return false;
 
 	CDmrStringArray array( pAttribute );
-	if ( array.Count() <= nElement )
+	if ( nElement < 0 || array.Count() <= nElement )
 		return false;
 
 	MEM_ALLOC_CREDIT_CLASS();

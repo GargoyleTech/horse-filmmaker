@@ -1,7 +1,4 @@
-// Bind each preset to the actual log IDs of one character. The model in
-// the session may expose only a subset of the controls from the .pre file.
-// Absolute transforms must stay separate from local targets until the
-// gesture starts. Each owner contributes its own reference frame.
+// Binds preset controls to a character's live log IDs; keeps absolute transforms separate until gesture start.
 struct AnchorPose {
     QString id;
     PoseKey saved[2]={};

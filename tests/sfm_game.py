@@ -1,17 +1,7 @@
-"""Game profile selection for the live sfm.exe tests.
+"""Game profile selection and gameinfo.txt mount helpers for live sfm.exe tests.
 
-The live tests (Qt boot, VGUI boot, Meet the Heavy, UI rounds) run once per game
-profile. ``usermod`` uses TF2 (``tf/bin``) or TF Movies (``tf_movies/bin``);
-``portal2`` uses the Portal 2 ones (``bin/sdk-games/portal2``); ``hl2`` the
-Half-Life 2 + Episodes ones (``bin/sdk-games/hl2``).
-
-``SFM_TEST_GAMES`` picks a comma-separated subset of tf2, tf_movies, portal2 and hl2.
-TF profiles select their binaries through the launch arguments. Portal 2 and
-Half-Life 2 use the launcher's gameinfo.txt mount layout. ``prepare`` mirrors the
-launcher's gameinfo writer for every profile: Portal 2 / HL2 rows from earlier sessions
-are removed first, then the selected game's rows are added. Steam detection follows the
-launcher too (``SFM_STEAM_ROOT``, HKCU ``SteamPath``, HKLM ``InstallPath``, appmanifest
-``StateFlags`` bit 4, ``SFM_PORTAL2_CONTENT`` / ``SFM_HL2_CONTENT`` overrides).
+Select profiles via SFM_TEST_GAMES (tf2, tf_movies, portal2, hl2, or all).
+Mirrors the launcher's gameinfo writer and Steam detection (SFM_STEAM_ROOT, SFM_*_CONTENT).
 """
 from __future__ import annotations
 
@@ -19,6 +9,8 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
+
+import desktop
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = Path(os.environ["SFM_DIST"]).resolve() if os.environ.get("SFM_DIST") else ROOT / "dist"
@@ -49,9 +41,12 @@ HL2_VPKS = ("ep2/ep2_sound_vo_english_dir.vpk", "ep2/ep2_pak_dir.vpk",
 HL2_DIRS = ("ep2", "episodic", "hl2")
 
 
-def selected() -> list[Profile]:
+def selected(games=ALL) -> list[Profile]:
+    """The games to run a test in: ``games``, or what SFM_TEST_GAMES asks for."""
     raw = os.environ.get("SFM_TEST_GAMES", "").strip().lower()
     if not raw:
+        return list(games)
+    if raw == "all":
         return list(ALL)
     wanted = {x for x in raw.replace(" ", "").split(",") if x}
     return [p for p in ALL if p.key in wanted or p.mod in wanted]
@@ -131,10 +126,7 @@ def _steam_libraries() -> list[Path]:
 
 
 def _steam_app_dir(appid: int) -> Path | None:
-    """Install folder of a fully installed Steam app (appmanifest StateFlags bit 4), else None.
-
-    A stale manifest can linger in one library after a move, so every library is tried.
-    """
+    """Install folder of a fully installed Steam app (StateFlags bit 4), checking all libraries."""
     for lib in _steam_libraries():
         try:
             acf = (lib / f"steamapps/appmanifest_{appid}.acf").read_text("utf-8", errors="ignore")
@@ -214,12 +206,7 @@ def _content_rows_insert_pos(text: str) -> int:
 
 
 def prepare(profile: Profile) -> None:
-    """Mirror SFM Launcher's syncGameInfoContent() for dist/<mod>/gameinfo.txt.
-
-    Every profile first loses the Portal 2 and HL2 rows an earlier session wrote (so they never
-    bleed into another profile); Portal 2 and HL2 then get their GameBin and their own rows, right
-    after the mod's own row (a file written with the retail rows last is reordered).
-    """
+    """Mirror launcher syncGameInfoContent() for dist/<mod>/gameinfo.txt."""
     gi = DIST / profile.mod / "gameinfo.txt"
     if not gi.is_file():
         src = ROOT / "assets" / profile.mod / "gameinfo.txt"
@@ -251,12 +238,8 @@ def prepare(profile: Profile) -> None:
 
 
 def launch_env(profile: Profile) -> dict:
-    """Environment for a live sfm.exe run (PATH to dist/bin, no stray VPROJECT).
-
-    ``SFM_TEST_ALLOW_MULTIPLE=1`` passes the engine's developer escape hatch
-    (VPROJECT + -allowmultiple, see launcher.cpp) so a test run can share the
-    machine with another Source instance holding hl2_singleton_mutex.
-    """
+    """Environment for a live sfm.exe run (SFM_TEST_ALLOW_MULTIPLE=1 sets VPROJECT + -allowmultiple)."""
+    desktop.check()
     env = os.environ.copy()
     for k in ("VGAME", "VMOD", "VPROJECT", "VTOOLS"):
         env.pop(k, None)
@@ -280,10 +263,12 @@ def game_args(profile: Profile) -> list[str]:
 
 
 def per_profile(cls):
-    """Expand ``_check_<name>(self, profile)`` methods into ``test_<name>_<key>`` per selected profile."""
+    """Expand ``_check_<name>(self, profile)`` methods into ``test_<name>_<key>`` for each of the
+    class's ``games`` (default: all)."""
+    cls.live = True  # tests/run.py: starts sfm.exe
     for attr in [a for a in vars(cls) if a.startswith("_check_")]:
         fn = getattr(cls, attr)
-        for p in selected():
+        for p in selected(getattr(cls, "games", ALL)):
             def test(self, fn=fn, p=p):
                 prepare(p)
                 fn(self, p)

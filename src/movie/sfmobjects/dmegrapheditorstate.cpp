@@ -277,7 +277,7 @@ CDmeGraphEditorCurve *CDmeGraphEditorState::FindActiveCurveByChannelName( const 
 		if ( pCurve != NULL )
 		{
 			CDmeChannel *pChannel = pCurve->GetChannel();
-			if ( V_strcmp( name, pChannel->GetName() ) == 0 )
+			if ( pChannel && ( V_strcmp( name, pChannel->GetName() ) == 0 ) )
 			{
 				// If no curve has been matched, set this curve as the match, but if a curve has 
 				// already been matched then there are at least two matches, so return NULL,

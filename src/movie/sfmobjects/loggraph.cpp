@@ -483,7 +483,7 @@ void CLogGraph::DrawBackground( bool bDrawGrid, const DmeFramerate_t &framerate,
 		}
 
 		wchar_t pFormat[ 32 ];
-		_snwprintf( pFormat, sizeof( pFormat ), L"%%.%df", nDecimalPlaces );
+		_snwprintf( pFormat, ARRAYSIZE( pFormat ), L"%%.%df", nDecimalPlaces );
 
 		vgui::surface()->DrawSetTextFont( m_hFont );
 		vgui::surface()->DrawSetTextColor( m_ColorSettings.m_FontColor );
@@ -496,7 +496,8 @@ void CLogGraph::DrawBackground( bool bDrawGrid, const DmeFramerate_t &framerate,
 			value = ( fabs( value ) < ( m_flMinScale * 0.001f ) ) ? 0.0f : value;
 
 			wchar_t sz[ 32 ];
-			_snwprintf( sz, sizeof( sz ), pFormat, value );
+			_snwprintf( sz, ARRAYSIZE( sz ), pFormat, value );
+			sz[ ARRAYSIZE( sz ) - 1 ] = 0;
 
 			int ypos = GetPixelForValue( value );			
 			vgui::surface()->DrawSetTextPos( m_nAreaX + 2, m_nAreaY + ypos );
@@ -583,14 +584,16 @@ void CLogGraph::DrawCrosshair( int x, int y, const DmeFramerate_t &frameRate, bo
 		}
 
 		wchar_t sz[ 32 ];
-		_snwprintf( sz, sizeof( sz ), L"%.2f", flTimeDisplay );
+		_snwprintf( sz, ARRAYSIZE( sz ), L"%.2f", flTimeDisplay );
+		sz[ ARRAYSIZE( sz ) - 1 ] = 0;
 		vgui::surface()->DrawSetTextPos( x + 2 + m_nAreaX, m_nAreaY );
 		vgui::surface()->DrawPrintText( sz, wcslen( sz ) );
 
 
 		// Display the value along the left edge of the graph
 		float flValue = GetValueForPixel( y );
-		_snwprintf( sz, sizeof( sz ), L"%.2f", flValue );
+		_snwprintf( sz, ARRAYSIZE( sz ), L"%.2f", flValue );
+		sz[ ARRAYSIZE( sz ) - 1 ] = 0;
 		vgui::surface()->DrawSetTextPos( m_nAreaX, y + m_nAreaY );
 		vgui::surface()->DrawPrintText( sz, wcslen( sz ) );
 	}

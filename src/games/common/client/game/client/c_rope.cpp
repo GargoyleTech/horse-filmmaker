@@ -350,9 +350,14 @@ void CRopeManager::DrawRenderCache_NonQueued( bool bShadowDepth, RopeRenderData_
 			IMaterial *pMaterial = bShadowDepth ? g_pSplineCableShadowdepth : pRenderCache[iRenderCache].m_pSolidMaterial;
 
 			// Need to make sure that all rope materials use the splinerope shader since there are a lot of assumptions about how the shader interfaces with this code.
-			AssertOnce( V_stricmp( pMaterial->GetShaderName(), "splinerope" ) == 0 );
+			if ( !pMaterial || pMaterial->IsErrorMaterial() || V_stricmp( pMaterial->GetShaderName(), "splinerope" ) )
+				continue;
 
 			pRenderContext->Bind( pMaterial );
+
+			// The vertices of the error material and of other shaders have no room for the spline points
+			if ( TexCoordSize( 3, pMaterial->GetVertexFormat() ) != 4 )
+				continue;
 
 			int nMaxVertices = pRenderContext->GetMaxVerticesToRender( pMaterial );
 			int nMaxIndices = pRenderContext->GetMaxIndicesToRender();
@@ -362,7 +367,7 @@ void CRopeManager::DrawRenderCache_NonQueued( bool bShadowDepth, RopeRenderData_
 			int meshVertCount = MIN(nTotalVerts, nMaxVertices);
 			int meshIndexCount = MIN(nTotalIndices, nMaxIndices);
 			meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, meshVertCount, meshIndexCount );
-			if ( meshBuilder.m_ActualVertexSize == 0 )
+			if ( meshBuilder.m_ActualVertexSize < 80 )
 			{
 				// We're likely in alt+tab, and since we're using fast vertex/index routines, we need to see if we're writing into valid vertex data
 				meshBuilder.End();
@@ -1168,6 +1173,16 @@ void C_RopeKeyframe::FinishInit( const char *pMaterialName )
 {
 	// Get the material from the material system.	
 	m_pMaterial = materials->FindMaterial( pMaterialName, TEXTURE_GROUP_OTHER );
+	// Some maps (notably de_cache) supply only the cable texture. The
+	// generic error material does not have room for four float4 controls.
+	if ( !m_pMaterial || m_pMaterial->IsErrorMaterial() )
+	{
+		char name[640];
+		Q_snprintf( name, sizeof( name ), "__sfm_spline/%s", pMaterialName );
+		KeyValues *params = new KeyValues( "SplineRope" );
+		params->SetString( "$basetexture", pMaterialName );
+		m_pMaterial = materials->FindProceduralMaterial( name, TEXTURE_GROUP_OTHER, params );
+	}
 
 	if ( !g_pSplineCableShadowdepth )
 	{

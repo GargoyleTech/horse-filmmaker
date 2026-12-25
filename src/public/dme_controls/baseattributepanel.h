@@ -251,28 +251,38 @@ template<> inline void SetArrayAttributeValue<DmElementHandle_t>( CDmElement *pE
 template< class T >
 void CBaseAttributePanel::SetAttributeValue( const T& value )
 {
+	// The element can be deleted while the panel is still up
+	CDmElement *pElement = GetPanelElement();
+	if ( !pElement )
+		return;
+
 	CUndoScopeGuard sg( CFmtStr( "Set %s", m_szAttributeName ) );
 	if ( !IsArrayEntry() )
 	{
-		GetPanelElement()->SetValue( m_szAttributeName, value );
+		pElement->SetValue( m_szAttributeName, value );
 	}
 	else
 	{
-		SetArrayAttributeValue<T>( GetPanelElement(), m_szAttributeName, m_nArrayIndex, value );
+		SetArrayAttributeValue<T>( pElement, m_szAttributeName, m_nArrayIndex, value );
 	}
 }
 
 inline void CBaseAttributePanel::SetAttributeValue( const char *pValue )
 {
+	// The element can be deleted while the panel is still up
+	CDmElement *pElement = GetPanelElement();
+	if ( !pElement )
+		return;
+
 	CUndoScopeGuard sg( CFmtStr( "Set %s", m_szAttributeName ) );
 	if ( !IsArrayEntry() )
 	{
-		GetPanelElement()->SetValue( m_szAttributeName, pValue );
+		pElement->SetValue( m_szAttributeName, pValue );
 	}
 	else
 	{
 		CUtlSymbolLarge symbol = g_pDataModel->GetSymbol( pValue );
-		SetArrayAttributeValue<CUtlSymbolLarge>( GetPanelElement(), m_szAttributeName, m_nArrayIndex, symbol );
+		SetArrayAttributeValue<CUtlSymbolLarge>( pElement, m_szAttributeName, m_nArrayIndex, symbol );
 	}
 }
 

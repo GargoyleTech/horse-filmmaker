@@ -922,6 +922,12 @@ C_SporeExplosion::C_SporeExplosion( void )
 
 C_SporeExplosion::~C_SporeExplosion()
 {
+	if ( m_pSporeEffect != NULL )
+	{
+		// The effect removes itself once its last particle is gone
+		CRefCountAccessor::Release( m_pSporeEffect );
+	}
+
 	if ( m_pParticleMgr != NULL )
 	{
 		m_pParticleMgr->RemoveEffect( &m_ParticleEffect );
@@ -949,7 +955,10 @@ void C_SporeExplosion::OnDataChanged( DataUpdateType_t updateType )
 		m_teParticleSpawn.Init( m_flSpawnRate );
 	}
 
-	m_pSporeEffect->SetDontRemove( m_bDontRemove );
+	if ( m_pSporeEffect != NULL )
+	{
+		m_pSporeEffect->SetDontRemove( m_bDontRemove );
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -969,6 +978,9 @@ void C_SporeExplosion::Start( CParticleMgr *pParticleMgr, IPrototypeArgAccess *p
 	if ( m_pSporeEffect == NULL )
 		return;
 
+	// Without a reference the effect deletes itself whenever it runs out of particles
+	CRefCountAccessor::AddRef( m_pSporeEffect );
+
 	m_hMaterial	= m_pSporeEffect->GetPMaterial( "particle/fire" );
 
 	m_pSporeEffect->SetSortOrigin( GetAbsOrigin() );
@@ -980,6 +992,9 @@ void C_SporeExplosion::Start( CParticleMgr *pParticleMgr, IPrototypeArgAccess *p
 //-----------------------------------------------------------------------------
 void C_SporeExplosion::AddParticles( void )
 {
+	if ( m_pSporeEffect == NULL )
+		return;
+
 	//Spores
 	Vector	offset;
 	Vector	dir;

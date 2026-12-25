@@ -66,7 +66,7 @@ private:
 	// For serialize
 	typedef CUtlDict< int, int > mapSymbolToIndex_t;
 	// For unserialize
-	typedef CUtlMap< int, CUtlSymbolLarge > mapIndexToSymbol_t;
+	typedef CUtlVector< CUtlSymbolLarge > mapIndexToSymbol_t;
 
 	// Methods related to serialization
 	void SerializeElementIndex( CUtlBuffer& buf, CDmElementSerializationDictionary& list, DmElementHandle_t hElement, DmFileId_t fileid );
@@ -78,24 +78,30 @@ private:
 	void GatherSymbols( CUtlSymbolTableLarge *pStringValueSymbols, CDmElement *pElement );
 
 	// Methods related to unserialization
-	DmElementHandle_t UnserializeElementIndex( CUtlBuffer &buf, CUtlVector<CDmElement*> &elementList );
-	void UnserializeElementAttribute( CUtlBuffer &buf, CDmAttribute *pAttribute, CUtlVector<CDmElement*> &elementList );
-	void UnserializeElementArrayAttribute( CUtlBuffer &buf, CDmAttribute *pAttribute, CUtlVector<CDmElement*> &elementList );
+	bool UnserializeElementIndex( CUtlBuffer &buf, CUtlVector<CDmElement*> &elementList, DmElementHandle_t &hElement );
+	bool UnserializeElementAttribute( CUtlBuffer &buf, CDmAttribute *pAttribute, CUtlVector<CDmElement*> &elementList );
+	bool UnserializeElementArrayAttribute( CUtlBuffer &buf, CDmAttribute *pAttribute, CUtlVector<CDmElement*> &elementList );
 	void UnserializeStringArrayAttribute( CUtlBuffer &buf, CDmAttribute *pAttribute, CUtlString &tempString );
 	bool UnserializeAttributes( CUtlBuffer &buf, CDmElement *pElement, CUtlVector<CDmElement*> &elementList, mapIndexToSymbol_t *pSymbolTable, int nEncodingVersion );
 	bool UnserializeElements( CUtlBuffer &buf, DmFileId_t fileid, DmConflictResolution_t idConflictResolution, CDmElement **ppRoot, mapIndexToSymbol_t *pSymbolTable, int nEncodingVersion );
-	void GetStringTable( CUtlBuffer &buf, int nStrings, int nEncodingVersion, mapIndexToSymbol_t *pMap );
+	bool GetStringTable( CUtlBuffer &buf, int nStrings, int nEncodingVersion, mapIndexToSymbol_t *pMap );
 
-	inline char const *Dme_GetStringFromBuffer( CUtlBuffer &buf, bool bUseLargeSymbols, mapIndexToSymbol_t *pMap )
+	// Returns false if the file refers to a string outside of the string table
+	inline bool Dme_GetSymbolFromBuffer( CUtlBuffer &buf, bool bUseLargeSymbols, mapIndexToSymbol_t *pMap, CUtlSymbolLarge &symbol )
 	{
-		unsigned int uSym = ( bUseLargeSymbols ) ? buf.GetInt() : buf.GetShort();
-		return pMap->Element( uSym ).String();
+		unsigned int uSym = ( bUseLargeSymbols ) ? buf.GetInt() : buf.GetUnsignedShort();
+		if ( !buf.IsValid() || uSym >= ( unsigned int )pMap->Count() )
+			return false;
+
+		symbol = pMap->Element( uSym );
+		return true;
 	}
 
-	inline CUtlSymbolLarge Dme_GetSymbolFromBuffer( CUtlBuffer &buf, bool bUseLargeSymbols, mapIndexToSymbol_t *pMap )
+	// Returns NULL if the file refers to a string outside of the string table
+	inline char const *Dme_GetStringFromBuffer( CUtlBuffer &buf, bool bUseLargeSymbols, mapIndexToSymbol_t *pMap )
 	{
-		unsigned int uSym = ( bUseLargeSymbols ) ? buf.GetInt() : buf.GetShort();
-		return pMap->Element( uSym );
+		CUtlSymbolLarge symbol;
+		return Dme_GetSymbolFromBuffer( buf, bUseLargeSymbols, pMap, symbol ) ? symbol.String() : NULL;
 	}
 };
 
@@ -315,56 +321,78 @@ bool CDmSerializerBinary::Serialize( CUtlBuffer &outBuf, CDmElement *pRoot )
 
 //-----------------------------------------------------------------------------
 // Reads an element index and converts it to a handle (local or external)
+// Returns false if the index is past the end of the element list
 //-----------------------------------------------------------------------------
-DmElementHandle_t CDmSerializerBinary::UnserializeElementIndex( CUtlBuffer &buf, CUtlVector<CDmElement*> &elementList )
+bool CDmSerializerBinary::UnserializeElementIndex( CUtlBuffer &buf, CUtlVector<CDmElement*> &elementList, DmElementHandle_t &hElement )
 {
+	hElement = DMELEMENT_HANDLE_INVALID;
+
 	int nElementIndex = buf.GetInt();
-	Assert( nElementIndex < elementList.Count() );
+	if ( nElementIndex >= elementList.Count() )
+	{
+		Warning( "CDmSerializerBinary: Element index %d is out of range (file has %d elements)\n", nElementIndex, elementList.Count() );
+		return false;
+	}
+
 	if ( nElementIndex == ELEMENT_INDEX_EXTERNAL )
 	{
 		char idstr[ 40 ];
 		buf.GetString( idstr, sizeof( idstr ) );
 		DmObjectId_t id;
 		UniqueIdFromString( &id, idstr, sizeof( idstr ) );
-		return g_pDataModelImp->FindOrCreateElementHandle( id );
+		hElement = g_pDataModelImp->FindOrCreateElementHandle( id );
+		return true;
 	}
 
 	Assert( nElementIndex >= 0 || nElementIndex == ELEMENT_INDEX_NULL );
-	if ( nElementIndex < 0 || !elementList[ nElementIndex ] )
-		return DMELEMENT_HANDLE_INVALID;
-
-	return elementList[ nElementIndex ]->GetHandle();
+	if ( nElementIndex >= 0 && elementList[ nElementIndex ] )
+	{
+		hElement = elementList[ nElementIndex ]->GetHandle();
+	}
+	return true;
 }
 
 
 //-----------------------------------------------------------------------------
 // Reads an element attribute
 //-----------------------------------------------------------------------------
-void CDmSerializerBinary::UnserializeElementAttribute( CUtlBuffer &buf, CDmAttribute *pAttribute, CUtlVector<CDmElement*> &elementList )
+bool CDmSerializerBinary::UnserializeElementAttribute( CUtlBuffer &buf, CDmAttribute *pAttribute, CUtlVector<CDmElement*> &elementList )
 {
-	DmElementHandle_t hElement = UnserializeElementIndex( buf, elementList );
-	if ( !pAttribute )
-		return;
+	DmElementHandle_t hElement;
+	if ( !UnserializeElementIndex( buf, elementList, hElement ) )
+		return false;
 
-	pAttribute->SetValue( hElement );
+	if ( pAttribute )
+	{
+		pAttribute->SetValue( hElement );
+	}
+	return true;
 }
 
 
 //-----------------------------------------------------------------------------
 // Reads an element array attribute
 //-----------------------------------------------------------------------------
-void CDmSerializerBinary::UnserializeElementArrayAttribute( CUtlBuffer &buf, CDmAttribute *pAttribute, CUtlVector<CDmElement*> &elementList )
+bool CDmSerializerBinary::UnserializeElementArrayAttribute( CUtlBuffer &buf, CDmAttribute *pAttribute, CUtlVector<CDmElement*> &elementList )
 {
+	DmElementHandle_t hElement;
+
 	int nElementCount = buf.GetInt();
+	if ( nElementCount < 0 || nElementCount > buf.GetBytesRemaining() / ( int )sizeof( int ) )
+	{
+		Warning( "CDmSerializerBinary: Bad element array size %d\n", nElementCount );
+		return false;
+	}
 
 	if ( !pAttribute || pAttribute->GetType() != AT_ELEMENT_ARRAY )
 	{
 		// Parse past the data
 		for ( int i = 0; i < nElementCount; ++i )
 		{
-			UnserializeElementIndex( buf, elementList );
+			if ( !UnserializeElementIndex( buf, elementList, hElement ) )
+				return false;
 		}
-		return;
+		return true;
 	}
 
 	CDmrElementArray<> array( pAttribute );
@@ -372,9 +400,11 @@ void CDmSerializerBinary::UnserializeElementArrayAttribute( CUtlBuffer &buf, CDm
 	array.EnsureCapacity( nElementCount );
 	for ( int i = 0; i < nElementCount; ++i )
 	{
-		DmElementHandle_t hElement = UnserializeElementIndex( buf, elementList );
+		if ( !UnserializeElementIndex( buf, elementList, hElement ) )
+			return false;
 		array.AddToTail( hElement );
 	}
+	return true;
 }
 
 //-----------------------------------------------------------------------------
@@ -444,18 +474,34 @@ bool CDmSerializerBinary::UnserializeAttributes( CUtlBuffer &buf, CDmElement *pE
 			}
 			else
 			{
-				buf.GetString( nameBuf );
+				buf.GetString( nameBuf, sizeof( nameBuf ) );
 				pName = nameBuf;
 			}
 		}
 
 		DmAttributeType_t nAttributeType = (DmAttributeType_t)buf.GetChar();
-		Assert( pName != NULL && pName[ 0 ] != '\0' );
-		Assert( nAttributeType != AT_UNKNOWN );
+		if ( !pName || !buf.IsValid() || nAttributeType <= AT_UNKNOWN || nAttributeType >= AT_TYPE_COUNT )
+		{
+			Warning( "CDmSerializerBinary: Bad attribute '%s' (type %d) of element '%s'\n",
+				pName ? pName : "", nAttributeType, pElement ? pElement->GetName() : "" );
+			return false;
+		}
+		Assert( pName[ 0 ] != '\0' );
+
+		// Binary blocks and arrays start with a size, and every item of an array takes up at least one byte
+		if ( nAttributeType == AT_VOID || IsArrayType( nAttributeType ) )
+		{
+			const int *pCount = ( const int * )buf.PeekGet( sizeof( int ), 0 );
+			if ( !pCount || *pCount < 0 || *pCount > buf.GetBytesRemaining() )
+			{
+				Warning( "CDmSerializerBinary: Bad size of attribute '%s' of element '%s'\n", pName, pElement ? pElement->GetName() : "" );
+				return false;
+			}
+		}
 
 		if ( nAttributeType == AT_TIME && bReadTimeAsObjectId )
 		{
-			Warning( "CDmSerializerBinary: Removing deprecated objectid attribute '%s' of element '%s'\n", pName, pElement->GetName() );
+			Warning( "CDmSerializerBinary: Removing deprecated objectid attribute '%s' of element '%s'\n", pName, pElement ? pElement->GetName() : "" );
 			DmObjectId_t id;
 			::Unserialize( buf, id );
 			continue;
@@ -503,14 +549,16 @@ bool CDmSerializerBinary::UnserializeAttributes( CUtlBuffer &buf, CDmElement *pE
 		case AT_ELEMENT:
 			{
 				DMX_PROFILE_SCOPE( UnserializeAttributes_UnserializeElementAttr );
-				UnserializeElementAttribute( buf, pAttribute, elementList );
+				if ( !UnserializeElementAttribute( buf, pAttribute, elementList ) )
+					return false;
 			}
 			break;
 
 		case AT_ELEMENT_ARRAY:
 			{
 				DMX_PROFILE_SCOPE( UnserializeAttributes_UnserializeElementArrayAttr );
-				UnserializeElementArrayAttribute( buf, pAttribute, elementList );
+				if ( !UnserializeElementArrayAttribute( buf, pAttribute, elementList ) )
+					return false;
 			}
 			break;
 
@@ -520,8 +568,13 @@ bool CDmSerializerBinary::UnserializeAttributes( CUtlBuffer &buf, CDmElement *pE
 
 				if ( pSymbolTable && nEncodingVersion >= DM_BINARY_VER_GLOBAL_STRINGTABLE )
 				{
-					CUtlSymbolLarge symbol = Dme_GetSymbolFromBuffer( buf, bUseLargeSymbols, pSymbolTable );
-					
+					CUtlSymbolLarge symbol;
+					if ( !Dme_GetSymbolFromBuffer( buf, bUseLargeSymbols, pSymbolTable, symbol ) )
+					{
+						Warning( "CDmSerializerBinary: Bad string index in attribute '%s' of element '%s'\n", pName, pElement ? pElement->GetName() : "" );
+						return false;
+					}
+
 					if ( pAttribute )
 					{
 						pAttribute->SetValue( symbol );
@@ -573,7 +626,7 @@ struct DmIdPair_t
 	}
 	static unsigned int HashKey( const DmIdPair_t& that )
 	{
-		return *( unsigned int* )&that.m_oldId.m_Value;
+		return MurmurHash2( &that.m_oldId, sizeof( that.m_oldId ), 0 );
 	}
 	static bool Compare( const DmIdPair_t& a, const DmIdPair_t& b )
 	{
@@ -593,15 +646,22 @@ DmElementHandle_t CreateElementWithFallback( const char *pType, const char *pNam
 	return hElement;
 }
 
-void CDmSerializerBinary::GetStringTable( CUtlBuffer &buf, int nStrings, int nEncodingVersion, mapIndexToSymbol_t *pMap )
+bool CDmSerializerBinary::GetStringTable( CUtlBuffer &buf, int nStrings, int nEncodingVersion, mapIndexToSymbol_t *pMap )
 {
+	// Every string takes up at least one byte
+	if ( nStrings < 0 || nStrings > buf.GetBytesRemaining() )
+		return false;
+
+	pMap->EnsureCapacity( nStrings );
+
 	char pStrBuf[2048];
 	for ( int i = 0; i < nStrings; ++i )
 	{
 		buf.GetString( pStrBuf, sizeof(pStrBuf) );
 		CUtlSymbolLarge sym = g_pDataModel->GetSymbol( pStrBuf );
-		pMap->Insert( i, sym );
+		pMap->AddToTail( sym );
 	}
+	return buf.IsValid();
 }
 
 //-----------------------------------------------------------------------------
@@ -624,7 +684,7 @@ bool CDmSerializerBinary::Unserialize( CUtlBuffer &buf, const char *pEncodingNam
 
 	// Read string table
 	int nStrings = 0;
-	mapIndexToSymbol_t indexToSymbolMap( 0, 0, DefLessFunc( int ) );
+	mapIndexToSymbol_t indexToSymbolMap;
 
 	if ( bReadSymbolTable )
 	{
@@ -634,10 +694,14 @@ bool CDmSerializerBinary::Unserialize( CUtlBuffer &buf, const char *pEncodingNam
 		}
 		else
 		{
-			nStrings = buf.GetShort();
+			nStrings = buf.GetUnsignedShort();
 		}
 
-		GetStringTable( buf, nStrings, nEncodingVersion, &indexToSymbolMap );
+		if ( !GetStringTable( buf, nStrings, nEncodingVersion, &indexToSymbolMap ) )
+		{
+			Warning( "CDmSerializerBinary: Unable to read the string table (%d strings)\n", nStrings );
+			return false;
+		}
 	}
 
 	bool bSuccess = UnserializeElements( buf, fileid, idConflictResolution, ppRoot, bReadSymbolTable?(&indexToSymbolMap):NULL, nEncodingVersion );
@@ -659,6 +723,12 @@ bool CDmSerializerBinary::UnserializeElements( CUtlBuffer &buf, DmFileId_t filei
 	int nElementCount = buf.GetInt();
 	if ( !nElementCount )
 		return true;
+
+	if ( nElementCount < 0 || nElementCount > buf.GetBytesRemaining() / ( int )sizeof( DmObjectId_t ) )
+	{
+		Warning( "CDmSerializerBinary: Bad element count %d\n", nElementCount );
+		return false;
+	}
 
 	CElementIdHash hashExistingElements;
 	if ( CR_FORCE_COPY != idConflictResolution )
@@ -704,6 +774,11 @@ bool CDmSerializerBinary::UnserializeElements( CUtlBuffer &buf, DmFileId_t filei
 		}
 
 		buf.Get( &id, sizeof(DmObjectId_t) );
+		if ( !pType || !pName || !buf.IsValid() )
+		{
+			Warning( "CDmSerializerBinary: Unable to read element %d of %d\n", i, nElementCount );
+			return false;
+		}
 
 		DmElementHandle_t hElement = DMELEMENT_HANDLE_INVALID;
 		if ( idConflictResolution == CR_FORCE_COPY )

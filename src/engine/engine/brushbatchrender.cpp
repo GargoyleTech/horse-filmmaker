@@ -34,10 +34,6 @@ void CBrushBatchRender::DrawTranslucentBrushModel( model_t *model, IClientEntity
 	transrender_t render;
 	render.pLastBatch = NULL;
 	render.pLastNode = NULL;
-	render.nodeCount = 0;
-	render.surfaceCount = 0;
-	render.batchCount = 0;
-	render.decalSurfaceCount = 0;
 	BuildTransLists_r( render, model, model->brush.pShared->nodes + model->brush.firstnode );
 	void *pProxyData = baseentity ? baseentity->GetClientRenderable() : NULL;
 	DrawTransLists( render, pProxyData );
@@ -46,45 +42,44 @@ void CBrushBatchRender::DrawTranslucentBrushModel( model_t *model, IClientEntity
 void CBrushBatchRender::AddSurfaceToBatch( transrender_t &render, transnode_t *pNode, transbatch_t *pBatch, SurfaceHandle_t surfID )
 {
 	pBatch->surfaceCount++;
-	Assert(render.surfaceCount < MAX_TRANS_SURFACES);
 
 	pBatch->indexCount += (MSurf_VertCount( surfID )-2)*3;
-	render.surfaces[render.surfaceCount] = surfID;
-	render.surfaceCount++;
+	render.surfaces.AddToTail( surfID );
 	if ( SurfaceHasDecals( surfID ) || MSurf_ShadowDecals( surfID ) != SHADOW_DECAL_HANDLE_INVALID )
 	{
-		Assert(render.decalSurfaceCount < MAX_TRANS_DECALS);
 		pNode->decalSurfaceCount++;
-		render.decalSurfaces[render.decalSurfaceCount] = surfID;
-		render.decalSurfaceCount++;
+		render.decalSurfaces.AddToTail( surfID );
 	}
 }
 
 void CBrushBatchRender::AddTransNode( transrender_t &render )
 {
-	render.pLastNode = &render.nodes[render.nodeCount];
-	render.nodeCount++;
-	Assert(render.nodeCount < MAX_TRANS_NODES);
+	render.pLastNode = &render.nodes[ render.nodes.AddToTail() ];
 	render.pLastBatch = NULL;
-	render.pLastNode->firstBatch = render.batchCount;
-	render.pLastNode->firstDecalSurface = render.decalSurfaceCount;
+	render.pLastNode->firstBatch = render.batches.Count();
+	render.pLastNode->firstDecalSurface = render.decalSurfaces.Count();
 	render.pLastNode->batchCount = 0;
 	render.pLastNode->decalSurfaceCount = 0;
 }
 
 void CBrushBatchRender::AddTransBatch( transrender_t &render, SurfaceHandle_t surfID )
 {
-	transbatch_t &batch = render.batches[render.pLastNode->firstBatch + render.pLastNode->batchCount];
-	Assert(render.batchCount < MAX_TRANS_BATCHES);
+	// The batches of the last node are always at the end of the list
+	transbatch_t &batch = render.batches[ render.batches.AddToTail() ];
 	render.pLastNode->batchCount++;
-	render.batchCount++;
-	batch.firstSurface = render.surfaceCount;
+	batch.firstSurface = render.surfaces.Count();
 	batch.surfaceCount = 0;
 	batch.pMaterial = MSurf_TexInfo( surfID )->material;
 	batch.sortID = MSurf_MaterialSortID( surfID );
 	batch.indexCount = 0;
 	render.pLastBatch = &batch;
 	AddSurfaceToBatch( render, render.pLastNode, &batch, surfID );
+}
+
+// A batch is drawn with one lock of the dynamic index buffer, so it can't have more indices than that holds
+static inline bool FitsInBatch( int nBatchIndexCount, SurfaceHandle_t surfID )
+{
+	return nBatchIndexCount + (MSurf_VertCount( surfID )-2)*3 <= INDEX_BUFFER_SIZE;
 }
 
 // build node lists
@@ -114,7 +109,7 @@ void CBrushBatchRender::BuildTransLists_r( transrender_t &render, model_t *model
 	BuildTransLists_r(render, model, node->children[!side]);
 
 	// emit all surfaces on node
-	CUtlVectorFixed<surfacelist_t, 256> sortList;
+	CUtlVectorFixedGrowable<surfacelist_t, 256> sortList;
 	SurfaceHandle_t surfID = SurfaceHandleFromIndex( node->firstsurface, model->brush.pShared );
 	for ( int i = 0; i < node->numsurfaces; i++, surfID++ )
 	{
@@ -130,7 +125,7 @@ void CBrushBatchRender::BuildTransLists_r( transrender_t &render, model_t *model
 
 			// If this can be appended to the previous batch, do so
 			int sortID = MSurf_MaterialSortID( surfID );
-			if ( render.pLastBatch && render.pLastBatch->sortID == sortID )
+			if ( render.pLastBatch && render.pLastBatch->sortID == sortID && FitsInBatch( render.pLastBatch->indexCount, surfID ) )
 			{
 				AddSurfaceToBatch( render, render.pLastNode, render.pLastBatch, surfID );
 			}
@@ -157,7 +152,7 @@ void CBrushBatchRender::BuildTransLists_r( transrender_t &render, model_t *model
 		{
 			surfID = sortList[i].surfID;
 			int sortID = MSurf_MaterialSortID( surfID );
-			if ( lastSortID == sortID )
+			if ( lastSortID == sortID && FitsInBatch( render.pLastBatch->indexCount, surfID ) )
 			{
 				// can be drawn in a single call with the current list of surfaces, append
 				AddSurfaceToBatch( render, render.pLastNode, render.pLastBatch, surfID );
@@ -208,7 +203,7 @@ void CBrushBatchRender::ClearRenderHandles( void )
 {
 	for ( int iBrush = 1 ; iBrush < host_state.worldbrush->numsubmodels ; ++iBrush )
 	{
-		char szBrushModel[5]; // inline model names "*1", "*2" etc
+		char szBrushModel[16]; // inline model names "*1", "*2" etc
 		Q_snprintf( szBrushModel, sizeof( szBrushModel ), "*%i", iBrush );
 		model_t *pModel = modelloader->GetModelForName( szBrushModel, IModelLoader::FMODELLOADER_SERVER );	
 		if ( pModel )
@@ -277,9 +272,9 @@ CBrushBatchRender::brushrender_t *CBrushBatchRender::FindOrCreateRenderBatch( mo
 	IMesh *pLastMesh = NULL;
 
 	brushrendermesh_t *pMesh = NULL;
-	brushrendermesh_t tmpMesh[MAX_VERTEX_FORMAT_CHANGES];
+	CUtlVectorFixedGrowable<brushrendermesh_t, MAX_VERTEX_FORMAT_CHANGES> tmpMesh;
 	brushrenderbatch_t *pBatch = NULL;
-	brushrenderbatch_t tmpBatch[128];
+	CUtlVectorFixedGrowable<brushrenderbatch_t, 128> tmpBatch;
 
 	for ( i = 0; i < surfaceList.Count(); i++ )
 	{
@@ -290,15 +285,15 @@ CBrushBatchRender::brushrender_t *CBrushBatchRender::FindOrCreateRenderBatch( mo
 		int sortID = MSurf_MaterialSortID( surfID );
 		if ( g_WorldStaticMeshes[sortID] != pLastMesh )
 		{
-			pMesh = tmpMesh + meshCount;
+			pMesh = &tmpMesh[ tmpMesh.AddToTail() ];
 			pMesh->firstBatch = batchCount;
 			pMesh->batchCount = 0;
 			lastSortID = -1; // force a new batch
 			meshCount++;
 		}
-		if ( sortID != lastSortID )
+		if ( sortID != lastSortID || !FitsInBatch( pBatch->indexCount, surfID ) )
 		{
-			pBatch = tmpBatch + batchCount;
+			pBatch = &tmpBatch[ tmpBatch.AddToTail() ];
 			pBatch->firstSurface = i;
 			pBatch->surfaceCount = 0;
 			pBatch->sortID = sortID;
@@ -318,10 +313,10 @@ CBrushBatchRender::brushrender_t *CBrushBatchRender::FindOrCreateRenderBatch( mo
 	}
 
 	render.pMeshes = new brushrendermesh_t[meshCount];
-	memcpy( render.pMeshes, tmpMesh, sizeof(brushrendermesh_t) * meshCount );
+	memcpy( render.pMeshes, tmpMesh.Base(), sizeof(brushrendermesh_t) * meshCount );
 	render.meshCount = meshCount;
 	render.pBatches = new brushrenderbatch_t[batchCount];
-	memcpy( render.pBatches, tmpBatch, sizeof(brushrenderbatch_t) * batchCount );
+	memcpy( render.pBatches, tmpBatch.Base(), sizeof(brushrenderbatch_t) * batchCount );
 	render.batchCount = batchCount;
 	return &render;
 }
@@ -351,8 +346,8 @@ void CBrushBatchRender::DrawOpaqueBrushModel( IMatRenderContext *pRenderContext,
 	}
 
 	void *pProxyData = baseentity ? baseentity->GetClientRenderable() : NULL;
-	int backface[1024];
-	Assert( pRender->planeCount < 1024 );
+	CUtlVectorFixedGrowable<int, 1024> backface;
+	backface.SetCount( pRender->planeCount );
 
 	// NOTE: Backface culling is almost no perf gain.  Can be removed from brush model rendering.
 	// Check the shared planes once
@@ -622,9 +617,15 @@ void CBrushBatchRender::DrawBrushModelShadow( model_t *model, IClientRenderable 
 
 	// Draws all surfaces in the brush model in arbitrary order
 	SurfaceHandle_t surfID = SurfaceHandleFromIndex( model->brush.firstmodelsurface, model->brush.pShared );
+	int nMaxVertices = pRenderContext->GetMaxVerticesToRender( g_pMaterialShadowBuild );
+	int nMaxIndices = pRenderContext->GetMaxIndicesToRender();
+	int nVerticesLeft = pRender->totalVertexCount;
+	int nIndicesLeft = pRender->totalIndexCount;
+	int nMeshVertices = MIN( nVerticesLeft, nMaxVertices );
+	int nMeshIndices = MIN( nIndicesLeft, nMaxIndices );
 	IMesh *pMesh = pRenderContext->GetDynamicMesh();
 	CMeshBuilder meshBuilder;
-	meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, pRender->totalVertexCount, pRender->totalIndexCount );
+	meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, nMeshVertices, nMeshIndices );
 
 	for ( int i=0 ; i<model->brush.nummodelsurfaces ; i++, surfID++)
 	{
@@ -635,6 +636,23 @@ void CBrushBatchRender::DrawBrushModelShadow( model_t *model, IClientRenderable 
 
 		int startVert = MSurf_FirstVertIndex( surfID );
 		int vertCount = MSurf_VertCount( surfID );
+		int indexCount = (vertCount - 2) * 3;
+		if ( vertCount > nMeshVertices || indexCount > nMeshIndices )
+		{
+			// Not enough room left, draw what there is and start another mesh
+			meshBuilder.End();
+			pMesh->Draw();
+
+			nMeshVertices = MIN( nVerticesLeft, nMaxVertices );
+			nMeshIndices = MIN( nIndicesLeft, nMaxIndices );
+			pMesh = pRenderContext->GetDynamicMesh();
+			meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, nMeshVertices, nMeshIndices );
+		}
+		nMeshVertices -= vertCount;
+		nMeshIndices -= indexCount;
+		nVerticesLeft -= vertCount;
+		nIndicesLeft -= indexCount;
+
 		int startIndex = meshBuilder.GetCurrentVertex();
 		int j;
 		for ( j = 0; j < vertCount; j++ )
@@ -683,6 +701,12 @@ inline bool __cdecl CBrushBatchRender::BatchSortLessFunc( const BrushBatchRender
 void CBrushBatchRender::BuildBatchListToDraw( int nCount, const BrushArrayInstanceData_t *pInstanceData, 
 	CUtlVectorFixedGrowable< BrushBatchRenderData_t, 1024 > &batchesToRender, brushrender_t **ppBrushRender )
 {
+	// Creating a render batch can move all others, so create them before any pointer is kept
+	for ( int i = 0; i < nCount; ++i )
+	{
+		g_BrushBatchRenderer.FindOrCreateRenderBatch( const_cast< model_t* >( pInstanceData[i].m_pBrushModel ) );
+	}
+
 	for ( int i = 0; i < nCount; ++i )
 	{
 		const BrushArrayInstanceData_t &instance = pInstanceData[i];
@@ -1111,6 +1135,12 @@ void CBrushBatchRender::DrawBrushModelArray( IMatRenderContext* pRenderContext, 
 void CBrushBatchRender::BuildShadowBatchListToDraw( int nCount, const BrushArrayInstanceData_t *pInstanceData, 
 	CUtlVectorFixedGrowable< BrushBatchRenderData_t, 1024 > &batchesToRender )
 {
+	// Creating a render batch can move all others, so create them before any pointer is kept
+	for ( int i = 0; i < nCount; ++i )
+	{
+		g_BrushBatchRenderer.FindOrCreateRenderBatch( const_cast< model_t* >( pInstanceData[i].m_pBrushModel ) );
+	}
+
 	for ( int i = 0; i < nCount; ++i )
 	{
 		const BrushArrayInstanceData_t &instance = pInstanceData[i];

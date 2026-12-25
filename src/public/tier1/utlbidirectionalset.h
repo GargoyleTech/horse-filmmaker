@@ -188,6 +188,16 @@ void CBidirectionalSet<CBucketHandle,CElementHandle,S,I>::AddElementToBucket( CB
 	I idx = m_ElementsInBucket.Alloc(true);
 	I list = m_BucketsUsedByElement.Alloc( true );
 
+	// When the lists are full the element is not added
+	if ( idx == m_ElementsInBucket.InvalidIndex() || list == m_BucketsUsedByElement.InvalidIndex() )
+	{
+		if ( idx != m_ElementsInBucket.InvalidIndex() )
+			m_ElementsInBucket.Free( idx );
+		if ( list != m_BucketsUsedByElement.InvalidIndex() )
+			m_BucketsUsedByElement.Free( list );
+		return;
+	}
+
 	// Store off the element data
 	m_ElementsInBucket[idx].m_Element = element;
 	m_ElementsInBucket[idx].m_BucketListIndex = list;

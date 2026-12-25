@@ -47,9 +47,7 @@ bool QtMotionLayerTick(const QtLog &log,int tick,int &out){
     return QtMotionClock::convert(clip,out,false);
 }
 
-// Like ToLogTime, movie frame zero is the start of the film. Retail
-// ClipStackSelectionToChild (0x4bd120) converts finite sides unclamped.
-// Only retime callers need its optional one-tick edge separation.
+// Frame zero is film start; finite sides convert unclamped (optional 1-tick edge gap for retime).
 bool QtMotionRangeTicks(const QtLog &log,const int *absolute,int *out,int shift,int &localShift){
     using namespace QtMotionClock;
     if(!validRange(absolute) || !out || !finiteTick(shift))return false;
@@ -77,8 +75,7 @@ bool QtMotionRangeTicks(const QtLog &log,const int *absolute,int *out,int shift,
     return true;
 }
 
-// Retail RemapTime (0x262f50) includes both hold endpoints. Whole-layer
-// shifts bypass the piecewise mapping in CSetTimeSelectionOperation.
+// Includes both hold endpoints; whole-layer shifts bypass piecewise remapping.
 bool QtMotionMapTick(const int *src,const int *dst,int tick,int shift,int &out){
     using namespace QtMotionClock;
     if(!validRange(src) || !validRange(dst) || !finiteTick(tick))return false;

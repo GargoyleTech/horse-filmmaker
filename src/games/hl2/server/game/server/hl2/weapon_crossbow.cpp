@@ -780,6 +780,10 @@ void CWeaponCrossbow::CreateChargerEffects( void )
 {
 	CBasePlayer *pOwner = ToBasePlayer( GetOwner() );
 
+	// The effect goes on the player's viewmodel, NPCs don't have one
+	if ( pOwner == NULL )
+		return;
+
 	if ( m_hChargerSprite != NULL )
 		return;
 

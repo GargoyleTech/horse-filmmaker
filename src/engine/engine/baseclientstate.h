@@ -271,9 +271,9 @@ public:
 	int			m_nPlayerSlot;		// own player entity index-1. skips world. Add 1 to get cl_entitites index;
 	int			m_nSplitScreenSlot;
 
-	char		m_szLevelName[40];	// for display on solo scoreboard
-	char		m_szLevelNameShort[ 40 ]; // removes maps/ and .bsp extension
-	char		m_szLastLevelNameShort[ 40 ]; // stores the previous value of m_szLevelNameShort when that gets cleared
+	char		m_szLevelName[MAX_OSPATH];	// for display on solo scoreboard
+	char		m_szLevelNameShort[ MAX_OSPATH ]; // removes maps/ and .bsp extension
+	char		m_szLastLevelNameShort[ MAX_OSPATH ]; // stores the previous value of m_szLevelNameShort when that gets cleared
 
 	int			m_nMaxClients;		// max clients on server
 	int			m_nNumPlayersToConnect;	// number of clients to connect to server.

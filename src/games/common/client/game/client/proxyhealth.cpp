@@ -41,6 +41,8 @@ void CProxyHealth::OnBind( void *pC_BaseEntity )
 		return;
 
 	C_BaseEntity *pEntity = BindArgToEntity( pC_BaseEntity );
+	if ( !pEntity )
+		return;
 
 	Assert( m_pResult );
 	SetFloatResult( pEntity->HealthFraction() * m_Factor.GetFloat() );

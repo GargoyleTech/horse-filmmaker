@@ -59,7 +59,8 @@ inline void LocalTransfer_FastType(
 		{
 			clientStack.SeekToProp( pCur->m_iProp );
 			unsigned char *pClientBase = clientStack.GetCurStructBase();
-			Assert( pClientBase );
+			if ( !pClientBase )
+				continue;
 
 			const T *pSource = (const T*)( pServerBase + pCur->m_iSendOffset );
 			T *pDest = (T*)( pClientBase + pCur->m_iRecvOffset );
@@ -620,7 +621,8 @@ void LocalTransfer_TransferEntity(
 
 				clientStack.SeekToProp( iProp );
 				unsigned char *pRecvBase = clientStack.UpdateRoutesExplicit();
-				Assert( pRecvBase );
+				if ( !pRecvBase )
+					continue;
 				
 				g_PropTypeFns[pRecvProp->GetType()].FastCopy( pSendProp, pRecvProp, pSendBase, pRecvBase, objectID );
 			}
@@ -664,7 +666,8 @@ void LocalTransfer_TransferEntity(
 
 				clientStack.SeekToProp( iProp );
 				unsigned char *pRecvBase = clientStack.GetCurStructBase();
-				Assert( pRecvBase );
+				if ( !pRecvBase )
+					continue;
 				
 				g_PropTypeFns[pRecvProp->GetType()].FastCopy( pSendProp, pRecvProp, pSendBase, pRecvBase, objectID );
 			}

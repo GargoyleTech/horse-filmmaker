@@ -137,12 +137,19 @@ class TestAbiAndLayout(unittest.TestCase):
             DIST / "tf_movies/bin/server.dll": {"CreateInterface"},
             DIST / "bin/sdk-games/portal2/client.dll": {"CreateInterface"},
             DIST / "bin/sdk-games/portal2/server.dll": {"CreateInterface"},
+            DIST / "bin/sdk-games/hl2/client.dll": {"CreateInterface"},
+            DIST / "bin/sdk-games/hl2/server.dll": {"CreateInterface"},
         }
         for path, req in expected.items():
             self.assertTrue(path.is_file(), f"Missing staged binary: {path}")
             machine, exports = read_pe_info(path)
             self.assertEqual(machine, 0x8664)
             self.assertTrue(req.issubset(set(exports)), f"{path} missing exports {req - set(exports)}")
+
+        # The host looks these up by name and quietly takes a slower path without them.
+        for client in DIST.rglob("client.dll"):
+            missing = {"SFMFilmPrepV1", "SFMFilmWorldPass", "SFMFilmOpaque", "SFMFilmView"} - set(read_pe_info(client)[1])
+            self.assertFalse(missing, f"{client} missing exports {missing}")
 
         _, ifm_exports = read_pe_info(DIST / "bin/tools/ifm.dll")
         self.assertIn("CreateInterface", ifm_exports)
@@ -163,12 +170,12 @@ class TestAbiAndLayout(unittest.TestCase):
         self.assertNotIn("SfmCloseTfLoadout", read_pe_info(DIST / "tf_movies/bin/client.dll")[1])
 
     def test_no_qt_or_widget_imports_in_host_and_vgui(self):
-        for rel in ("bin/tools/ifm.dll", "bin/sfm_vgui.dll"):
+        for rel in ("bin/tools/ifm.dll", "bin/tools/ifm_vgui.dll", "bin/sfm_vgui.dll"):
             path = DIST / rel
             self.assertTrue(path.is_file(), f"Missing staged binary: {path}")
             imports = [name.lower() for name in read_pe_imports(path)]
             self.assertNotIn("sfm_widgets.dll", imports, f"{rel} must not statically import sfm_widgets.dll")
-            qt_imports = [name for name in imports if name.startswith("qt6")]
+            qt_imports = [name for name in imports if name.startswith("qt")]
             self.assertEqual(qt_imports, [], f"{rel} must not import Qt6 DLLs: {qt_imports}")
 
     def test_embedded_python27_imports(self):

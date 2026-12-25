@@ -271,8 +271,7 @@ void QtDropBiped(int n,LiveChannels &channels,BipedBinding *bindings){
     DropChannels(shot,channels.group);
 }
 
-// Solve just the selected rig. This avoids advancing the movie or running
-// unrelated pass-through operators, sound and particles during a bake.
+// Solve only the selected rig without advancing the movie, sound or particles.
 bool QtBakeBiped(const LiveChannels &channels,const BipedBinding *bindings,int count,
                  const BipedOutput *out,int n,void *context,BipedSample send){
     CDisableUndoScopeGuard scope;

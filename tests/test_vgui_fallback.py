@@ -1,31 +1,26 @@
-"""Verification for legacy VGUI x64 editor fallback mode (-sfm_vgui)."""
-import os
-from pathlib import Path
+"""Live startup smoke test for the legacy VGUI editor (-sfm_vgui). test_abi.py checks its imports."""
 import subprocess
 import time
 import unittest
 
+import sandbox
 import sfm_game
-from sfm_game import DIST, ROOT
+from sfm_game import DIST
 from test_qt_editor import find_retail_sfm_game, terminate_tree
-
-
-class TestVguiFallback(unittest.TestCase):
-    def test_vgui_fallback_binaries_staged(self):
-        self.assertTrue((DIST / "bin/tools/ifm_vgui.dll").is_file())
-
-    def test_vgui_fallback_imports_no_qt(self):
-        import pefile
-        pe = pefile.PE(str(DIST / "bin/tools/ifm_vgui.dll"), fast_load=True)
-        pe.parse_data_directories([pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
-        qt = [e.dll.decode() for e in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []) if e.dll.lower().startswith(b"qt")]
-        self.assertEqual(qt, [], "The VGUI editor must not load Qt")
 
 
 @sfm_game.per_profile
 class TestVguiFallbackStartup(unittest.TestCase):
+    games = (sfm_game.TF2,)
+
     def _check_vgui_fallback_startup(self, profile):
-        """Legacy -sfm_vgui editor stays up past ifm_vgui.dll init"""
+        """Legacy -sfm_vgui editor shows its window and stays up"""
+        try:
+            import live_game
+            import win32gui
+            import win32process
+        except ImportError as e:
+            self.skipTest(f"Needs Windows and pywin32 ({e}).")
         retail = find_retail_sfm_game()
         if retail is None:
             self.skipTest("Retail Source Filmmaker content not found (set SFM_RETAIL_GAME to enable startup test).")
@@ -33,32 +28,29 @@ class TestVguiFallbackStartup(unittest.TestCase):
         env = sfm_game.launch_env(profile)
         env.setdefault("SFM_RETAIL_GAME", str(retail))
         proc = subprocess.Popen(
-            [
-                str(DIST / "sfm.exe"),
-                *sfm_game.game_args(profile),
-                "-nosteam",
-                "-novid",
-                "-nohltv",
-                "-noreplay",
-                "-nopreloadmodels",
-                "-norebuildaudiocache",
-                "-nosound",
-                "-sfm_vgui",
-                "-windowed",
-                "-w", "1024",
-                "-h", "768",
-            ],
-            cwd=str(DIST),
-            env=env,
-        )
+            [str(DIST / "sfm.exe"), *sfm_game.game_args(profile), "-nosteam", "-novid", "-nohltv", "-noreplay",
+             "-nopreloadmodels", "-norebuildaudiocache", "-nosound", "-sfm_vgui", "-windowed", "-w", "1024", "-h", "768"],
+            cwd=str(DIST), env=env)
+
+        def ready() -> bool:
+            shown = []
+            win32gui.EnumWindows(lambda hwnd, _: shown.append(hwnd) if win32gui.IsWindowVisible(hwnd) and
+                                 win32gui.GetClassName(hwnd) == "Valve001" and
+                                 win32process.GetWindowThreadProcessId(hwnd)[1] == proc.pid else None, None)
+            return bool(shown) and (DIST / "bin/tools/ifm_vgui.dll").resolve() in live_game.modules(proc.pid)
+
         try:
-            # Verify sfm.exe stays alive cleanly past VGUI/ifm_vgui.dll initialization
-            time.sleep(8.0)
-            rc = proc.poll()
-            self.assertIsNone(rc, f"sfm.exe (-sfm_vgui) exited prematurely with code {rc}")
+            deadline = time.monotonic() + 90.0
+            while not ready():
+                self.assertIsNone(proc.poll(), f"sfm.exe (-sfm_vgui) exited with code {proc.returncode}")
+                self.assertLess(time.monotonic(), deadline, "the legacy editor showed no window within 90 s")
+                time.sleep(0.25)
+            time.sleep(5.0)
+            self.assertIsNone(proc.poll(), f"sfm.exe (-sfm_vgui) exited with code {proc.returncode} after it had started")
         finally:
             terminate_tree(proc)
 
 
 if __name__ == "__main__":
+    sandbox.ensure()
     unittest.main()

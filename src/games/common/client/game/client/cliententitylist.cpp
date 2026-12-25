@@ -54,7 +54,8 @@ CClientEntityList::CClientEntityList( void ) :
 //-----------------------------------------------------------------------------
 CClientEntityList::~CClientEntityList( void )
 {
-	Release();
+	// Level shutdown has already released the entities. If the process exits with a level still
+	// loaded, globals that the entities' destructors use may be gone by now, so leave them alone.
 }
 
 //-----------------------------------------------------------------------------

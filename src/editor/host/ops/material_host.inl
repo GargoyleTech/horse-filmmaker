@@ -1,7 +1,6 @@
 #include "filesystem.h"
 #include "tier1/KeyValues.h"
-// LoadVMT (0x1efc00) expands patch materials with the materialsystem rules
-// (cmaterial.cpp): insert keys are set, replace keys only overwrite.
+// Expands patch materials using materialsystem rules (insert sets, replace overwrites).
 static void QtVmtInsert(KeyValues &dst,KeyValues &src,bool existing,bool recursive=false){
     for(auto var=src.GetFirstSubKey();var;var=var->GetNextKey()){
         if(existing && !dst.FindKey(var->GetName()))continue;
@@ -42,7 +41,7 @@ static KeyValues *QtLoadVmt(const char *file){
     for(int depth=0;depth<10 && !V_stricmp(kv->GetName(),"patch");++depth){
         if(auto from=kv->FindKey("insert"))QtVmtMerge(*from,*insert);
         if(auto from=kv->FindKey("replace"))QtVmtMerge(*from,*replace);
-        // A missing include reads as "" and fails to load, as in retail.
+        // Missing include reads as "" and fails to load.
         std::string next=kv->GetString("include");
         kv->Clear();
         if(!kv->LoadFromFile(g_pFullFileSystem,next.c_str(),"GAME")){kv->deleteThis();patches->deleteThis();return nullptr;}

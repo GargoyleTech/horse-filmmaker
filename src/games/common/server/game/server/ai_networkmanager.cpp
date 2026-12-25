@@ -41,7 +41,12 @@ inline void DebugConnectMsg( int node1, int node2, const char *pszFormat, ... )
 {
 	if ( DebuggingConnect( node1, node2 ) )
 	{
-		DevMsg( CFmtStr( &pszFormat ) );
+		CFmtStr msg;
+		va_list args;
+		va_start( args, pszFormat );
+		msg.AppendFormatV( pszFormat, args );
+		va_end( args );
+		DevMsg( "%s", msg.Access() );
 	}
 }
 

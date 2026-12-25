@@ -1,11 +1,5 @@
-    // CQExtractPhonemesDialog (0xfaff0, Ui_ExtractPhonemesDialog): Play Sound,
-    // filter and wipe combos, Sample Rate/Filter Size, bookmarks, then
-    // Extract, Reapply and Cancel. Character, timing source, strength and the
-    // clip checkboxes are x64 additions and follow the retail controls.
-    // Retail keeps the transcript, duration and results on each game sound
-    // (FindOrAddPhonemeExtractionSettings), so they are saved with the
-    // session and Reapply survives a reopen. The phoneme keys are already
-    // live; fold them and the settings into one structural step.
+    // Extract Phonemes dialog. Stores transcript/duration/results on each game sound
+    // so Reapply persists; folds live phoneme keys and settings into one undo step.
     struct ExtractionWrite {QString clip,text;float duration;Phones results;};
     // `after` is the session rendered with the new keys, before the macro is undone.
     QString persistExtraction(const QByteArray &before,QByteArray after,const QVector<ExtractionWrite> &items,const QString &label,QSet<QString> &saved){
@@ -72,10 +66,8 @@
         if(error.isEmpty())saved=done;
         return error;
     }
-    // fromSet: the Animation Set Editor context menu. Retail
-    // extractphonemes_962b0.cpp:56-111 needs selected non-transform controls
-    // of the clicked set and selected, unmuted sound clips on unmuted tracks,
-    // and lists only those clips.
+    // fromSet (Animation Set Editor menu): requires selected non-transform controls
+    // and selected, unmuted sound clips on unmuted tracks.
     void extractDialog(int selectedClip,bool fromSet=false,int set=-1){
         pause();
         auto shot=speechShot();

@@ -2239,7 +2239,7 @@ void CNPC_Hunter::PrescheduleThink()
 		if ( m_flPupilDilateTime < gpGlobals->curtime )
 		{
  			CBasePlayer *pPlayer = UTIL_PlayerByIndex( 1 );
- 			if ( pPlayer && !pPlayer->IsIlluminatedByFlashlight( this, NULL ) || !PlayerFlashlightOnMyEyes( pPlayer ) )
+ 			if ( !pPlayer || !pPlayer->IsIlluminatedByFlashlight( this, NULL ) || !PlayerFlashlightOnMyEyes( pPlayer ) )
 			{
 				//Msg( "NOT SHINING FLASHLIGHT ON ME\n" );
 			
@@ -2339,7 +2339,7 @@ void CNPC_Hunter::GatherConditions()
 					if ( hunter_dodge_debug. GetBool() )
 					{
 						NDebugOverlay::Cross3D( EyePosition(), 100, 255, 255, 255, true, .1 );
-						if ( timeDrawnArrow != gpGlobals->curtime )
+						if ( timeDrawnArrow != gpGlobals->curtime && UTIL_GetLocalPlayer() )
 						{
 							timeDrawnArrow = gpGlobals->curtime;
 							Vector vEndpoint( vecFuturePos.x, vecFuturePos.y, UTIL_GetLocalPlayer()->WorldSpaceCenter().z - 24 );
@@ -2365,7 +2365,7 @@ void CNPC_Hunter::GatherConditions()
 			}
 			if ( hunter_dodge_debug. GetBool() )
 			{
-				if ( timeDrawnArrow != gpGlobals->curtime )
+				if ( timeDrawnArrow != gpGlobals->curtime && UTIL_GetLocalPlayer() )
 				{
 					timeDrawnArrow = gpGlobals->curtime;
 					Vector vEndpoint( vecFuturePos.x, vecFuturePos.y, UTIL_GetLocalPlayer()->WorldSpaceCenter().z - 24 );
@@ -2450,7 +2450,7 @@ void CNPC_Hunter::ManageSiegeTargets()
 
 	// Start by assuming we are not going to create a siege target
 	bool bCreateSiegeTarget = false;
-	if( GetEnemy() == NULL )
+	if( GetEnemy() == NULL && pPlayer )
 	{
 		// If I have no enemy at all, give it a try.
 		bCreateSiegeTarget = true;

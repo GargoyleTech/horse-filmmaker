@@ -354,7 +354,7 @@ void CNPC_PlayerCompanion::GatherConditions()
 	{
 		CBasePlayer *pPlayer = UTIL_GetLocalPlayer();
 
-		if ( Classify() == CLASS_PLAYER_ALLY_VITAL )
+		if ( pPlayer && Classify() == CLASS_PLAYER_ALLY_VITAL )
 		{
 			bool bInPlayerSquad = ( m_pSquad && MAKE_STRING(m_pSquad->GetName()) == GetPlayerSquadName() );
 			if ( bInPlayerSquad )
@@ -498,7 +498,7 @@ void CNPC_PlayerCompanion::GatherConditions()
 		DoCustomSpeechAI();
 	}
 
-	if ( AI_IsSinglePlayer() && hl2_episodic.GetBool() && !GetEnemy() && HasCondition( COND_HEAR_PLAYER ) )
+	if ( AI_IsSinglePlayer() && UTIL_GetLocalPlayer() && hl2_episodic.GetBool() && !GetEnemy() && HasCondition( COND_HEAR_PLAYER ) )
 	{
 		Vector los = ( UTIL_GetLocalPlayer()->EyePosition() - EyePosition() );
 		los.z = 0;
@@ -975,7 +975,7 @@ int CNPC_PlayerCompanion::TranslateSchedule( int scheduleType )
 				if ( AI_IsSinglePlayer() )
 				{
 					CBasePlayer *pPlayer = UTIL_GetLocalPlayer();
-					pWeapon = pPlayer->GetActiveWeapon();
+					pWeapon = pPlayer ? pPlayer->GetActiveWeapon() : NULL;
 					if( pWeapon && pWeapon->UsesClipsForAmmo1() && 
 						pWeapon->Clip1() < ( pWeapon->GetMaxClip1() * .75 ) &&
 						pPlayer->GetAmmoCount( pWeapon->GetPrimaryAmmoType() ) )
@@ -1745,7 +1745,7 @@ void CNPC_PlayerCompanion::UpdateReadiness()
 		}
 	}
 
- 	if( ai_debug_readiness.GetBool() && AI_IsSinglePlayer() )
+ 	if( ai_debug_readiness.GetBool() && AI_GetSinglePlayer() )
 	{
 		// Draw the readiness-o-meter
 		Vector vecSpot;
@@ -3023,7 +3023,7 @@ float CNPC_PlayerCompanion::GetIdealAccel() const
 	float multiplier = 1.0;
 	if ( AI_IsSinglePlayer() )
 	{
-		if ( m_bMovingAwayFromPlayer && (UTIL_PlayerByIndex(1)->GetAbsOrigin() - GetAbsOrigin()).Length2DSqr() < Square(3.0*12.0) )
+		if ( m_bMovingAwayFromPlayer && UTIL_PlayerByIndex(1) && (UTIL_PlayerByIndex(1)->GetAbsOrigin() - GetAbsOrigin()).Length2DSqr() < Square(3.0*12.0) )
 			multiplier = 2.0;
 	}
 	return BaseClass::GetIdealAccel() * multiplier;
@@ -3100,6 +3100,9 @@ void CNPC_PlayerCompanion::InputOutsideTransition( inputdata_t &inputdata )
 		return;
 
 	CBaseEntity *pPlayer = UTIL_GetLocalPlayer();
+	if ( !pPlayer )
+		return;
+
 	const Vector &playerPos = pPlayer->GetAbsOrigin();
 
 	// Mark us as already having succeeded if we're vital or always meant to come with the player
@@ -3542,7 +3545,7 @@ void CNPC_PlayerCompanion::InputClearAllOuputs( inputdata_t &inputdata )
 			typedescription_t *dataDesc = &dmap->dataDesc[i];
 			if ( ( dataDesc->fieldType == FIELD_CUSTOM ) && ( dataDesc->flags & FTYPEDESC_OUTPUT ) )
 			{
-				CBaseEntityOutput *pOutput = (CBaseEntityOutput *)((int)this + (int)dataDesc->fieldOffset);
+				CBaseEntityOutput *pOutput = (CBaseEntityOutput *)( (char *)this + dataDesc->fieldOffset );
 				pOutput->DeleteAllElements();
 				/*
 				int nConnections = pOutput->NumberOfElements();
@@ -3689,7 +3692,7 @@ bool CNPC_PlayerCompanion::IsNavigationUrgent( void )
 		// irrelevant and the player's viewcone is more authorative. -- jdw
 
 		CBasePlayer *pLocalPlayer = AI_GetSinglePlayer();
-		if ( pLocalPlayer->FInViewCone( EyePosition() ) )
+		if ( pLocalPlayer && pLocalPlayer->FInViewCone( EyePosition() ) )
 			return false;
 
 		return true;

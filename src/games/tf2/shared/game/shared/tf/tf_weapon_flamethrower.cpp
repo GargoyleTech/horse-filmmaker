@@ -643,11 +643,7 @@ void CTFFlameThrower::SecondaryAttack()
 	Vector vecCenter = vecEye + vecForward * 128;
 	Vector vecSize = Vector( 128, 128, 64 );
 	
-#ifdef SFM_TF_GAME
 	int count = UTIL_EntitiesInBox( pObjects, ARRAYSIZE( pObjects ), vecCenter - vecSize, vecCenter + vecSize, FL_CLIENT | FL_GRENADE );
-#else
-	int count = UTIL_EntitiesInBox( pObjects, 256, vecCenter - vecSize, vecCenter + vecSize, FL_CLIENT | FL_GRENADE );
-#endif
 
 	//NDebugOverlay::Box( vecCenter, -vecSize, vecSize, 0, 255, 0, 40, 3 );
 

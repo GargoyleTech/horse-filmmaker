@@ -292,8 +292,8 @@ CDmeGlobalFlexControllerOperator *CDmeGameModel::FindGlobalFlexController( int n
 
 studiohdr_t* CDmeGameModel::GetStudioHdr() const
 {
-	const char *pModelName = GetModelName();
-	MDLHandle_t h = pModelName && pModelName[0] ? g_pMDLCache->FindMDL( pModelName ) : MDLHANDLE_INVALID;
+	// Uses the reference that this element holds, FindMDL would add another one on each call
+	MDLHandle_t h = const_cast< CDmeGameModel * >( this )->GetModelHandle();
 	return ( h != MDLHANDLE_INVALID ) ? g_pMDLCache->GetStudioHdr( h ) : NULL;
 }
 

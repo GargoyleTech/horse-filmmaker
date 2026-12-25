@@ -14,7 +14,7 @@
 SQRESULT sq_getfunctioninfo(HSQUIRRELVM v,SQInteger level,SQFunctionInfo *fi)
 {
 	SQInteger cssize = v->_callsstacksize;
-	if (cssize > level) {
+	if (level >= 0 && cssize > level) {
 		SQVM::CallInfo &ci = v->_callsstack[cssize-level-1];
 		if(sq_isclosure(ci._closure)) {
 			SQClosure *c = _closure(ci._closure);
@@ -31,7 +31,7 @@ SQRESULT sq_getfunctioninfo(HSQUIRRELVM v,SQInteger level,SQFunctionInfo *fi)
 SQRESULT sq_stackinfos(HSQUIRRELVM v, SQInteger level, SQStackInfos *si)
 {
 	SQInteger cssize = v->_callsstacksize;
-	if (cssize > level) {
+	if (level >= 0 && cssize > level) {
 		memset(si, 0, sizeof(SQStackInfos));
 		SQVM::CallInfo &ci = v->_callsstack[cssize-level-1];
 		switch (type(ci._closure)) {
@@ -60,9 +60,14 @@ SQRESULT sq_stackinfos(HSQUIRRELVM v, SQInteger level, SQStackInfos *si)
 
 void SQVM::Raise_Error(const SQChar *s, ...)
 {
+	// The arguments can be script strings of any length, so measure the text first.
 	va_list vl;
 	va_start(vl, s);
-	scvsprintf(_sp(rsl((SQInteger)scstrlen(s)+(NUMBER_MAX_CHAR*2))), s, vl);
+	SQInteger len = (SQInteger)scvscprintf(s, vl);
+	va_end(vl);
+	if(len < 0) len = 0;
+	va_start(vl, s);
+	scvsnprintf(_sp(rsl(len+1)), len+1, s, vl);
 	va_end(vl);
 	_lasterror = SQString::Create(_ss(this),_spval,-1);
 }

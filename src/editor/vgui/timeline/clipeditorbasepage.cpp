@@ -1316,8 +1316,9 @@ void CClipEditorBasePage::OnCopySoundFiles( KeyValues *pParams )
 	if ( nCount == 0 )
 		return;
 
+	CDmeSound *pSound = selected[0]->m_Sound;
 	char pTemp[MAX_PATH];
-	if ( !selected[0]->m_Sound->ComputeSoundFullPath( pTemp, sizeof(pTemp) ) )
+	if ( !pSound || !pSound->ComputeSoundFullPath( pTemp, sizeof(pTemp) ) )
 		return;
 	const char *pExt = Q_GetFileExtension( pTemp );
 	if ( !pExt || !pExt[0] )
@@ -1380,13 +1381,17 @@ void CClipEditorBasePage::OnDeleteSoundFiles( KeyValues *pParams )
 	CUtlVector< CDmeClip * > selectedClips( 0, nCount );
 	for ( int i = 0; i < nCount; ++i )
 	{
-		const char *pSoundName = selectedSoundClips[i]->m_Sound->m_SoundName;
+		CDmeSound *pSound = selectedSoundClips[i]->m_Sound;
+		if ( pSound )
+		{
+			const char *pSoundName = pSound->m_SoundName;
 
-		// Compute the full path of the sound
-		char pRelativePath[MAX_PATH];
-		Q_snprintf( pRelativePath, sizeof(pRelativePath), "sound\\%s", pSoundName );
+			// Compute the full path of the sound
+			char pRelativePath[MAX_PATH];
+			Q_snprintf( pRelativePath, sizeof(pRelativePath), "sound\\%s", pSoundName );
 
-		g_pFileSystem->RemoveFile( pRelativePath, "GAME" );
+			g_pFileSystem->RemoveFile( pRelativePath, "GAME" );
+		}
 		selectedClips.AddToTail( selectedSoundClips[i] );
 	}
 
@@ -1415,8 +1420,9 @@ void CClipEditorBasePage::OnPreviewDeleteSoundFiles( KeyValues *pParams )
 	int nCount = selectedSoundClips.Count();
 	for ( int i = 0; i < nCount; ++i )
 	{
+		CDmeSound *pSound = selectedSoundClips[i]->m_Sound;
 		char pFullPath[MAX_PATH];
-		if ( !selectedSoundClips[i]->m_Sound->ComputeSoundFullPath( pFullPath, sizeof(pFullPath) ) )
+		if ( !pSound || !pSound->ComputeSoundFullPath( pFullPath, sizeof(pFullPath) ) )
 			continue;
 
 		pPreviewFrame->AddOperation( "Delete", pFullPath );

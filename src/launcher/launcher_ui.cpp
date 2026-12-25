@@ -67,12 +67,8 @@ QString nativePath(const std::filesystem::path &p) {
     return p.empty() ? QString() : QDir::toNativeSeparators(QString::fromStdWString(p.wstring()));
 }
 
-// ---------------------------------------------------------------------------------------------
-// Base-game availability. A game is offered only when its binaries are staged and its retail
-// content is installed through Steam (or named by its SFM_*_CONTENT override) with the files the
-// profile mounts: the engine's SFM_TF2_CONTENT archives (retail_content.cpp requires the same
-// tf2_misc and tf2_textures directories as this table), Portal 2's portal2/pak01 and the HL2 VPKs the gameinfo rows name.
-// ---------------------------------------------------------------------------------------------
+// Base-game availability: requires staged binaries and content (Steam or SFM_*_CONTENT)
+// matching the archives the profile mounts (mirrors retail_content.cpp for TF2).
 struct GameSpec {
     const char *key;          // combo data / settings value / plan key
     const char *label;        // combo label
@@ -143,10 +139,8 @@ QString dedicatedModFor(const QString &base) {
     return QString::fromLatin1(kDefaultMod);
 }
 
-// Optional Half-Life 2 extras. Since 2023 app 220 ships both Episodes in its own folder; the
-// separate Episode apps (380, 420) install into a "Half-Life 2" folder of whichever Steam library
-// they were installed to, which need not be app 220's. Each Episode is taken from the HL2 install
-// when its archive is there, else from its own app's install. Mounted when present, never required.
+// Optional HL2 Episodes: prefer app 220's copy (post-2023), else fall back to apps 380/420.
+// Mounted when present, never required.
 struct Hl2Extra {
     const char *folder;  // content folder inside the install; first component of its rows
     const char *pak;     // archive that proves the Episode is installed
@@ -158,9 +152,8 @@ constexpr Hl2Extra kHl2Extras[] = {
     {"ep2", "ep2/ep2_pak_dir.vpk", "Episode Two", steamlib::kAppHl2Ep2},
 };
 
-// Retail rows the launcher writes into SearchPaths, in each game's own search order. They go right
-// after the mod's own |gameinfo_path| row, ahead of the bundled tf_movies/tf/left4dead2_movies/hl2
-// rows (contentRowsInsertPos).
+// Content rows written into SearchPaths in each game's search order,
+// placed after |gameinfo_path| and ahead of bundled rows (see contentRowsInsertPos).
 constexpr const char *kPortal2Rows[] = {"update", "portal2_dlc2", "portal2_dlc1", "portal2"};
 constexpr const char *kHl2VpkRows[] = {"ep2/ep2_sound_vo_english_dir.vpk", "ep2/ep2_pak_dir.vpk",
                                        "episodic/ep1_sound_vo_english_dir.vpk", "episodic/ep1_pak_dir.vpk",
@@ -222,8 +215,7 @@ void saveInstallDirs(QSettings &settings, const InstallDirs &dirs) {
     }
 }
 
-// Retail Source Filmmaker (app 1840): TF Movies' content and every mod's bundled rows. The engine
-// mounts it by itself (retail_content.cpp installedSfm) by the same rule.
+// Source Filmmaker (app 1840); mirrors retail_content.cpp installedSfm().
 struct SfmStatus {
     bool found = false;
     QString source;   // "steam", "manual" or "override"
@@ -537,9 +529,8 @@ struct BaseGameChoice {
     QString requested;
 };
 
-// Explicit choices (--base-game, or --game tf/portal2/hl2 without one) fail when the game is
-// unavailable. A saved preference falls back to TF Movies with a notice; the built-in default
-// (no saved preference) falls back silently.
+// Unavailable explicit choices (--base-game or --game tf/portal2/hl2) fail.
+// Saved prefs fall back to TF Movies with a notice; the default falls back silently.
 BaseGameChoice resolveBaseGame(QString &baseGame, QString &modName, const GameAvailability &av,
                                bool explicitChoice, bool savedChoice) {
     BaseGameChoice r;
@@ -667,9 +658,8 @@ QStringList contentRowsFor(const GameStatus *g) {
             if (QFileInfo(dir).isDir()) rows << dir;
         }
     } else if (!qstrcmp(g->spec->key, "hl2")) {
-        // Half-Life 2 + Episodes, as ep2/gameinfo.txt mounts them: the named VPKs first (scripts and
-        // other game data live only in hl2_misc / ep*_pak), then the loose ep2, episodic and hl2 folders.
-        // An Episode installed as its own app in another library resolves against that install.
+        // HL2 + Episodes (ep2/gameinfo.txt order): named VPKs first, then loose folders.
+        // Standalone Episode apps resolve against their own install dir.
         auto installFor = [&](const char *rel) {
             const QString folder = QString::fromLatin1(rel).section(QLatin1Char('/'), 0, 0);
             for (const auto &part : g->partInstalls) {
@@ -691,9 +681,8 @@ QStringList contentRowsFor(const GameStatus *g) {
     return rows;
 }
 
-// Steam install folder names (lower case) whose rows count as launcher-managed for a game: the
-// default name plus every folder its Steam manifests (and its Episodes' manifests) named today.
-// Override folders are deliberately not added; their rows are recognised only as today's rows.
+// Lowercase Steam install folder names recognized as launcher-managed for a game.
+// Override folders are matched only against today's rows.
 QStringList managedFolders(const GameStatus *g, const char *defaultFolder) {
     QStringList folders{QString::fromLatin1(defaultFolder)};
     if (g) {
@@ -704,9 +693,8 @@ QStringList managedFolders(const GameStatus *g, const char *defaultFolder) {
     return folders;
 }
 
-// A Game row this launcher (or an older one, or tests/sfm_game.py) appended for Portal 2 or HL2:
-// an absolute path that is one of today's rows, or ends in a Steam install folder name plus one
-// of the row tails. Relative rows and anything else a user wrote stay untouched.
+// Matches a launcher-managed Portal 2/HL2 Game row (exact current row or install folder + tail).
+// Relative and user-authored rows are left alone.
 bool isManagedContentRow(QString path, const QStringList &knownRows, const QStringList &portal2Folders,
                          const QStringList &hl2Folders) {
     path = QDir::toNativeSeparators(path.trimmed());
@@ -843,11 +831,8 @@ QString userMountRows(const QList<UserMount> &mounts, bool overrides) {
     return rows;
 }
 
-// Where syncGameInfoContent puts the retail rows: right after the mod's own |gameinfo_path| row, so
-// the mod's SFM overrides stay first and the retail game outranks the bundled rows (with the retail
-// rows last, names Portal 2 or HL2 share with TF, such as materials/console/background01, resolved
-// to TF's copy). Without that row: before the first Game row of SearchPaths, else at its end.
-// -1 when the file has no SearchPaths block.
+// Insert position in SearchPaths: after |gameinfo_path| (so the game beats bundled TF rows),
+// else before the first Game row, else block end; -1 if no SearchPaths block.
 qsizetype contentRowsInsertPos(const QString &text) {
     static const QRegularExpression blockRe(QStringLiteral(R"RE(SearchPaths\s*\{([^}]*\n)[ \t]*\})RE"));
     const QRegularExpressionMatch block = blockRe.match(text);
@@ -875,12 +860,8 @@ qsizetype searchPathsEnd(const QString &text) {
     return block.hasMatch() ? block.capturedEnd(1) : -1;
 }
 
-// Makes <mod>/gameinfo.txt mount exactly the selected base game's retail content plus the user's
-// mounts: overriding ones above the game's rows, the others after every bundled row. Rows written
-// for a previous launch are removed first (by kRowMarker, or by path for launchers that did not mark
-// them), then today's rows are inserted at contentRowsInsertPos, so a file an older launcher wrote
-// with the retail rows last is reordered on the next launch and an up-to-date file is left alone. TF profiles pick their GAMEBIN from
-// -sfm_tf_profile (filesystem_init.cpp), so only Portal 2 and HL2 rewrite GameBin.
+// Rewrites <mod>/gameinfo.txt with the selected game's rows and user mounts (replacing prior
+// managed rows at contentRowsInsertPos). Only Portal 2/HL2 rewrite GameBin; TF uses -sfm_tf_profile.
 bool syncGameInfoContent(const QString &gameInfoPath, const QString &baseGame, const GameAvailability &av,
                          const QList<UserMount> &mounts) {
     QFile in(gameInfoPath);
@@ -914,9 +895,7 @@ bool syncGameInfoContent(const QString &gameInfoPath, const QString &baseGame, c
         QRegularExpression::MultilineOption | QRegularExpression::CaseInsensitiveOption);
     updated.remove(markedRowRe);
 
-    // Older launchers appended Portal 2's pak01_dir.vpk itself as a Game path. The filesystem treats
-    // a Game path as a directory (it mounts <dir>/pak01_dir.vpk on its own), so that row mounted
-    // nothing; drop it.
+    // Drop legacy Portal 2 pak01_dir.vpk Game rows (filesystem expects a directory).
     static const QRegularExpression staleVpkRe(QStringLiteral(R"RE(^[ \t]*Game[ \t]+"[^"\r\n]*[\\/]pak01_dir\.vpk"[ \t]*\r?\n)RE"),
                                                QRegularExpression::MultilineOption | QRegularExpression::CaseInsensitiveOption);
     updated.remove(staleVpkRe);

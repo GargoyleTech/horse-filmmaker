@@ -231,7 +231,7 @@ inline void CParticleEffectBinding::StartDrawMaterialParticles(
 	}
 	else
 	{
-		pRenderContext->Bind( pMaterial->m_pGroup->m_pPageMaterial, m_pParticleMgr );
+		pRenderContext->Bind( pMaterial->m_pGroup->m_pPageMaterial, static_cast< IClientRenderable * >( this ) );
 	}
 
 	pMesh = pRenderContext->GetDynamicMesh( true );
@@ -1517,8 +1517,9 @@ int CParticleMgr::ComputeParticleDefScreenArea( int nInfoCount, RetireInfo_t *pI
 	CParticleCollection *pCollection = pDef->FirstCollection();
 	for ( ; pCollection; pCollection = pCollection->GetNextCollectionUsingSameDef() )
 	{
+		// The list also holds child systems, which are not a CNewParticleEffect with itself as renderable
 		CNewParticleEffect *pEffect = static_cast< CNewParticleEffect* >( pCollection );
-		if ( !pEffect->ShouldPerformCullCheck() )
+		if ( pCollection->m_pRenderable != pEffect || !pEffect->ShouldPerformCullCheck() )
 			continue;
 
 		// Don't count parents
@@ -1698,9 +1699,14 @@ bool CParticleMgr::EarlyRetireParticleSystems( int nCount, CNewParticleEffect **
 static ConVar particle_sim_alt_cores( "particle_sim_alt_cores", "2" );
 
 extern bool ToolFramework_IsGameInputEnabled();
+bool CParticleMgr::ShouldSimulateParticleSystems() const
+{
+	return !ToolsEnabled() || ToolFramework_IsGameInputEnabled() || ShouldRenderParticleSystems();
+}
+
 void CParticleMgr::BuildParticleSimList( CUtlVector< CNewParticleEffect* > &list )
 {
-	if ( ToolsEnabled() && !ToolFramework_IsGameInputEnabled() && !ShouldRenderParticleSystems() )
+	if ( !ShouldSimulateParticleSystems() )
 		return;
 	float flNow = g_pParticleSystemMgr->GetLastSimulationTime();
 	for( CNewParticleEffect *pNewEffect=m_NewEffects.m_pHead; pNewEffect;
@@ -2102,6 +2108,8 @@ void CParticleMgr::RepairPMaterial( PMaterialHandle hMaterial )
 		}
 	}
 	Assert( pMaterialName != NULL );
+	if ( !pMaterialName )
+		return;
 
 	IMaterial *pIMaterial = m_pMaterialSystem->FindMaterial( pMaterialName, TEXTURE_GROUP_PARTICLE );
 	hMaterial->m_pMaterial = pIMaterial;
@@ -2109,7 +2117,7 @@ void CParticleMgr::RepairPMaterial( PMaterialHandle hMaterial )
 	{
 		pIMaterial->AddRef();
 		CMatRenderContextPtr pRenderContext( m_pMaterialSystem );
-		pRenderContext->Bind( pIMaterial, this );
+		pRenderContext->Bind( pIMaterial, NULL );
 
 		IMaterial *pPageMaterial = pIMaterial->GetMaterialPage();
 		if ( pIMaterial->InMaterialPage() && pPageMaterial )

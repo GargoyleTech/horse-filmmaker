@@ -1,8 +1,6 @@
 #include <map>
 #include <vector>
-// Compile separately while validating the remaining controller/event surfaces.
-// SFM clients receive one stable proxy per TF2 body. Never replace the
-// provider's vptr: its own methods must continue seeing the old layout.
+// One stable host proxy per TF2 body; never overwrite the provider's vptr.
 PASS(67) PASS(68) PASS(69) PASS(70) PASS(71) PASS(72) PASS(73) PASS(74)
 PASS(75) PASS(76) PASS(77) PASS(78) PASS(79) PASS(80) PASS(81)
 struct ObjectState;
@@ -12,6 +10,7 @@ struct Body {
     ObjectState *owner;
     unsigned hints;
     bool alternate;
+    bool dead; // destroyed, but the donor has not freed it yet
     static void __fastcall Resize(Body *,float) { OutputDebugStringA("TF2 body resize unavailable\n"); }
     static void __fastcall Alternate(Body *s,bool b) {s->alternate=b;}
     static void __fastcall Hints(Body *s,unsigned h){s->hints=h;}
@@ -44,6 +43,8 @@ struct Pose {
 using Frame=std::map<void *,Pose>;
 struct PlayerProxy;
 struct MotionProxy;
+struct VehicleProxy;
+struct Link;
 struct Extension {
     bool predicted=false;
     int command=0;
@@ -51,8 +52,18 @@ struct Extension {
     std::vector<void *> pending;
     std::map<void *,PlayerProxy *> players;
     std::map<void *,MotionProxy *> motions;
+    std::map<void *,VehicleProxy *> vehicles;
+    std::map<void *,Link *> springs,constraints,groups;
+    bool queued=false;           // the host enabled the donor's delete queue
+    std::vector<void *> dead;    // bodies waiting for the donor's next flush
+    std::vector<Link *> retired; // constraints waiting for it
+    std::map<void *,void *> restored;      // saved identity -> new donor object
+    std::map<unsigned,void *> recreated;   // the same for the world, by the low half
+    std::vector<void *> attached;          // backs a restored object list
     void forget(void *p) {
         for(auto &item:history) item.second.erase(p);
+        for(auto it=restored.begin();it!=restored.end();)
+            if(it->second==p) it=restored.erase(it); else ++it;
     }
     ~Extension();
 };
@@ -63,6 +74,7 @@ static void releaseSnapshot(Body *,Friction *);
 static Body *predictedBody(Body *);
 static void synchronize(Body *,void *);
 template<bool velocity> static void correct(Body *,const Triple *);
+static void checkWheels(Environment *);
 
 #define F(i) (void *)&slot##i
 static void *bodyTable[]={
@@ -85,6 +97,26 @@ struct ObjectState {
         if(!raw) return NULL;
         Body &b=bodies[raw];
         b.table=bodyTable; b.original=raw; b.owner=this; return &b;
+    }
+    // A new body can get the address of one that was just freed.
+    void *adopt(void *raw) {
+        Body *b=(Body *)wrap(raw);
+        if(b) {b->hints=0; b->alternate=b->dead=false;}
+        return b;
+    }
+    bool alive(void *raw) {
+        auto it=bodies.find(raw);
+        return it!=bodies.end() && !it->second.dead;
+    }
+    // While the donor only queues the deletion it can still report the body, so
+    // the proxy has to last until the flush. See releaseDead.
+    void retire(void *raw,bool later) {
+        extra.forget(raw);
+        if(!later) {bodies.erase(raw); return;}
+        Body *b=(Body *)wrap(raw);
+        if(!b || b->dead) return;
+        b->dead=true;
+        extra.dead.push_back(raw);
     }
     struct Events {
         ObjectState *s; Events *host;
@@ -118,6 +150,14 @@ struct ObjectState {
         virtual void Enter(void *a,void *b){host->Enter(s->wrap(a),s->wrap(b));}
         virtual void Leave(void *a,void *b){host->Leave(s->wrap(a),s->wrap(b));}
     } collisions;
+    struct Breaks {
+        ObjectState *s; Breaks *host;
+        virtual void Broken(void *raw) {
+            auto &live=s->extra.constraints;
+            auto it=live.find(raw);
+            if(it!=live.end()) host->Broken(it->second);
+        }
+    } breaks;
 };
 bool __fastcall Body::Contact(Body *s,void *point,void **other) {
     void *raw=NULL;
@@ -128,29 +168,29 @@ bool __fastcall Body::Contact(Body *s,void *point,void **other) {
 typedef Environment Env;
 #define D(TYPE,SLOT) method<TYPE>(e->d,SLOT)
 template<int N> static void *__fastcall Poly(Env *e,void *model,int mat,void *pos,void *ang,void *params) {
-    return e->objects->wrap(D(void *(__thiscall *)(void *,void *,int,void *,void *,void *),N)(e->d,model,mat,pos,ang,params));
+    return e->objects->adopt(D(void *(__thiscall *)(void *,void *,int,void *,void *,void *),N)(e->d,model,mat,pos,ang,params));
 }
 static void *__fastcall Sphere(Env *e,float r,int mat,void *pos,void *ang,void *params,bool fixed) {
-    return e->objects->wrap(D(void *(__thiscall *)(void *,float,int,void *,void *,void *,bool),9)(e->d,r,mat,pos,ang,params,fixed));
+    return e->objects->adopt(D(void *(__thiscall *)(void *,float,int,void *,void *,void *,bool),9)(e->d,r,mat,pos,ang,params,fixed));
 }
+// Destroyed bodies are queued instead of freed in these two cases.
+static bool deferred(Env *e) {return e->objects->extra.queued || invokeSlot<bool>(e->d,35);}
 static void __fastcall DestroyBody(Env *e,void *b) {
     void *raw=unwrap(b);
+    bool later=deferred(e);
     D(void (__thiscall *)(void *,void *),10)(e->d,raw);
-    e->objects->extra.forget(raw); e->objects->bodies.erase(raw);
+    e->objects->retire(raw,later);
+    if(!later) checkWheels(e);
 }
 static void *__fastcall Fluid(Env *e,void *b,void *p){return D(void *(__thiscall *)(void *,void *,void *),11)(e->d,unwrap(b),p);}
-static void *__fastcall Spring(Env *e,void *a,void *b,void *p){return D(void *(__thiscall *)(void *,void *,void *,void *),13)(e->d,unwrap(a),unwrap(b),p);}
-template<int N> static void *__fastcall Constraint(Env *e,void *a,void *b,void *g,void *p){
-    return D(void *(__thiscall *)(void *,void *,void *,void *,void *),N)(e->d,unwrap(a),unwrap(b),g,p);
-}
 static void *__fastcall Shadow(Env *e,void *b,bool pos,bool rot){return D(void *(__thiscall *)(void *,void *,bool,bool),25)(e->d,unwrap(b),pos,rot);}
 static void *__fastcall Player(Env *e,void *b){return D(void *(__thiscall *)(void *,void *),27)(e->d,unwrap(b));}
-static void *__fastcall Vehicle(Env *e,void *b,void *p,unsigned n,void *g){return D(void *(__thiscall *)(void *,void *,void *,unsigned,void *),31)(e->d,unwrap(b),p,n,g);}
 #define HANDLER(N,T,M) static void __fastcall Bind##N(Env *e,ObjectState::T *p){ \
     ObjectState::T *cb=&e->objects->M;cb->s=e->objects;cb->host=p; D(void (__thiscall *)(void *,void *),N)(e->d,p?cb:NULL); }
 HANDLER(33,Solver,solver)
 HANDLER(41,Collisions,collisions)
 HANDLER(42,Events,events)
+HANDLER(43,Breaks,breaks)
 #undef HANDLER
 static void __fastcall Active(Env *e,void **list){
     int count=D(int (__thiscall *)(void *),45)(e->d); D(void (__thiscall *)(void *,void **),46)(e->d,list);
@@ -172,7 +212,7 @@ static void __fastcall TraceRayEnv(Env *e,const SfmRay *ray,unsigned mask,void *
 static unsigned __fastcall Size(Env *e,void *b){return D(unsigned (__thiscall *)(void *,void *),62)(e->d,unwrap(b));}
 static void __fastcall Serialize(Env *e,void *b,void *p,unsigned n){D(void (__thiscall *)(void *,void *,void *,unsigned),63)(e->d,unwrap(b),p,n);}
 static void *__fastcall Unserialize(Env *e,void *user,void *p,unsigned n,bool enable){
-    return e->objects->wrap(D(void *(__thiscall *)(void *,void *,void *,unsigned,bool),64)(e->d,user,p,n,enable));
+    return e->objects->adopt(D(void *(__thiscall *)(void *,void *,void *,unsigned,bool),64)(e->d,user,p,n,enable));
 }
 #undef D
 
@@ -198,7 +238,7 @@ static void restore(Env *e) {
     // Position writes can fire game callbacks which retire other objects.
     Frame copy=found->second;
     for(auto &item:copy)
-        if(e->objects->bodies.count(item.first)) item.second.apply(item.first);
+        if(e->objects->alive(item.first)) item.second.apply(item.first);
 }
 static Body *predictedBody(Body *b) {
     return b->owner->extra.predicted && !invokeSlot<bool>(b->original,1) ? b : nullptr;
@@ -226,7 +266,7 @@ static bool transfer(Env *e,void *object,Env *target) {
     if(!target || !object || target==e) return false;
     auto raw=unwrap(object);
     auto &src=e->objects->bodies;
-    if(!src.count(raw) || !invokeSlot<bool>(e->d,48,raw,target->d)) return false;
+    if(!e->objects->alive(raw) || !invokeSlot<bool>(e->d,48,raw,target->d)) return false;
     ext(e).forget(raw);
     auto node=src.extract(raw);
     node.mapped().owner=target->objects;
@@ -250,9 +290,35 @@ static void flushShapes(Env *e,bool shutdown=false) {
         it=pending.erase(it);
     }
 }
-static void cleanup(Env *e) {invokeSlot(e->d,49);flushShapes(e);}
+// Springs, constraints and constraint groups.
+struct Link {
+    void **table;
+    void *raw;
+    ObjectState *owner;
+    template<int N> static void *object(Link *s) {return s->owner->wrap(invokeSlot<void *>(s->raw,N));}
+    static void solve(Link *s,void *a,void *b) {invokeSlot(s->raw,6,unwrap(a),unwrap(b));}
+};
+// Call right after the donor flushed its delete lists.
+static void releaseDead(Env *e) {
+    auto &x=ext(e);
+    auto &bodies=e->objects->bodies;
+    for(void *raw:x.dead) {
+        auto it=bodies.find(raw);
+        if(it!=bodies.end() && it->second.dead) bodies.erase(it);
+    }
+    x.dead.clear();
+    for(Link *p:x.retired) delete p;
+    x.retired.clear();
+    checkWheels(e);
+}
+static void deleteQueue(Env *e,bool on) {ext(e).queued=on;invokeSlot(e->d,50,on);}
+static void cleanup(Env *e) {invokeSlot(e->d,49);releaseDead(e);flushShapes(e);}
 static void simulate(Env *e,float dt) {
     auto &x=ext(e);
+    // The donor flushes at the start of every simulation. Do it here, so that
+    // the proxies are gone before a callback creates a body at a freed address.
+    invokeSlot(e->d,49);
+    releaseDead(e);
     // Apply the difference as a velocity impulse. Leave gravity toggles,
     // sleeping bodies and the normal environment gravity under IVP control.
     Triple gravity;
@@ -266,6 +332,7 @@ static void simulate(Env *e,float dt) {
         invokeSlot(pair.first,52,&dv,(void *)nullptr);
     }
     invokeSlot(e->d,34,dt);
+    if(!x.queued) releaseDead(e); // without the queue it flushes at the end too
     if(!x.predicted) return;
     auto &frame=x.history[x.command];
     frame.clear();
@@ -382,15 +449,326 @@ static MotionProxy *makeMotion(Env *e,void *host) {
     if(!p->raw) {delete p;return nullptr;}
     return ext(e).motions[p->raw]=p;
 }
+// The host sets the event handler of a restored controller afterwards.
+static MotionProxy *keepMotion(Env *e,void *raw) {
+    if(!raw) return nullptr;
+    auto p=new MotionProxy{motionSlots,raw,e->objects};
+    p->events.self=p;
+    p->events.host=nullptr;
+    invokeSlot(raw,1,&p->events);
+    return ext(e).motions[raw]=p;
+}
 static void dropMotion(Env *e,MotionProxy *p) {
     if(!p) return;
     ext(e).motions.erase(p->raw);
     invokeSlot(e->d,30,p->raw);
     delete p;
 }
+static void *springSlots[]={SLOT(0),SLOT(1),SLOT(2),SLOT(3),SLOT(4),
+    (void *)&Link::object<5>,(void *)&Link::object<6>};
+static void *constraintSlots[]={SLOT(0),SLOT(1),SLOT(2),SLOT(3),SLOT(4),
+    (void *)&Link::object<5>,(void *)&Link::object<6>,SLOT(7),SLOT(8),SLOT(9),SLOT(10),SLOT(11),SLOT(12)};
+static void *groupSlots[]={SLOT(0),SLOT(1),SLOT(2),SLOT(3),SLOT(4),SLOT(5),(void *)&Link::solve};
+static Link *addLink(Env *e,std::map<void *,Link *> &live,void **table,void *raw) {
+    if(!raw) return nullptr;
+    return live[raw]=new Link{table,raw,e->objects};
+}
+static void dropLink(Env *e,std::map<void *,Link *> &live,int slot,Link *p) {
+    if(!p) return;
+    invokeSlot(e->d,slot,p->raw);
+    live.erase(p->raw);
+    delete p;
+}
+static Link *makeSpring(Env *e,void *a,void *b,void *params) {
+    return addLink(e,ext(e).springs,springSlots,invokeSlot<void *>(e->d,13,unwrap(a),unwrap(b),params));
+}
+static void dropSpring(Env *e,Link *p) {dropLink(e,ext(e).springs,14,p);}
+template<int N> static void *__fastcall Constraint(Env *e,void *a,void *b,void *g,void *params) {
+    void *group=g?((Link *)g)->raw:nullptr;
+    return addLink(e,ext(e).constraints,constraintSlots,invokeSlot<void *>(e->d,N,unwrap(a),unwrap(b),group,params));
+}
+static void dropConstraint(Env *e,Link *p) {
+    // The donor only queues it while simulating. Nobody may hear of it again,
+    // but the proxy has to stay valid as long as the constraint does.
+    if(!p || !invokeSlot<bool>(e->d,35)) {dropLink(e,ext(e).constraints,22,p); return;}
+    invokeSlot(e->d,22,p->raw);
+    ext(e).constraints.erase(p->raw);
+    ext(e).retired.push_back(p);
+}
+static Link *makeGroup(Env *e,void *params) {
+    return addLink(e,ext(e).groups,groupSlots,invokeSlot<void *>(e->d,23,params));
+}
+static void dropGroup(Env *e,Link *p) {
+    if(p) ext(e).forget(p->raw);
+    dropLink(e,ext(e).groups,24,p);
+}
+struct VehicleProxy {
+    void **table;
+    void *raw;
+    ObjectState *owner;
+    // Raycast vehicles trace with the donor's Ray_t (see SfmRay in physics.cpp).
+    // The vehicle argument is the game data of the body, so it needs no proxy.
+    struct Trace {
+        void *host;
+        virtual void ray(const TfRay *in,void *vehicle,void *tr) {
+            SfmRay r; toSfm(r,*in);
+            invokeSlot(host,0,&r,vehicle,tr);
+        }
+        virtual void rayWithWater(const TfRay *in,void *vehicle,void *tr) {
+            SfmRay r; toSfm(r,*in);
+            invokeSlot(host,1,&r,vehicle,tr);
+        }
+        virtual bool pointInWater(const void *point) {return invokeSlot<bool>(host,2,point);}
+    } trace;
+    std::vector<void *> wheels;
+    static void *wheel(VehicleProxy *s,int i) {return s->owner->wrap(invokeSlot<void *>(s->raw,7,i));}
+};
+static void *vehicleSlots[]={SLOT(0),SLOT(1),SLOT(2),SLOT(3),SLOT(4),SLOT(5),SLOT(6),
+    (void *)&VehicleProxy::wheel,SLOT(8),SLOT(9),SLOT(10),SLOT(11),SLOT(12),SLOT(13),SLOT(14),SLOT(15),SLOT(16)};
+static std::vector<void *> wheelsOf(void *raw) {
+    std::vector<void *> list;
+    int n=invokeSlot<int>(raw,6);
+    for(int i=0;i<n;i++) if(void *p=invokeSlot<void *>(raw,7,i)) list.push_back(p);
+    return list;
+}
+// When the body of a vehicle is freed, its controller destroys the wheels.
+static void checkWheels(Env *e) {
+    for(auto &item:ext(e).vehicles) {
+        VehicleProxy *p=item.second;
+        if(p->wheels.empty() || !wheelsOf(p->raw).empty()) continue;
+        for(void *wheel:p->wheels) e->objects->retire(wheel,false);
+        p->wheels.clear();
+    }
+}
+// The controller keeps the trace interface, so the proxy has to exist first.
+static VehicleProxy *newVehicle(Env *e,void *trace) {
+    auto p=new VehicleProxy{vehicleSlots,nullptr,e->objects};
+    p->trace.host=trace;
+    return p;
+}
+static VehicleProxy *keepVehicle(Env *e,VehicleProxy *p,void *raw) {
+    if(!raw) {delete p;return nullptr;}
+    p->raw=raw;
+    p->wheels=wheelsOf(raw);
+    return ext(e).vehicles[raw]=p;
+}
+static VehicleProxy *makeVehicle(Env *e,void *b,void *params,unsigned type,void *trace) {
+    auto p=newVehicle(e,trace);
+    p=keepVehicle(e,p,invokeSlot<void *>(e->d,31,unwrap(b),params,type,trace?&p->trace:nullptr));
+    if(p) for(void *wheel:p->wheels) e->objects->adopt(wheel);
+    return p;
+}
+static void dropVehicle(Env *e,VehicleProxy *p) {
+    if(!p) return;
+    // It destroys its wheels the same way as DestroyObject does.
+    bool later=deferred(e);
+    ext(e).vehicles.erase(p->raw);
+    invokeSlot(e->d,32,p->raw);
+    for(void *wheel:p->wheels) e->objects->retire(wheel,later);
+    delete p;
+}
 Extension::~Extension() {
     for(auto &p:players) delete p.second;
     for(auto &p:motions) delete p.second;
+    for(auto &p:vehicles) delete p.second;
+    for(auto &p:springs) delete p.second;
+    for(auto &p:constraints) delete p.second;
+    for(auto &p:groups) delete p.second;
+    for(Link *p:retired) delete p;
+}
+
+// Donor datamaps only handle 32-bit pointers; convert them and write pointer fields below.
+// Bodies and constraint groups save/restore by host proxy address.
+struct SfmMap;
+struct TfMap;
+struct TfField {
+    int type; const char *name; int offset[2]; unsigned short count; short flags;
+    const char *external; void *ops,*input; TfMap *map; int bytes; void *base; int overrides; float tolerance;
+};
+struct SfmField {
+    int type; const char *name; int offset; unsigned short count; short flags;
+    const char *external; void *ops,*input; SfmMap *map; int bytes; void *base; int overrides; float tolerance;
+    int flat[2]; unsigned short group;
+};
+struct TfMap { TfField *fields; int count; const char *name; TfMap *base; };
+struct SfmMap { SfmField *fields; int count; const char *name; SfmMap *base; int packed; void *optimized; };
+static_assert(sizeof(TfField)==88 && offsetof(TfField,count)==24 && offsetof(TfField,ops)==40 &&
+              offsetof(TfField,map)==56 && offsetof(TfField,bytes)==64,"SDK 2013 typedescription_t ABI");
+static_assert(sizeof(SfmField)==96 && offsetof(SfmField,count)==20 && offsetof(SfmField,ops)==32 &&
+              offsetof(SfmField,map)==48 && offsetof(SfmField,bytes)==56 && offsetof(SfmField,flat)==80,"SFM typedescription_t ABI");
+static_assert(sizeof(SfmMap)==48 && offsetof(SfmMap,base)==24,"SFM datamap_t ABI");
+// The host calls the field operations with its own stream. Only one save or
+// restore runs at a time.
+static ObjectState *streaming;
+struct FieldInfo { void *field,*owner; SfmField *desc; };
+static void writeIdentity(void *save,void *id) {invokeSlot(save,13,(const int *)&id,2);}
+static void *readIdentity(void *restore) {
+    void *id=nullptr;
+    invokeSlot<int>(restore,15,(int *)&id,2,0);
+    return id;
+}
+static void *savedIdentity(void *raw,bool group) {
+    if(!group) return streaming->wrap(raw);
+    auto &groups=streaming->extra.groups;
+    auto it=groups.find(raw);
+    return it!=groups.end()?it->second:nullptr;
+}
+static void *restoredObject(void *id) {
+    if(!id) return nullptr;
+    auto &x=streaming->extra;
+    auto exact=x.restored.find(id);
+    if(exact!=x.restored.end()) return exact->second;
+    auto low=x.recreated.find((unsigned)(size_t)id);
+    return low!=x.recreated.end()?low->second:nullptr;
+}
+struct PointerOps {
+    virtual void Save(const FieldInfo &f,void *save) {
+        bool group=!strcmp(f.desc->name,"pGroup");
+        for(int i=0;i<f.desc->count;i++) writeIdentity(save,savedIdentity(((void **)f.field)[i],group));
+    }
+    virtual void Restore(const FieldInfo &f,void *restore) {
+        for(int i=0;i<f.desc->count;i++) ((void **)f.field)[i]=restoredObject(readIdentity(restore));
+    }
+    virtual bool IsEmpty(const FieldInfo &) {return false;}
+    virtual void MakeEmpty(const FieldInfo &f) {memset(f.field,0,f.desc->count*sizeof(void *));}
+    virtual bool Parse(const FieldInfo &,const char *) {return false;}
+};
+// CUtlVector<IPhysicsObject *>
+struct TfVector { void **memory; int allocated,grow,count; void **elements; };
+static_assert(sizeof(TfVector)==32 && offsetof(TfVector,count)==16 && offsetof(TfVector,elements)==24,"CUtlVector ABI");
+struct ListOps : PointerOps {
+    virtual void Save(const FieldInfo &f,void *save) {
+        auto list=(TfVector *)f.field;
+        invokeSlot(save,13,(const int *)&list->count,1);
+        for(int i=0;i<list->count;i++) writeIdentity(save,savedIdentity(list->memory[i],false));
+    }
+    virtual void Restore(const FieldInfo &f,void *restore) {
+        auto list=(TfVector *)f.field;
+        auto &found=streaming->extra.attached;
+        int n=0;
+        invokeSlot<int>(restore,15,&n,1,0);
+        found.clear();
+        // The host stores the size of a field in a short.
+        for(int i=0;i<n && i<0x7fff/(int)sizeof(void *);i++)
+            if(void *p=restoredObject(readIdentity(restore))) found.push_back(p);
+        // A negative grow size marks memory which the donor must not free.
+        list->memory=list->elements=found.data();
+        list->allocated=list->count=(int)found.size();
+        list->grow=-1;
+    }
+    virtual void MakeEmpty(const FieldInfo &) {}
+};
+static PointerOps pointerOps;
+static ListOps listOps;
+static SfmMap *hostMap(const TfMap *in) {
+    static std::map<const TfMap *,SfmMap *> known;
+    if(!in) return nullptr;
+    SfmMap *&out=known[in];
+    if(out) return out;
+    out=new SfmMap{new SfmField[in->count](),in->count,in->name};
+    SfmMap *map=out;
+    map->base=hostMap(in->base);
+    static const char *pointers[]={"pGroup","pObjReference","pObjAttached","pObjStart","pObjEnd","m_pCarBody","m_pWheels"};
+    for(int i=0;i<in->count;i++) {
+        const TfField &a=in->fields[i];
+        SfmField &b=map->fields[i];
+        b.type=a.type; b.name=a.name; b.offset=a.offset[0]; b.count=a.count; b.flags=a.flags;
+        b.external=a.external; b.ops=a.ops; b.input=a.input; b.map=hostMap(a.map);
+        b.bytes=a.bytes; b.tolerance=a.tolerance;
+        if(!a.ops) continue;
+        // The remaining operations save material names and match SFM's interface.
+        for(const char *name:pointers) if(!strcmp(a.name,name)) b.ops=&pointerOps;
+        if(!strcmp(a.name,"m_objectList")) b.ops=&listOps;
+    }
+    return map;
+}
+// ISave and IRestore as the donor sees them. It uses them for the identity and
+// one datamap per object.
+struct Stream {
+    void **table;
+    void *raw;
+    void *id;
+    static int writeAll(Stream *s,const void *object,const TfMap *map) {
+        return invokeSlot<int>(s->raw,5,object,hostMap(map));
+    }
+    static void writeInt(Stream *s,const int *,int) {writeIdentity(s->raw,s->id);}
+    static int readAll(Stream *s,void *object,const TfMap *map) {
+        return invokeSlot<int>(s->raw,2,object,hostMap(map));
+    }
+    static int readInt(Stream *s,int *value,int,int) {
+        s->id=readIdentity(s->raw);
+        *value=(int)(size_t)s->id;
+        return 1;
+    }
+};
+static void *saveSlots[]={SLOT(0),SLOT(1),SLOT(2),SLOT(3),SLOT(4),(void *)&Stream::writeAll,SLOT(6),SLOT(7),
+    SLOT(8),SLOT(9),SLOT(10),SLOT(11),SLOT(12),(void *)&Stream::writeInt,SLOT(14),SLOT(15),SLOT(16),SLOT(17),
+    SLOT(18),SLOT(19),SLOT(20),SLOT(21),SLOT(22),SLOT(23),SLOT(24),SLOT(25),SLOT(26),SLOT(27),SLOT(28),SLOT(29),
+    SLOT(30),SLOT(31),SLOT(32),SLOT(33),SLOT(34),SLOT(35),SLOT(36),SLOT(37),SLOT(38),SLOT(39),SLOT(40),SLOT(41),
+    SLOT(42),SLOT(43),SLOT(44),SLOT(45),SLOT(46),SLOT(47),SLOT(48)};
+static void *restoreSlots[]={SLOT(0),SLOT(1),(void *)&Stream::readAll,SLOT(3),SLOT(4),SLOT(5),SLOT(6),SLOT(7),
+    SLOT(8),SLOT(9),SLOT(10),SLOT(11),SLOT(12),SLOT(13),SLOT(14),(void *)&Stream::readInt,SLOT(16),SLOT(17),
+    SLOT(18),SLOT(19),SLOT(20),SLOT(21),SLOT(22),SLOT(23),SLOT(24),SLOT(25),SLOT(26),SLOT(27),SLOT(28),SLOT(29),
+    SLOT(30),SLOT(31),SLOT(32),SLOT(33),SLOT(34),SLOT(35),SLOT(36),SLOT(37),SLOT(38),SLOT(39),SLOT(40)};
+// PhysInterfaceId_t. Fluid and shadow controllers have no proxies.
+enum {SavedObject=1,SavedSpring=3,SavedGroup,SavedConstraint,SavedPlayer=7,SavedMotion,SavedVehicle};
+struct SaveParams { void *save,*object; int type; };
+struct RestoreParams { void *restore,**object; int type; void *user; const char *name; const void *model; void *env,*trace; };
+struct RecreateParams { int count; struct {void *old,*now;} list[1]; };
+static bool saveObject(Env *e,const SaveParams *in) {
+    if(!in->object) return false;
+    Stream stream={saveSlots,in->save,in->object};
+    SaveParams p=*in;
+    p.save=&stream;
+    switch(p.type) {
+    case SavedObject: p.object=unwrap(p.object); break;
+    case SavedSpring: case SavedGroup: case SavedConstraint: p.object=((Link *)p.object)->raw; break;
+    case SavedPlayer: p.object=((PlayerProxy *)p.object)->raw; break;
+    case SavedMotion: p.object=((MotionProxy *)p.object)->raw; break;
+    case SavedVehicle: p.object=((VehicleProxy *)p.object)->raw; break;
+    }
+    streaming=e->objects;
+    bool ok=invokeSlot<bool>(e->d,51,&p);
+    streaming=nullptr;
+    return ok;
+}
+static void preRestore(Env *e,const RecreateParams *in) {
+    auto &x=ext(e);
+    x.restored.clear();
+    x.recreated.clear();
+    for(int i=0;i<in->count;i++) {
+        void *raw=unwrap(in->list[i].now);
+        // Older saves hold only the low half of the world object's address.
+        x.recreated[(unsigned)(size_t)in->list[i].old]=raw;
+    }
+}
+static bool restoreObject(Env *e,const RestoreParams *in) {
+    Stream stream={restoreSlots,in->restore,nullptr};
+    VehicleProxy *vehicle=in->type==SavedVehicle?newVehicle(e,in->trace):nullptr;
+    void *raw=nullptr;
+    RestoreParams p=*in;
+    p.restore=&stream; p.object=&raw; p.env=e->d;
+    p.trace=vehicle && in->trace?&vehicle->trace:nullptr;
+    streaming=e->objects;
+    bool ok=invokeSlot<bool>(e->d,53,&p);
+    streaming=nullptr;
+    if(!ok) {delete vehicle; return false;}
+    if(raw) ext(e).restored[stream.id]=raw;
+    switch(in->type) {
+    case SavedObject: *in->object=e->objects->adopt(raw); break;
+    case SavedSpring: *in->object=addLink(e,ext(e).springs,springSlots,raw); break;
+    case SavedGroup: *in->object=addLink(e,ext(e).groups,groupSlots,raw); break;
+    case SavedConstraint: *in->object=addLink(e,ext(e).constraints,constraintSlots,raw); break;
+    case SavedMotion: *in->object=keepMotion(e,raw); break;
+    case SavedVehicle: *in->object=keepVehicle(e,vehicle,raw); break;
+    default: *in->object=raw;
+    }
+    return true;
+}
+static void postRestore(Env *e) {
+    invokeSlot(e->d,54);
+    ext(e).restored.clear();
+    ext(e).recreated.clear();
 }
 #undef SLOT
 

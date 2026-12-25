@@ -46,14 +46,28 @@ const char * g_ppszTaskFailureText[] =
 	"Too frozen",									 // FAIL_FROZEN
 };
 
+// Failures given as a string. The code of each is NUM_FAIL_CODES plus its index here.
+static CUtlVector< const char * > s_TaskFailureStrings;
+
+int MakeFailCode( const char *pszGeneralError )
+{
+	int i = s_TaskFailureStrings.Find( pszGeneralError );
+	if ( i == s_TaskFailureStrings.InvalidIndex() )
+	{
+		i = s_TaskFailureStrings.AddToTail( pszGeneralError );
+	}
+	return NUM_FAIL_CODES + i;
+}
+
 const char *TaskFailureToString( AI_TaskFailureCode_t code )
 {
-	const char *pszResult;
-	if ( code < 0 || code >= NUM_FAIL_CODES )
-		pszResult = (const char *)code;
-	else
-		pszResult = g_ppszTaskFailureText[code];
-	return pszResult;
+	if ( code >= 0 && code < NUM_FAIL_CODES )
+		return g_ppszTaskFailureText[code];
+
+	if ( s_TaskFailureStrings.IsValidIndex( code - NUM_FAIL_CODES ) )
+		return s_TaskFailureStrings[code - NUM_FAIL_CODES];
+
+	return "Unknown failure";
 }
 
 //-----------------------------------------------------------------------------

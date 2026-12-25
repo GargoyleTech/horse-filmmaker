@@ -3001,7 +3001,8 @@ bool CDataModel::IsAttributeHandleValid( DmAttributeHandle_t h ) const
 //-----------------------------------------------------------------------------
 void CDataModel::EmptyClipboard()
 {
-	GetClipboardMgr()->EmptyClipboard( true );
+	// The Windows clipboard can hold something newer from another program
+	GetClipboardMgr()->EmptyClipboard( false );
 }
 
 void CDataModel::SetClipboardData( CUtlVector< KeyValues * >& data, IClipboardCleanup *pfnOptionalCleanuFunction /*= 0*/ )

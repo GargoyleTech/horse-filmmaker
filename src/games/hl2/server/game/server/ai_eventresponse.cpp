@@ -118,7 +118,11 @@ void CNPCEventResponseSystem::FrameUpdatePreEntityThink()
 			{
 				float flNearestDist = NPCEVENTRESPONSE_DISTANCE_SQR;
 				CAI_BaseNPC *pNearestNPC = NULL;
-				Vector vecPlayerCenter = UTIL_GetLocalPlayer()->WorldSpaceCenter();
+				CBasePlayer *pPlayer = UTIL_GetLocalPlayer();
+				if ( !pPlayer )
+					return;
+
+				Vector vecPlayerCenter = pPlayer->WorldSpaceCenter();
 
 				// Try and find the nearest NPC to the player
 				CAI_BaseNPC **ppAIs = g_AI_Manager.AccessAIs();

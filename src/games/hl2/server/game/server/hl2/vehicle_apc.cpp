@@ -145,6 +145,9 @@ void CPropAPC::Precache( void )
 void CPropAPC::Spawn( void )
 {
 	BaseClass::Spawn();
+	if ( IsMarkedForDeletion() )
+		return;		// no script or model
+
 	SetBlocksLOS( true );
 	m_iHealth = m_iMaxHealth = sk_apc_health.GetFloat();
 	SetCycle( 0 );

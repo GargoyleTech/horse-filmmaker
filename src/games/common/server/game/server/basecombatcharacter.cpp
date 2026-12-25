@@ -1977,7 +1977,11 @@ void CBaseCombatCharacter::Weapon_Equip( CBaseCombatWeapon *pWeapon )
 		if (!m_hMyWeapons[i]) 
 		{
 			m_hMyWeapons.Set( i, pWeapon );
-			m_weaponIDToIndex[pWeapon->GetWeaponID()] = (i+1);
+			int iWeaponID = pWeapon->GetWeaponID();
+			if ( iWeaponID >= 0 && iWeaponID < ARRAYSIZE(m_weaponIDToIndex) )
+			{
+				m_weaponIDToIndex[iWeaponID] = (i+1);
+			}
 			break;
 		}
 	}
@@ -2215,7 +2219,16 @@ bool CBaseCombatCharacter::Weapon_CanUse( CBaseCombatWeapon *pWeapon )
 //-----------------------------------------------------------------------------
 CBaseCombatWeapon *CBaseCombatCharacter::Weapon_Create( const char *pWeaponName )
 {
-	CBaseCombatWeapon *pWeapon = static_cast<CBaseCombatWeapon *>( Create( pWeaponName, GetLocalOrigin(), GetLocalAngles(), this ) );
+	CBaseEntity *pEntity = Create( pWeaponName, GetLocalOrigin(), GetLocalAngles(), this );
+	if ( !pEntity || pEntity->IsMarkedForDeletion() )
+		return NULL;
+
+	CBaseCombatWeapon *pWeapon = pEntity->MyCombatWeaponPointer();
+	if ( !pWeapon )
+	{
+		Warning( "%s can't use %s, which isn't a weapon\n", GetClassname(), pWeaponName );
+		UTIL_Remove( pEntity );
+	}
 
 	return pWeapon;
 }

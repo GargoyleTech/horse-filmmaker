@@ -1,11 +1,5 @@
-// Retail "Add Particle to Load On Startup" (Unk_00184bd0, stock 0x184bd0;
-// timeline action 0x127 AddParticleToLoadOnStartup, vgui clip menu "Add
-// Particle File To Load On Startup"). A GAME-relative .pcf path is appended
-// to the "particleFiles" string array of each selected film clip under the
-// undo "Add Particle File To Load". Session load reads the same arrays
-// (session.inl StartupParticleFiles, retail Unk_28bd80).
-    // Retail FullPathToRelativePathEx(...,"GAME",...): the first mounted GAME
-    // root containing the file wins. particleRoots holds <GAME path>/particles.
+// Appends GAME-relative .pcf paths to selected film clips' "particleFiles" arrays.
+    // First mounted GAME root containing the file wins.
     QByteArray startupParticlePath(QString path)const{
         path=QDir::cleanPath(QFileInfo(path).absoluteFilePath());
         QStringList bases;
@@ -24,7 +18,6 @@
                                    tr("Particle Config File (*.pcf);;All Files (*.*)"),"pcf");
         if(path.isEmpty())return {};
         auto relative=startupParticlePath(path);
-        // Retail returns silently here; say why nothing happened.
         if(relative.isEmpty())QMessageBox::warning(this,tr("Add Particle File To Load"),
             tr("%1 is not inside a mounted game folder.").arg(QDir::toNativeSeparators(path)));
         return relative;

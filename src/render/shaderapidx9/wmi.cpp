@@ -189,13 +189,14 @@ int GetVidMemBytes( void )
 		}
 
         VariantClear(&vtProp);
+        pclsObj->Release();
+        pclsObj = NULL;
     }
 
     // Cleanup
     pSvc->Release();
     pLoc->Release();
     pEnumerator->Release();
-    pclsObj->Release();
     CoUninitialize();
 
 	return nBytes;

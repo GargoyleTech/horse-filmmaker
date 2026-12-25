@@ -224,7 +224,7 @@ void CDmElementDictionary::HookUpElementArrayAttributes()
 	// Find unique array attributes; we need to clear them all before adding stuff.
 	// This clears them of stuff added during their construction phase.
 	int n = m_ArrayAttributes.Count();
-	CUtlRBTree< CDmAttribute*, unsigned short >	lookup( 0, n, DefLessFunc(CDmAttribute*) );
+	CUtlRBTree< CDmAttribute*, int >	lookup( 0, n, DefLessFunc(CDmAttribute*) );
 	for ( int i = 0; i < n; ++i )
 	{
 		Assert( m_ArrayAttributes[i].m_pAttribute->GetType() == AT_ELEMENT_ARRAY );
@@ -314,12 +314,12 @@ DmElementDictHandle_t CDmElementSerializationDictionary::Find( CDmElement *pElem
 
 	
 //-----------------------------------------------------------------------------
-// Creates the list of all things to serialize
+// Adds an element to the list of all things to serialize
 //-----------------------------------------------------------------------------
-void CDmElementSerializationDictionary::BuildElementList_R( CDmElement *pElement, bool bFlatMode, bool bIsRoot )
+bool CDmElementSerializationDictionary::AddElement( CDmElement *pElement, bool bFlatMode, bool bIsRoot )
 {
 	if ( !pElement )
-		return;
+		return false;
 
 	// FIXME: Right here we should ask the element if it's an external
 	// file reference and exit immediately if so.
@@ -330,7 +330,7 @@ void CDmElementSerializationDictionary::BuildElementList_R( CDmElement *pElement
 	if ( h != m_Dict.InvalidIndex() )
 	{
 		m_Dict[h].m_bRoot = true;
-		return;
+		return false;
 	}
 
 	ElementInfo_t info;
@@ -340,45 +340,76 @@ void CDmElementSerializationDictionary::BuildElementList_R( CDmElement *pElement
 
 	// Tell the element we're about to serialize it
 	pElement->OnElementSerialized();
-
-	for ( CDmAttribute *pAttribute = pElement->FirstAttribute(); pAttribute; pAttribute = pAttribute->NextAttribute() )
-	{
-		if ( pAttribute->IsFlagSet( FATTRIB_DONTSAVE ) )
-			continue;
-
-		switch( pAttribute->GetType() )
-		{
-		case AT_ELEMENT:
-			{
-				CDmElement *pChild = pAttribute->GetValueElement<CDmElement>();
-				if ( !pChild || pChild->GetFileId() != pElement->GetFileId() )
-					break;
-
-				BuildElementList_R( pChild, bFlatMode, false );
-			}
-			break;
-
-		case AT_ELEMENT_ARRAY:
-			{
-				CDmrElementArray<> array( pAttribute );
-				int nCount = array.Count();
-				for ( int i = 0; i < nCount; ++i )
-				{
-					CDmElement *pChild = array[i];
-					if ( !pChild || pChild->GetFileId() != pElement->GetFileId() )
-						continue;
-
-					BuildElementList_R( pChild, bFlatMode, false );
-				}
-			}
-			break;
-		}
-	}
+	return true;
 }
 
+
+//-----------------------------------------------------------------------------
+// Walks through the elements that an element refers to
+//-----------------------------------------------------------------------------
+struct ElementWalk_t
+{
+	ElementWalk_t() {}
+	ElementWalk_t( CDmElement *pElement ) : m_pElement( pElement ), m_pAttribute( pElement->FirstAttribute() ), m_nIndex( 0 ) {}
+
+	CDmElement *Next()
+	{
+		for ( ; m_pAttribute; m_pAttribute = m_pAttribute->NextAttribute(), m_nIndex = 0 )
+		{
+			if ( m_pAttribute->IsFlagSet( FATTRIB_DONTSAVE ) )
+				continue;
+
+			if ( m_pAttribute->GetType() == AT_ELEMENT && m_nIndex == 0 )
+			{
+				m_nIndex = 1;
+				CDmElement *pChild = m_pAttribute->GetValueElement<CDmElement>();
+				if ( pChild && pChild->GetFileId() == m_pElement->GetFileId() )
+					return pChild;
+			}
+			else if ( m_pAttribute->GetType() == AT_ELEMENT_ARRAY )
+			{
+				CDmrElementArray<> array( m_pAttribute );
+				while ( m_nIndex < array.Count() )
+				{
+					CDmElement *pChild = array[ m_nIndex++ ];
+					if ( pChild && pChild->GetFileId() == m_pElement->GetFileId() )
+						return pChild;
+				}
+			}
+		}
+		return NULL;
+	}
+
+	CDmElement *m_pElement;
+	CDmAttribute *m_pAttribute;
+	int m_nIndex;
+};
+
+
+//-----------------------------------------------------------------------------
+// Creates the list of all things to serialize, depth first. Elements can refer to
+// each other in a chain of any length, so this doesn't call itself.
+//-----------------------------------------------------------------------------
 void CDmElementSerializationDictionary::BuildElementList( CDmElement *pElement, bool bFlatMode )
 {
-	BuildElementList_R( pElement, bFlatMode, true );
+	if ( !AddElement( pElement, bFlatMode, true ) )
+		return;
+
+	CUtlVector< ElementWalk_t > path( 0, 64 );
+	path.AddToTail( ElementWalk_t( pElement ) );
+	while ( path.Count() > 0 )
+	{
+		CDmElement *pChild = path.Tail().Next();
+		if ( !pChild )
+		{
+			path.RemoveMultipleFromTail( 1 );
+		}
+		// Text files write the others inside their parent, which takes stack
+		else if ( AddElement( pChild, bFlatMode, path.Count() % 100 == 0 ) )
+		{
+			path.AddToTail( ElementWalk_t( pChild ) );
+		}
+	}
 }
 
 

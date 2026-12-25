@@ -120,7 +120,7 @@ public:
 protected:
 	FORCEINLINE void DetectChange( float &out, float in ) 
 	{
-		if ( out != in ) 
+		if ( NetworkVarDiffers( out, in ) ) 
 		{
 			this->NetworkStateChanged();
 			out = in;
@@ -240,7 +240,7 @@ private:
 	FORCEINLINE void DetectChange( int nComponent, float in ) 
 	{
 		float *pVar = &((float*)this)[nComponent];
-		if ( *pVar != in ) 
+		if ( NetworkVarDiffers( *pVar, in ) ) 
 		{
 			this->NetworkStateChanged( pVar );
 			*pVar = in;
@@ -323,7 +323,7 @@ private:
 	FORCEINLINE void DetectChange( int nComponent, float in ) 
 	{
 		float *pVar = &((float*)this)[nComponent];
-		if ( *pVar != in ) 
+		if ( NetworkVarDiffers( *pVar, in ) ) 
 		{
 			// If X or Y was changed, generate a change at offset 0.
 			// If Z was changed, generate a change at offset 8.

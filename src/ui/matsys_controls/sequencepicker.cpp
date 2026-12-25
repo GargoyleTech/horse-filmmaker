@@ -447,7 +447,7 @@ void CSequencePicker::GetPoseParameters( CUtlVector< float > &poseParameters ) c
 	studiohdr_t *pstudiohdr = vgui::MDLCache()->GetStudioHdr( m_hSelectedMDL );
 	CStudioHdr studioHdr( pstudiohdr );
 
-	int nNumParams = studioHdr.GetNumPoseParameters();
+	int nNumParams = MIN( studioHdr.GetNumPoseParameters(), MAXSTUDIOPOSEPARAM );
 	for ( int i = 0; i < nNumParams; ++i )
 	{
 		poseParameters.AddToTail( m_PoseParameters[ i ] );
@@ -573,7 +573,7 @@ void CSequencePicker::UpdateAvailablePoseParmeters()
 		}
 
 		// Build a list of the active pose parameters
-		int nNumMdlParameters = studioHdr.GetNumPoseParameters();
+		int nNumMdlParameters = MIN( studioHdr.GetNumPoseParameters(), MAXSTUDIOPOSEPARAM );
 		int sequencePoseParameters[ MAXSTUDIOPOSEPARAM ];
 		int nNumSequenceParameters = 0;
 
@@ -698,7 +698,7 @@ void CSequencePicker::UpdatePoseControlsFromParameters()
 	studiohdr_t *pstudiohdr = vgui::MDLCache()->GetStudioHdr( m_hSelectedMDL );
 	CStudioHdr studioHdr( pstudiohdr );
 
-	int nNumParams = studioHdr.GetNumPoseParameters();
+	int nNumParams = MIN( studioHdr.GetNumPoseParameters(), MAXSTUDIOPOSEPARAM );
 	for ( int iParam = 0; iParam < nNumParams; ++iParam )
 	{
 		float flParameterValue = m_PoseParameters[ iParam ];

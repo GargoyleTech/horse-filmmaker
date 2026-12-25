@@ -5965,7 +5965,9 @@ public:
 			CTeamControlPoint *pPoint = dynamic_cast<CTeamControlPoint*>(m_hAssociatedTeamEntity.Get());
 			if ( pPoint )
 			{
-				bool bInRound = g_pObjectiveResource->IsInMiniRound( pPoint->GetPointIndex() );
+				// A point the master skipped because it started disabled still has the raw map index
+				int iPointIndex = pPoint->GetPointIndex();
+				bool bInRound = iPointIndex >= 0 && iPointIndex < MAX_CONTROL_POINTS && g_pObjectiveResource->IsInMiniRound( iPointIndex );
 				if ( !bInRound )
 					return false;
 			}

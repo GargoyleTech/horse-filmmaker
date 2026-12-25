@@ -1,5 +1,4 @@
-// Per-eye video checkpoints. Each new encoder starts on a keyframe. The
-// ordinal records which take supersedes the previous tail after a restart.
+// Per-eye video checkpoints; each encoder starts on a keyframe.
 // Only names generated here may enter the concat list or be removed.
 class MovieRecovery {
     struct Part { QString name; int offset,count; };
@@ -12,10 +11,8 @@ class MovieRecovery {
     double rate=0;
     int limit=0;
     int verified(const QString &file,int w,int h){
-        // One framecrc line per decoded frame, even when a torn final
-        // fragment causes FFmpeg to exit before its last progress report.
-        // Threaded decoding can withhold several good frames when the
-        // last packet is corrupt. Drain each frame before reading the next.
+        // framecrc counts decoded frames even if a torn tail aborts FFmpeg.
+        // Drain each frame before reading the next so threaded decode doesn't hold good frames.
         QProcess p;
         p.start(soundEncoder(),{"-nostdin","-v","error","-xerror","-err_detect","explode","-threads","1",
             "-protocol_whitelist","file","-i",file,"-map","0:v:0","-vsync","0",

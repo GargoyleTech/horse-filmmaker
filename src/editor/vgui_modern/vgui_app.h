@@ -9,4 +9,9 @@ bool startVguiApp(void *engineFactory, void *engineTool);
 void stopVguiApp();
 bool isVguiAppReady();
 
+// Called by ~VguiWorkspace. The engine deletes the workspace along with its tools root
+// panel, which happens before the frontend is stopped.
+class VguiWorkspace;
+void onWorkspaceDeleted(VguiWorkspace *workspace);
+
 } // namespace sfm_vgui

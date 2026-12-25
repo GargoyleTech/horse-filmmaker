@@ -1,9 +1,6 @@
-"""Process and window helpers for the live Game Mode checks (dx11_game.py, game_mode_hooks.py).
+"""Process and window helpers for live Game Mode checks (targeted PostMessage only, no global input).
 
-Starts one hidden sfm.exe for a profile, reads the logs it appends to from where they ended
-before the launch, finds its editor and Game Mode windows and posts key messages to them.
-Messages only go to windows owned by the process started here: never synthesize global input
-or move the real mouse. Requires Windows, psutil and pywin32.
+Requires Windows and pywin32.
 """
 from __future__ import annotations
 
@@ -14,7 +11,6 @@ import sys
 import time
 from pathlib import Path
 
-import psutil
 import win32api
 import win32con
 import win32gui
@@ -103,6 +99,20 @@ def without_modifiers(hwnd: int):
             user32.AttachThreadInput(mine, theirs, False)
 
 
+def modules(pid: int) -> set[Path]:
+    """The DLLs a process has loaded, from the loader's own list. (A memory map names a file by
+    whichever hard link was opened first, which can be another run's dist/, see sandbox.py.)"""
+    process = win32api.OpenProcess(win32con.PROCESS_QUERY_INFORMATION | win32con.PROCESS_VM_READ, False, pid)
+    try:
+        paths = set()
+        for module in win32process.EnumProcessModules(process):
+            with contextlib.suppress(win32process.error):  # unloaded since it was listed
+                paths.add(Path(win32process.GetModuleFileNameEx(process, module)).resolve())
+        return paths
+    finally:
+        process.Close()
+
+
 class LiveSfm:
     """One hidden sfm.exe run. Use as a context manager; the logs it appended are saved to
     ``output`` as ``<profile>-<log>`` when it stops."""
@@ -138,7 +148,7 @@ class LiveSfm:
         except subprocess.TimeoutExpired:
             # Never leave it running: it would rewrite the files the caller restores next.
             self.proc.kill()
-            self.proc.wait(timeout=10)
+            self.proc.wait(timeout=90)  # a busy PC needs half a minute to free its memory
         for i, path in enumerate(self.logs):
             (self.output / f"{self.profile.key}-{path.name}").write_bytes(self.read(i).encode("utf-8"))
         return False
@@ -169,9 +179,9 @@ class LiveSfm:
     # -- process and windows ----------------------------------------------------------------
     def check_modules(self) -> None:
         """client.dll and server.dll were loaded from the profile's GameBin."""
-        modules = {Path(m.path).resolve() for m in psutil.Process(self.proc.pid).memory_maps()}
+        loaded = modules(self.proc.pid)
         for dll in ("client.dll", "server.dll"):
-            if (self.profile.dll_dir / dll).resolve() not in modules:
+            if (self.profile.dll_dir / dll).resolve() not in loaded:
                 raise RuntimeError(f"Expected {self.profile.dll_dir / dll}")
 
     def window(self, game: bool) -> int:

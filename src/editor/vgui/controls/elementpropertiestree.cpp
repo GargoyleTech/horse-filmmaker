@@ -1161,11 +1161,23 @@ void CElementPropertiesTreeInternal::ApplyChanges()
 void CElementPropertiesTreeInternal::Refresh( RefreshType_t rebuild /* = false */, bool preservePrevSelectedItem /*= false*/ )
 {
 	if ( !m_hObject.Get() )
+	{
+		// The element we were showing was deleted, so don't leave its widgets and the Up button usable
+		UpdateTree();
+		UpdateReferences();
 		return;
+	}
 
 	if ( rebuild == REFRESH_REBUILD )
 	{
 		SetObject( m_hObject.Get() );
+		return;
+	}
+
+	if ( m_pTree->GetTree()->GetRootItemIndex() < 0 )
+	{
+		// Undo or redo brought a deleted element back
+		Init();
 		return;
 	}
 
@@ -1841,13 +1853,15 @@ void CElementPropertiesTreeInternal::OnNavUp( int item )
 {
 	CDmElement *pParent = NULL;
 	CDmElement *pChild = m_hObject;
+	if ( !pChild )
+		return;
 
 	if ( item == -1 )
 	{
 		item = 0;
 
 		// find a "strong" reference if any (an element with a CDmaVar that doesn't have the nevercopy flag set)
-		for ( DmAttributeReferenceIterator_t i = g_pDataModel->FirstAttributeReferencingElement( m_hObject->GetHandle() );
+		for ( DmAttributeReferenceIterator_t i = g_pDataModel->FirstAttributeReferencingElement( pChild->GetHandle() );
 			i != DMATTRIBUTE_REFERENCE_ITERATOR_INVALID;
 			i = g_pDataModel->NextAttributeReferencingElement( i ) )
 		{
@@ -1884,16 +1898,19 @@ void CElementPropertiesTreeInternal::OnNavUp( int item )
 	// Expand tree to the previous root
 	// this currently expands to EVERY attribute that refers to the old root, since we're not storing which attribute was the "good" one
 	int nRootIndex = m_pTree->GetTree()->GetRootItemIndex();
-	int idx = pParent->AttributeCount() - 1;
-	for ( CDmAttribute *pAttr = pParent->FirstAttribute(); pAttr; pAttr = pAttr->NextAttribute(), --idx )
+	for ( CDmAttribute *pAttr = pParent->FirstAttribute(); pAttr; pAttr = pAttr->NextAttribute() )
 	{
+		TreeItem_t treeItem;
+		treeItem.m_pElement = pParent;
+		treeItem.m_pAttributeName = pAttr->GetName();
+
 		DmAttributeType_t type = pAttr->GetType();
 		if ( type == AT_ELEMENT )
 		{
 			if ( pAttr->GetValueElement< CDmElement >() != pChild )
 				continue;
 
-			int childIndex = m_pTree->GetTree()->GetChild( nRootIndex, idx );
+			int childIndex = FindTreeItem( nRootIndex, treeItem );
 			m_pTree->ExpandItem( childIndex, true );
 		}
 		else if ( type == AT_ELEMENT_ARRAY )
@@ -1906,7 +1923,7 @@ void CElementPropertiesTreeInternal::OnNavUp( int item )
 				if ( !pElem || pElem != pChild )
 					continue;
 
-				int childIndex = m_pTree->GetTree()->GetChild( nRootIndex, idx );
+				int childIndex = FindTreeItem( nRootIndex, treeItem );
 				m_pTree->ExpandItem( childIndex, true );
 
 				int grandChildIndex = m_pTree->GetTree()->GetChild( childIndex, i );
@@ -1964,6 +1981,20 @@ void CElementPropertiesTreeInternal::OnNavForward( int item )
 	UpdateButtonState();
 }
 
+// The tree lists the attributes of an element in reverse order and leaves out the hidden ones
+static int CountAttributesInTree( CDmElement *pElement )
+{
+	int nCount = 0;
+	for ( CDmAttribute *pAttribute = pElement->FirstAttribute(); pAttribute; pAttribute = pAttribute->NextAttribute() )
+	{
+		if ( !( pAttribute->GetFlags() & FATTRIB_HIDDEN ) )
+		{
+			++nCount;
+		}
+	}
+	return nCount;
+}
+
 bool CElementPropertiesTreeInternal::BuildExpansionListToFindElement_R( 
 	CUtlRBTree< CDmElement *, int >& visited,
 	int depth, 
@@ -1983,15 +2014,18 @@ bool CElementPropertiesTreeInternal::BuildExpansionListToFindElement_R(
 
 	visited.Insert( element );
 
-	int nAttributes = element->AttributeCount();
+	int idx = CountAttributesInTree( element );
 
 	if ( element == sr.handle.Get() )
 	{
 		if ( sr.attributeName.Length() > 0 )
 		{
-			int idx = nAttributes - 1;
-			for ( CDmAttribute *attribute = element->FirstAttribute(); attribute; attribute = attribute->NextAttribute(), --idx )
+			for ( CDmAttribute *attribute = element->FirstAttribute(); attribute; attribute = attribute->NextAttribute() )
 			{
+				if ( attribute->GetFlags() & FATTRIB_HIDDEN )
+					continue;
+
+				--idx;
 				const char *attributeName = attribute->GetName();
 				if ( !Q_stricmp( attributeName, sr.attributeName.Get() ) )
 				{
@@ -2003,9 +2037,12 @@ bool CElementPropertiesTreeInternal::BuildExpansionListToFindElement_R(
 		return false;
 	}
 
-	int idx = nAttributes - 1;
-	for ( CDmAttribute *attribute = element->FirstAttribute(); attribute; attribute = attribute->NextAttribute(), --idx )
+	for ( CDmAttribute *attribute = element->FirstAttribute(); attribute; attribute = attribute->NextAttribute() )
 	{
+		if ( attribute->GetFlags() & FATTRIB_HIDDEN )
+			continue;
+
+		--idx;
 		const char *attributeName = attribute->GetName();
 		if ( attribute->GetType() == AT_ELEMENT )
 		{
@@ -2190,7 +2227,7 @@ void CElementPropertiesTreeInternal::OnNavigateSearchAgain( int direction )
 
 void CElementPropertiesTreeInternal::NavigateToSearchResult()
 {
-	if ( !m_SearchResults.Count() )
+	if ( !m_SearchResults.Count() || !m_hObject.Get() )
 		return;
 
 // 	SetObject( m_SearchResultsRoot.Get() );
@@ -2223,15 +2260,10 @@ void CElementPropertiesTreeInternal::NavigateToSearchResult()
 		// Expand the item
 		m_pTree->ExpandItem( nIndex, true );
 
-#ifdef _DEBUG
-		int children = m_pTree->GetTree()->GetNumChildren( nIndex );
-		if ( idx >= children ) 
-		{
-			Assert( 0 );
-			break;
-		}
-#endif
 		int childIndex = m_pTree->GetTree()->GetChild( nIndex, idx );
+		if ( childIndex == -1 )
+			break;
+
 		nIndex = childIndex;
 	}
 
@@ -2521,7 +2553,7 @@ void CElementPropertiesTreeInternal::ValidateHistory()
 		if ( !m_hHistory[ i ].Get() )
 		{
 			m_hHistory.Remove( i );
-			if ( i && i == m_nCurrentHistoryPosition )
+			if ( m_nCurrentHistoryPosition > 0 && i <= m_nCurrentHistoryPosition )
 			{
 				--m_nCurrentHistoryPosition;
 			}
@@ -3161,10 +3193,9 @@ vgui::Panel *CElementPropertiesTreeInternal::CreateAttributeDataWidget( CDmEleme
 void CElementPropertiesTreeInternal::UpdateTree()
 {
 	m_pTree->RemoveAll();
+	m_AttributeWidgets.RemoveAll();
 	if ( m_hObject.Get() )
 	{
-		m_AttributeWidgets.RemoveAll();
-
 		char label[ 256 ];
 		Q_snprintf( label, sizeof( label ), "%s", m_hObject->GetValueString( "name" ) );
 		bool editableLabel = true;

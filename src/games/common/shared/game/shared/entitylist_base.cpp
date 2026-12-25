@@ -150,7 +150,9 @@ CBaseEntityList::CBaseEntityList()
 
 	// make a free list of the non-networkable entities
 	// Initially, all the slots are free.
-	for ( i=MAX_EDICTS+1; i < NUM_ENT_ENTRIES; i++ )
+	// The last slot is never handed out: CBaseHandle::GetEntryIndex() maps invalid handles to it and
+	// relies on it being empty.
+	for ( i=MAX_EDICTS+1; i < NUM_ENT_ENTRIES-1; i++ )
 	{
 		CEntInfo *pList = &m_EntPtrArray[i];
 		m_freeNonNetworkableList.AddToTail( pList );
@@ -199,6 +201,10 @@ CBaseHandle CBaseEntityList::AddNonNetworkableEntity( IHandleEntity *pEnt )
 
 void CBaseEntityList::RemoveEntity( CBaseHandle handle )
 {
+	// An invalid or stale handle must not remove whatever else is in its slot
+	if ( !handle.IsValid() || m_EntPtrArray[handle.GetEntryIndex()].m_SerialNumber != handle.GetSerialNumber() )
+		return;
+
 	RemoveEntityAtSlot( handle.GetEntryIndex() );
 }
 

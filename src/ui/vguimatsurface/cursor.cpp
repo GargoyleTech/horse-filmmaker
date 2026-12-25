@@ -19,8 +19,6 @@
 #include <carbon/carbon.h>
 #endif
 
-#include <appframework/ilaunchermgr.h>
-
 #if (USE_SDL)
 #include "SDL.h"
 #endif

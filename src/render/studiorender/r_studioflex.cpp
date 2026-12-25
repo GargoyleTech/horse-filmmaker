@@ -102,7 +102,8 @@ void CStudioRender::R_StudioEyeballPosition( const mstudioeyeball_t *peyeball, e
 //-----------------------------------------------------------------------------
 void CStudioRender::R_StudioEyelidFACS( const mstudioeyeball_t *peyeball, const eyeballstate_t *pstate )
 {
-	if ( peyeball->m_bNonFACS )
+	// Static props are drawn without flex weights
+	if ( peyeball->m_bNonFACS || !m_pFlexWeights )
 		return;
 
 	Vector pos, headup, headforward;
@@ -204,6 +205,10 @@ void CStudioRender::R_StudioFlexVerts( mstudiomesh_t *pmesh, int lod, bool bQuad
 	// There's a chance we can actually do the flex twice on a single mesh
 	// since there's flexed HW + SW portions of the mesh.
 	if ( m_VertexCache.IsFlexComputationDone() )
+		return;
+
+	// Static props are drawn without flex weights
+	if ( !m_pFlexWeights )
 		return;
 
 	// Get pointers to geometry
@@ -881,7 +886,7 @@ void CStudioRender::R_MouthComputeLightingValues( float& fIllum, Vector& forward
 	// FIXME: this needs to get the mouth index from the shader
 	mstudiomouth_t *pMouth = m_pStudioHdr->pMouth( 0 ); 
 
-	fIllum = m_pFlexWeights[pMouth->flexdesc];
+	fIllum = m_pFlexWeights ? m_pFlexWeights[pMouth->flexdesc] : 0.0f;
 	if (fIllum < 0) fIllum = 0;
 	if (fIllum > 1) fIllum = 1;
 	fIllum = LinearToTexture( fIllum ) / 255.0;
@@ -912,14 +917,19 @@ void CStudioRender::R_MouthSetupVertexShader( IMaterial* pMaterial )
 	// FIXME: this needs to get the mouth index from the shader
 	mstudiomouth_t *pMouth = m_pStudioHdr->pMouth( 0 ); 
 
-	// Don't deal with illum gamma, we apply it at a different point for vertex shaders
-	float fIllum = m_pFlexWeights[pMouth->flexdesc];
-	if (fIllum < 0) fIllum = 0;
-	if (fIllum > 1) fIllum = 1;
+	// Static props are drawn without flex weights or bones, their mouth counts as closed
+	float fIllum = 0;
+	Vector forward( 0, 0, 0 );
+	if ( m_pFlexWeights )
+	{
+		// Don't deal with illum gamma, we apply it at a different point for vertex shaders
+		fIllum = m_pFlexWeights[pMouth->flexdesc];
+		if (fIllum < 0) fIllum = 0;
+		if (fIllum > 1) fIllum = 1;
 
-	Vector forward;
-	VectorRotate( pMouth->forward, m_pBoneToWorld[ pMouth->bone ], forward );
-	forward *= -1;
+		VectorRotate( pMouth->forward, m_pBoneToWorld[ pMouth->bone ], forward );
+		forward *= -1;
+	}
 
 	IMaterialVar* pIllumVar = pMaterial->FindVarFast( "$illumfactor", &illumVarCache );
 	if (pIllumVar)

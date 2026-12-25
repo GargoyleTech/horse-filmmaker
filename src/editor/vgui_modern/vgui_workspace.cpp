@@ -1,4 +1,5 @@
 #include "viewmodel/editor_controller.h"
+#include "vgui_app.h"
 #include "vgui_workspace.h"
 #include "vgui_viewport.h"
 #include "vgui_timeline.h"
@@ -225,6 +226,7 @@ VguiWorkspace::VguiWorkspace(vgui::Panel *parent, const char *name, vgui::HSchem
 
 VguiWorkspace::~VguiWorkspace() {
     saveLayout();
+    onWorkspaceDeleted(this);
 }
 
 void VguiWorkspace::buildMenuBar() {

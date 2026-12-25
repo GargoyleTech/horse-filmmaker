@@ -57,6 +57,8 @@
 #include "winlite.h"
 #endif
 
+#include "sfm_csm_props.h"
+
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
@@ -264,7 +266,7 @@ public:
 	virtual bool GetRenderData( void *pData, ModelDataCategory_t nCategory );
 
 public:
-	bool Init( int index, StaticPropLump_t &lump, model_t *pModel, float renderScale );
+	bool Init( int index, StaticPropLump_t &lump, model_t *pModel, float renderScale, bool disableShadowDepth );
 	// KD Tree
 	void InsertPropIntoKDTree();
 	void RemovePropFromKDTree();
@@ -321,6 +323,7 @@ private:
 	unsigned char			m_nSolidType;
 	unsigned char			m_Skin;
 	unsigned char			m_Flags;
+	bool				m_bDisableShadowDepth = false;
 
 	unsigned char			m_nMinCPULevel;
 	unsigned char			m_nMaxCPULevel;
@@ -490,8 +493,9 @@ CStaticProp::~CStaticProp()
 //-----------------------------------------------------------------------------
 // Initialization
 //-----------------------------------------------------------------------------
-bool CStaticProp::Init( int index, StaticPropLump_t &lump, model_t *pModel, float renderScale )
+bool CStaticProp::Init( int index, StaticPropLump_t &lump, model_t *pModel, float renderScale, bool disableShadowDepth )
 {
+	m_bDisableShadowDepth = disableShadowDepth;
 	m_EntHandle.Init(index, STATICPROP_EHANDLE_MASK >> NUM_SERIAL_NUM_SHIFT_BITS);
 	m_Partition = PARTITION_INVALID_HANDLE;
 	VectorCopy( lump.m_Origin, m_Origin );
@@ -724,6 +728,12 @@ bool CStaticProp::SetupBones( matrix3x4a_t *pBoneToWorldOut, int nMaxBones, int 
 
 void	CStaticProp::SetupWeights( const matrix3x4_t *pBoneToWorld, int nFlexWeightCount, float *pFlexWeights, float *pFlexDelayedWeights )
 {
+	// The memory for the weights is not cleared
+	memset( pFlexWeights, 0, nFlexWeightCount * sizeof( float ) );
+	if ( pFlexDelayedWeights )
+	{
+		memset( pFlexDelayedWeights, 0, nFlexWeightCount * sizeof( float ) );
+	}
 }
 
 void	CStaticProp::DoAnimationEvents( void )
@@ -917,7 +927,7 @@ int	CStaticProp::GetSolidFlags() const
 
 int CStaticProp::GetRenderFlags( void )
 {
-	int nRet = 0;
+	int nRet = m_bDisableShadowDepth ? SFM_RENDERFLAGS_DISABLE_SHADOW_DEPTH : 0;
 	if ( m_pModel )
 	{
 		if ( m_pModel->flags & MODELFLAG_STUDIOHDR_USES_FB_TEXTURE )
@@ -1000,7 +1010,7 @@ void CStaticProp::DisplayStaticPropInfo( int nInfoType )
 	switch( nInfoType )
 	{
 	case 1:
-		Q_snprintf( buf, sizeof( buf ), modelloader->GetName( m_pModel ) );
+		Q_strncpy( buf, modelloader->GetName( m_pModel ), sizeof( buf ) );
 		break;
 
 	case 2:
@@ -1471,6 +1481,11 @@ bool CStaticPropMgr::UnserializeLeafList( CUtlBuffer& buf )
 		m_StaticPropLeaves.AddMultipleToTail( nCount );
 		buf.Get( m_StaticPropLeaves.Base(), nCount * sizeof(StaticPropLeafLump_t) );
 	}
+	for ( int i = 0; i < nCount; i++ )
+	{
+		if ( m_StaticPropLeaves[i].m_Leaf >= host_state.worldbrush->numleafs )
+			return false;
+	}
 	return true;
 }
 
@@ -1607,6 +1622,7 @@ void CStaticPropMgr::UnserializeModels( CUtlBuffer& buf )
 
 		StaticPropLump_t lump;
 		float renderScale = 1.0f;
+		bool disableShadowDepth = false;
 		switch ( nLumpVersion )
 		{
 		case 4:
@@ -1651,7 +1667,8 @@ void CStaticPropMgr::UnserializeModels( CUtlBuffer& buf )
 			if ( csgo )
 			{
 				buf.Get( &lump, sizeof( StaticPropLump_t ) );
-				buf.GetInt(); // flagsEx controls CSM and VRAD features absent in SFM
+				// CS:GO flagsEx bit 0 skips both CSM and flashlight depth passes.
+				disableShadowDepth = ( buf.GetInt() & 0x1 ) != 0;
 				if ( nLumpVersion == 11 )
 				{
 					const float scale = buf.GetFloat();
@@ -1682,7 +1699,7 @@ void CStaticPropMgr::UnserializeModels( CUtlBuffer& buf )
 #endif
 
 		int j = m_StaticProps.AddToTail();
-		m_StaticProps[j].Init( j, lump, pModel, renderScale );
+		m_StaticProps[j].Init( j, lump, pModel, renderScale, disableShadowDepth );
 
 		// Add the prop to the K-D tree for collision
 		m_StaticProps[j].InsertPropIntoKDTree( );

@@ -1,12 +1,4 @@
-//===========================================================================//
-//
-// Purpose: Portal 2 Game Mode hooks (sfm_game_mode_hooks.h).
-//
-// Portal gameplay that common code used to reach through #ifdef PORTAL / PORTAL2: the client's
-// post-update teleport fix-up, sound through portals, paint, and Valve's Portal viewmodel and
-// weapon-activity behaviour. Portal rendering itself is common (every client renders portals).
-//
-//===========================================================================//
+// Portal 2 Game Mode hooks (sfm_game_mode_hooks.h).
 
 #include "cbase.h"
 #include "sfm_game_mode_hooks.h"
@@ -26,9 +18,6 @@ class CPortal2GameModeHooks : public CSfmGameModeHooks
 {
 public:
 	virtual const char *GetName() { return "portal2"; }
-
-	// Sound scripts: the default (every game_sounds_manifest.txt on the GAME path). Portal 2's
-	// rows come first, so its manifest is the base one and SFM's (sfm_vo, TF) are added.
 
 	// Floor/wall and floor/floor portals change the view pitch abruptly; the pitch offset would pop.
 	virtual bool UseViewModelPitchOffset() { return false; }

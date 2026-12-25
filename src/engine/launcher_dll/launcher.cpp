@@ -21,7 +21,6 @@ void SfmStage(const char *, const char *);
 #else
 #error
 #endif
-#include "appframework/ilaunchermgr.h"
 #include <stdio.h>
 #include "tier0/icommandline.h"
 #include "engine_launcher_api.h"

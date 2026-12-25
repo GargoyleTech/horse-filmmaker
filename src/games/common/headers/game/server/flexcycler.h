@@ -51,6 +51,9 @@ public:
 
 	void SetFlexTarget( LocalFlexController_t flexnum );
 	LocalFlexController_t LookupFlex( const char *szTarget );
+
+	// m_flextarget only has room for this many
+	LocalFlexController_t GetNumFlexControllers( void ) { return MIN( BaseClass::GetNumFlexControllers(), LocalFlexController_t( ARRAYSIZE( m_flextarget ) ) ); }
 };
 
 //

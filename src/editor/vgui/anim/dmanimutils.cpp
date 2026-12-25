@@ -676,16 +676,32 @@ void CDmAnimUtils::ReParentDagNode( CDmeDag *pDagNode, CDmeDag *pParentDag, bool
 			CDmeChannel *pPosChannel = FindDagTransformChannel( pDagNode, TRANSFORM_POSITION );
 			if ( pPosChannel )
 			{
-				CDmeTypedLogLayer< Vector > *pPositionLog = CastElement< CDmeTypedLogLayer< Vector > >( pPosChannel->GetLog() );
-				RotatePositionLog( pPositionLog, oldToNewParentMat );
+				CDmeLog *pLog = pPosChannel->GetLog();
+				int nLayers = pLog ? pLog->GetNumLayers() : 0;
+				for ( int i = 0; i < nLayers; ++i )
+				{
+					CDmeTypedLogLayer< Vector > *pPositionLayer = CastElement< CDmeTypedLogLayer< Vector > >( pLog->GetLayer( i ) );
+					if ( pPositionLayer )
+					{
+						RotatePositionLog( pPositionLayer, oldToNewParentMat );
+					}
+				}
 			}
 
 			// Apply the the transform to all the samples of the orientation channel of the dag
 			CDmeChannel *pRotChannel = FindDagTransformChannel( pDagNode, TRANSFORM_ORIENTATION );
 			if ( pRotChannel )
 			{
-				CDmeTypedLogLayer< Quaternion > *pRotationLog = CastElement< CDmeTypedLogLayer< Quaternion > >( pRotChannel->GetLog() );
-				RotateOrientationLog( pRotationLog, oldToNewParentMat, true );
+				CDmeLog *pLog = pRotChannel->GetLog();
+				int nLayers = pLog ? pLog->GetNumLayers() : 0;
+				for ( int i = 0; i < nLayers; ++i )
+				{
+					CDmeTypedLogLayer< Quaternion > *pRotationLayer = CastElement< CDmeTypedLogLayer< Quaternion > >( pLog->GetLayer( i ) );
+					if ( pRotationLayer )
+					{
+						RotateOrientationLog( pRotationLayer, oldToNewParentMat, true );
+					}
+				}
 			}
 		}
 	
@@ -770,6 +786,16 @@ void CDmAnimUtils::SetOverrideParent( CDmeDag *pDagNode, const CDmeDag *pOverrid
 	// Now set the temporary override parent, note if NULL 
 	// is specified the override will simply be removed.
 	pDagNode->SetOverrideParent( pOverrideParent, bPosition, bRotation );
+
+	// The dag refuses a parent that already depends on it, there is nothing to update then
+	if ( pOverrideParent )
+	{
+		bool bHasPosition = false;
+		bool bHasRotation = false;
+		const CDmeDag *pCurrentParent = pDagNode->GetOverrideParent( bHasPosition, bHasRotation, true );
+		if ( pCurrentParent != pOverrideParent || bHasPosition != bPosition || bHasRotation != bRotation )
+			return;
+	}
 
 	// Update the logs of the dag node so that it matches 
 	// its previous world space transform at all times
@@ -1688,7 +1714,7 @@ void CDmAnimUtils::CompileKeyTimeList( const CUtlVector< CDmeOperator* > &channe
 
 	// Iterate through all of the provided channels adding 
 	// the time of all of the keys in each channel to list.
-	CUtlRBTree< DmeTime_t > logTimes( 0, 0, DefLessFunc( DmeTime_t ) );
+	CUtlRBTree< DmeTime_t, int > logTimes( 0, 0, DefLessFunc( DmeTime_t ) );
 
 	// SFM: a valid include time strictly inside the time selection is always part of the list (stock 0x103f93ab)
 	if ( pTimeSelection && ( includeTime != DMETIME_INVALID ) &&

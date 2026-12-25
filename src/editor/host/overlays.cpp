@@ -12,6 +12,7 @@
 #include <cwctype>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -21,6 +22,8 @@ struct Surface {
     std::string name;
     int w=0,h=0;
     bool translucent=false,clampS=false,clampT=false;
+    // Modulate shader: multiplies the picture instead of covering it.
+    bool modulate=false,mod2x=false;
     int count=1,first=0,current=-1;
     float rate=0;
     bool noWrap=false,animated=false;
@@ -34,7 +37,7 @@ struct Surface {
             return std::isfinite(position)?int(std::fmod(double(position),double(count))):0;
         };
         const int currentFrame=index(seconds);
-        // Stock client 0x1000f120 only overrides the sample that wraps.
+        // Stock client only overrides the sample that wraps.
         if(noWrap && index(seconds-delta)>currentFrame)return count-1;
         return currentFrame;
     }
@@ -90,7 +93,8 @@ bool readSurface(const std::string &path, Surface &out,bool report=true) {
     if(!material->LoadFromFile(g_pFullFileSystem,path.c_str()) &&
        !material->LoadFromFile(g_pFullFileSystem,path.c_str(),"PLATFORM"))
         return report && problem("missing VMT",path.c_str());
-    if(_stricmp(material->GetName(),"UnlitGeneric"))
+    const bool modulate=!_stricmp(material->GetName(),"Modulate");
+    if(!modulate && _stricmp(material->GetName(),"UnlitGeneric"))
         return report && problem("unsupported overlay shader",path.c_str());
     auto texture=materialPath(material->GetString("$basetexture"),".vtf");
     if(texture.empty()) return report && problem("invalid base texture",path.c_str());
@@ -114,6 +118,8 @@ bool readSurface(const std::string &path, Surface &out,bool report=true) {
     surface.w=w;surface.h=h;surface.count=count;
     surface.format=vtf->Format();surface.stride=stride;
     surface.translucent=material->GetBool("$translucent");
+    surface.modulate=modulate;
+    surface.mod2x=modulate && material->GetInt("$mod2x")!=0;
     surface.clampS=(vtf->Flags() & TEXTUREFLAGS_CLAMPS)!=0;
     surface.clampT=(vtf->Flags() & TEXTUREFLAGS_CLAMPT)!=0;
     readAnimation(material,surface);
@@ -134,15 +140,26 @@ bool readSurface(const std::string &path, Surface &out,bool report=true) {
 }
 
 static Surface cache[2],previewSurface;
+// Overlays that cannot be drawn. Each is reported once and left out of the
+// picture until ResetOverlaySurfaces, so that one of them costs neither the
+// rest of the frame nor a file search for every frame.
+static std::set<std::string> skipped;
+static void skipOverlay(const char *why,const std::string &name){
+    if(skipped.insert(name).second)problem(why,name.c_str());
+}
 Surface *cachedSurface(const std::string &path) {
     static unsigned next=0;
     for(auto &entry:cache) if(entry.name==path) return &entry;
+    if(skipped.count(path))return nullptr;
     auto &entry=cache[next++%2];
     // Camera-less slugs must remain usable with a minimal game search path.
     // Prefer a mounted replacement material when one is available.
     const bool black=!_stricmp(path.c_str(),"materials/vgui/black.vmt");
     if(readSurface(path,entry,!black))return &entry;
-    if(!black)return nullptr;
+    if(!black){
+        skipOverlay("overlay left out of the picture",path);
+        return nullptr;
+    }
     entry=Surface{};
     entry.name=path;entry.w=entry.h=1;entry.current=0;
     entry.rgba={0,0,0,255};
@@ -172,11 +189,8 @@ struct OverlayScale{
     bool none()const{return x==1 && y==1;}
 };
 
-// Screen-space FX clips (CMovieDoc::RenderEffectsFromClip). Retail runs
-// them on _rt_SFM8888Result: a point-sampled, edge-clamped target in the
-// back buffer format holding display values. The byte path matches that.
-// The float path clamps only what these LDR effects read, so HDR export
-// values survive where the retail math allows it.
+// Screen-space FX clips run on display-value LDR in the byte path;
+// the float path clamps only where these effects read to preserve HDR.
 static float unitClamp(float v){return v>0?(v<1?v:1.f):0.f;}
 template<class Channel> static float loadChannel(Channel v){
     if constexpr(std::is_same<Channel,float>::value)return v;
@@ -191,12 +205,8 @@ template<class Channel> static constexpr int channelSlot(int k){
     return std::is_same<Channel,float>::value?k:2-k;
 }
 
-// CDmeColorCorrectionFXClip::Resolve: AddLookup starts from the
-// ResetLookup identity (ConvertToColor24 of RGBX5551), then LoadLookup
-// replaces it with a 32x32x32 color24 .raw file read from GAME. A missing
-// or wrongly sized file leaves the identity table (warned once).
-// Keyed by name with no eviction, so every lookup a frame stack uses is
-// read and warned about once per export (ResetOverlaySurfaces clears it).
+// 32x32x32 color24 .raw lookup tables from GAME, defaulting to identity.
+// Cached without eviction until ResetOverlaySurfaces.
 static const int kLookupSize=32;
 struct ColorLookup{std::vector<unsigned char> rgb;};
 static std::map<std::string,ColorLookup> lookups;
@@ -338,10 +348,7 @@ static bool hslGrainActive(CDmElement *fx){
     const float h=fx->GetValue<float>("hue"),s=fx->GetValue<float>("saturation"),l=fx->GetValue<float>("lightness",.075f);
     return std::isfinite(h) && std::isfinite(s) && std::isfinite(l) && (h!=0 || s!=0 || l!=0);
 }
-// CDmeHSLGrainFXClip::ApplyEffect: pass 1 converts the point-sampled
-// result to HSL and adds grain*2-1 scaled by (hue/2, saturation,
-// lightness) into the RGBA16F temp target; pass 2 converts back to RGB.
-// The grain scrolls with a hash of the effect's media time.
+// Pass 1 converts to HSL and adds scaled grain; pass 2 converts back to RGB.
 template<class Channel>
 static void hslGrain(CDmElement *fx,DmeTime_t time,int width,int height,Channel *pixels,OverlayScale pixelScale){
     if(!hslGrainActive(fx))return;
@@ -351,10 +358,8 @@ static void hslGrain(CDmElement *fx,DmeTime_t time,int width,int height,Channel 
     const float seconds=time.GetSeconds();
     const float biasU=.1f+std::fmod(seconds*10.f,.712f),biasV=.3f+std::fmod(seconds*3.f,.849f);
     if(!std::isfinite(biasU) || !std::isfinite(biasV))return;
-    // filmgrain_vs20: grain uv = uv*(size/256)+bias with uv=(x+0.5)/size.
-    // Retail size is GetPreviewSize (render size); x64 uses the output
-    // size, which differs only for other-resolution exports (QT_PARITY.md).
-    // A viewport scales its pixels to the render size.
+    // filmgrain_vs20: uv = uv*(size/256)+bias with uv = (x+0.5)/size.
+    // Viewport scales output pixels back to render size; exports use output size.
     std::vector<OverlayTap> columns(width);
     for(int x=0;x<width;++x)
         columns[x]=overlayTap(((x+.5)/pixelScale.x/256.+biasU)*texture->w-.5,texture->w,false);
@@ -417,41 +422,16 @@ static void viewportFx(CDmElement *fx,int width,int height,Channel *pixels,float
         }
     };
     remap(pixels,3);
-    // The x64 overlay AOV follows the same geometry so it stays registered.
+    // Keep overlay AOV registered with the beauty pass.
     if(overlay)remap(overlay,4);
     // Depth and the other float AOVs move with it too.
     for(int i=0;layers && i<layerCount;++i)
         if(layers[i].data && layers[i].channels>0)remap(layers[i].data,layers[i].channels);
 }
 
-// CDmeTextFXClip::ApplyEffect 0x244f60 draws the clip's "text" with
-// DrawTextInRect 0x244b80 in the BoxRocket scheme font named by "font"
-// (Resolve 0x244830, GetFont non-proportional). The runtime has no VGUI,
-// so it reads the same scheme file retail loads (CMovieMaker 0x...1360,
-// "Resource/BoxRocket.res") and builds each font the way vgui's Win32Font
-// does: CreateFont with the scheme's tall/weight/italic/underline,
-// NONANTIALIASED_QUALITY unless "antialias", SYMBOL_CHARSET for "symbol".
-// The scheme's CustomFontFiles are registered privately the way
-// CWin32Surface::AddCustomFontFile does (ValveFont::DecodeFont, then
-// AddFontMemResourceEx). Of a font's numbered entries the one whose "yres"
-// range holds the screen height wins, as in CScheme::LoadFonts (tall
-// clipped to 127). Each glyph becomes a Win32Font glyph texture (white RGB,
-// coverage alpha; luminance RGB without "antialias") one GetFontTall high,
-// m_iHeight = tmHeight+dropshadow+2*outline, which is also the line step.
-// fonteffects.cpp then runs in retail order on it: ApplyDropShadowToTexture
-// ("dropshadow", offset 1), ApplyOutlineToTexture ("outline", size 1),
-// ApplyGaussianBlurToTexture ("blur", alpha only, RGB forced white),
-// ApplyScanlineEffectToTexture ("scanlines", RGB*0.7 off every Nth row)
-// and ApplyRotaryEffectToTexture ("rotary"). The texture is modulated by
-// the text colour and blended over, or added for "additive" (the
-// $additive font page material: SRC_ALPHA, ONE). As in retail each glyph
-// is its own cell (GetCharRGBA, effects per cell) and DrawPrintText lays
-// the cells out left to right, later quads over earlier ones. "custom"
-// only matters above U+00FF, which mbstowcs in the C locale never yields.
-// A font name the scheme lacks draws nothing, as a zero HFont
-// does in retail. Glyphs come from GDI, so edges can differ by a pixel from
-// VGUI's glyph cache; text is placed in output pixels (retail: the
-// render-size rect), so other-resolution exports differ like the grain.
+// DmeTextFXClip: loads Resource/BoxRocket.res (plus CustomFontFiles) and
+// rasterizes per-glyph Win32Font cells via GDI with shadow/outline/blur/
+// scanline/rotary effects, laid out in output pixels.
 struct TextFont{std::string name;std::wstring face;int tall=0,weight=0,blur=0,scanlines=0;bool antialias=false,underline=false,italic=false,strikeout=false,outline=false,shadow=false,symbol=false,rotary=false,additive=false;};
 static std::vector<TextFont> textFonts;
 static bool textFontsLoaded=false;
@@ -504,8 +484,7 @@ static void loadTextFonts(){
             f.symbol=chosen->GetInt("symbol")!=0;
             f.rotary=chosen->GetInt("rotary")!=0;
             f.additive=chosen->GetInt("additive")!=0;
-            // Retail stackallocs (2*blur+1) weights; a negative value is
-            // treated as none.
+            // Negative blur is treated as none.
             f.blur=MAX(chosen->GetInt("blur"),0);
             f.scanlines=chosen->GetInt("scanlines");
             textFonts.push_back(std::move(f));
@@ -513,11 +492,7 @@ static void loadTextFonts(){
     }
     scheme->deleteThis();
 }
-// One memory DC with a top-down 32-bit DIB, grown as needed and reused
-// across frames, plus one HFONT per scheme font. Released with the other
-// overlay caches.
-// One cached glyph: CWin32Font's widened ABC widths and, once drawn,
-// its GetCharRGBA cell (wide x tall RGBA), as CFontTextureCache keeps it.
+// Shared memory DC/DIB and cached HFONTs/glyph cells (freed with overlay caches).
 struct TextGlyph{int a=0,b=0,c=0;bool rendered=false;int wide=0,tall=0;std::vector<unsigned char> rgba;};
 struct TextCanvas{
     HDC dc=nullptr;
@@ -587,11 +562,7 @@ static bool textActive(CDmElement *fx){
     const char *text=fx->GetValueString("text");
     return text && *text && fx->GetValue<Color>("textColor",Color(255,255,255,255)).a()>0 && textFontIndex(fx)>=0;
 }
-// CWin32Font::GetCharABCWidths: GDI's ABC widths of one character, widened
-// by the effect padding (A and C lose blur+outline, C also the shadow, B
-// gains both sides plus the shadow). These are the cached values every
-// later lookup returns; retail's very first lookup of a character in a
-// session returns the raw widths, a one-off not reproduced here.
+// GDI ABC widths widened for blur, outline and shadow padding.
 static TextGlyph &textGlyph(int fontIndex,wchar_t ch,const TEXTMETRICW &metrics){
     if(textCanvas.glyphs.size()<textFonts.size())textCanvas.glyphs.resize(textFonts.size());
     auto &cache=textCanvas.glyphs[fontIndex];
@@ -676,15 +647,8 @@ static void textRotary(int rgbaWide,int rgbaTall,unsigned char *rgba,bool rotary
     unsigned char *line=&rgba[(y*rgbaWide)*4];
     for(int x=0;x<rgbaWide;++x,line+=4){line[0]=line[1]=line[2]=127;line[3]=255;}
 }
-// CWin32Font::GetCharRGBA into the zeroed cell CFontTextureCache hands it
-// (MAX(B,1) wide, plus A+C when underlined; GetFontTall high). Antialiased
-// fonts take GetGlyphOutline's GGO_GRAY8 box (white, alpha gray/64), its
-// left edge at blur+outline and its top at ascent minus the glyph origin,
-// so underline and strikeout are not drawn. Otherwise the character is
-// drawn with ExtTextOut at -A into a tmMaxCharWidth+2*outline by
-// GetFontTall bitmap and copied without the outline border rows and
-// columns (and the shadow column), alpha the luminance; the shadow row at
-// the bottom is cleared. Then the effects run on the cell in retail order.
+// Rasterize one glyph cell (GGO_GRAY8 when antialiased, else ExtTextOut
+// luminance) and apply font effects in order.
 static void textGlyphCell(int fontIndex,wchar_t ch,TextGlyph &glyph,const TEXTMETRICW &metrics){
     glyph.rendered=true;
     const auto &style=textFonts[fontIndex];
@@ -721,7 +685,7 @@ static void textGlyphCell(int fontIndex,wchar_t ch,TextGlyph &glyph,const TEXTME
         if(int(gm.gmBlackBoxX)>=glyph.b+2)xstart=(int(gm.gmBlackBoxX)-glyph.b)/2;
         for(int j=0;j<int(gm.gmBlackBoxY);++j)for(int i=xstart;i<int(gm.gmBlackBoxX);++i){
             const int x=i-xstart+blur+outline,y=j+pushDown;
-            // Retail has no lower bound on y; rows above the cell are dropped.
+            // Rows above the cell are dropped (no lower bound on y).
             if(x>=rgbaWide || y>=rgbaTall || y<0 || size_t(j)*pitch+i>=outlineBits.size())continue;
             const unsigned char gray=outlineBits[size_t(j)*pitch+i];
             float r=0.f,a=0.f;
@@ -779,7 +743,7 @@ static void textFx(CDmElement *fx,DmeTime_t time,double fps,int width,int height
     // GetFontTall is Win32Font's m_iHeight: the cell grows by the shadow
     // offset and twice the outline, and DrawTextInRect steps lines by it.
     const int64_t tall=int64_t(metrics.tmHeight)+shadowOffset+2*outlineSize;
-    // The document frame rate; retail falls back to 24 without a document.
+    // Document frame rate; falls back to 24 without a document.
     const int frameIndex=time.CurrentFrame(DmeFramerate_t(float(fps>0?fps:24.)));
     const int64_t xOffset=int64_t(fx->GetValue<int>("xOffset"))+int64_t(fx->GetValue<int>("xSpeed"))*frameIndex;
     const int64_t yOffset=int64_t(fx->GetValue<int>("yOffset"))+int64_t(fx->GetValue<int>("ySpeed"))*frameIndex;
@@ -836,10 +800,8 @@ static void textFx(CDmElement *fx,DmeTime_t time,double fps,int width,int height
         for(size_t k=0;k<length && k<1023;++k)line.push_back(wchar_t(static_cast<unsigned char>(cursor[k])));
         cursor=newline?newline+1:nullptr;
         if(line.empty())continue;
-        // CMatSystemSurface::DrawTextLen: B+C of each character, A ignored.
-        // It reads the bytes as signed char, so 0x80-0xFF reach
-        // GetCharABCwide negative, no amalgam range (all start at 0) holds
-        // them, and the width is the amalgam's raw max char width, C zero.
+        // DrawTextLen sums B+C (ignoring A); bytes >= 0x80 are signed negative
+        // and fall back to raw max char width with C=0.
         int64_t wide=0;
         // (The extended fallback font of a non-foreign-capable amalgam is not
         // modelled, so this is the face's own tmMaxCharWidth.)
@@ -851,13 +813,7 @@ static void textFx(CDmElement *fx,DmeTime_t time,double fps,int width,int height
         int64_t x=hAlign<0?0:hAlign>0?width-wide-1:(width-wide-1)/2;
         x+=xOffset;
         if(y+tall<=0 || y>=height)continue;
-        // CMatSystemSurface::DrawPrintText: one quad per non-space glyph at
-        // pen+A, B wide (plus A+C underlined, which also walks the pen back
-        // by A each glyph), GetFontTall high; the pen advances A+B+C. Quads
-        // are drawn in order, so a later glyph's texels blend (or add) over
-        // the earlier ones where cells overlap. $vertexcolor modulates the
-        // texel: RGB by the text colour, alpha by its alpha. Only texels
-        // inside the frame are written.
+        // One quad per non-space glyph at pen+A, advance A+B+C, modulated by vertex color.
         int64_t penX=x,total=0;
         for(wchar_t ch:line){
             TextGlyph &g=textGlyph(fontIndex,ch,metrics);
@@ -929,13 +885,22 @@ static void scaledTextFx(CDmElement *fx,DmeTime_t time,double fps,int width,int 
     }
 }
 #include "overlays_enginepost.inl"
+static const float *srgbTexels(){
+    static const auto table=[]{
+        std::vector<float> t(256);
+        for(int i=0;i<256;++i)t[i]=srgbGammaToLinear(i/255.f);
+        return t;
+    }();
+    return table.data();
+}
+// An overlay that cannot be drawn is left out. The rest of the frame stays.
 template<class Channel>
-bool draw(CDmElement *effect,DmeTime_t media,float materialTime,float materialDelta,int width,int height,Channel *pixels,float *overlay,OverlayScale scale) {
-    if(!effect || effect->GetValue<bool>("mute")) return true;
+void draw(CDmElement *effect,DmeTime_t media,float materialTime,float materialDelta,int width,int height,Channel *pixels,float *overlay,OverlayScale scale) {
+    if(!effect || effect->GetValue<bool>("mute")) return;
     const char* name=effect->GetValueString("material");
-    if(!name || !*name) return true;
+    if(!name || !*name) return;
     Color color=effect->GetValue<Color>("overlaycolor",Color(255,255,255,255));
-    if(!color.a()) return true;
+    if(!color.a()) return;
     const bool full=effect->GetValue<bool>("fullscreen",true);
     int left=full?0:effect->GetValue<int>("left"),top=full?0:effect->GetValue<int>("top");
     int dw=full?width:effect->GetValue<int>("width",1),dh=full?height:effect->GetValue<int>("height",1);
@@ -946,25 +911,25 @@ bool draw(CDmElement *effect,DmeTime_t media,float materialTime,float materialDe
         left=place(left,scale.x);top=place(top,scale.y);
         dw=MAX(1,right-left);dh=MAX(1,bottom-top);
     }
-    if(dw<=0 || dh<=0 || left>=width || top>=height)return true;
+    if(dw<=0 || dh<=0 || left>=width || top>=height)return;
     const int xBegin=left<0?0:left,yBegin=top<0?0:top;
     const int xEnd=(int64_t(left)+dw>width)?width:left+dw;
     const int yEnd=(int64_t(top)+dh>height)?height:top+dh;
-    if(xBegin>=xEnd || yBegin>=yEnd)return true;
+    if(xBegin>=xEnd || yBegin>=yEnd)return;
     auto path=materialPath(name,".vmt");
-    if(path.empty())return problem("invalid overlay material",name);
+    if(path.empty())return skipOverlay("invalid overlay material",name);
     auto image=cachedSurface(path);
-    if(!image) return false;
-    if(!image->select(image->frameAt(materialTime,materialDelta)))return problem("overlay frame decode failed",name);
+    if(!image)return;
+    if(!image->select(image->frameAt(materialTime,materialDelta)))return skipOverlay("overlay frame decode failed",path);
     const auto src=image->rgba.data();
     const int w=image->w,h=image->h;
-    if(full && w==1 && h==1 && !src[0] && !src[1] && !src[2] && !image->translucent && color.a()==255) {
+    if(full && w==1 && h==1 && !src[0] && !src[1] && !src[2] && !image->translucent && !image->modulate && color.a()==255) {
         memset(pixels,0,size_t(width)*height*3*sizeof(Channel));
         if(overlay){
             memset(overlay,0,size_t(width)*height*4*sizeof(float));
             for(size_t i=0;i<size_t(width)*height;++i)overlay[4*i+3]=1;
         }
-        return true;
+        return;
     }
     const bool crop=effect->GetValue<bool>("useSubRect");
     double u=crop?effect->GetValue<int>("subRectLeft"):0,v=crop?effect->GetValue<int>("subRectTop"):0;
@@ -974,13 +939,14 @@ bool draw(CDmElement *effect,DmeTime_t media,float materialTime,float materialDe
         auto clip=CastElement<CDmeClip>(effect);
         const double t=clip?clip->ToChildMediaTime(media,false).GetSeconds():media.GetSeconds();
         const double angle=effect->GetValue<float>("movementAngle")*(3.141592653589793/180.);
-        if(!std::isfinite(angle) || !std::isfinite(speed))return problem("invalid overlay motion",name);
+        if(!std::isfinite(angle) || !std::isfinite(speed))return skipOverlay("invalid overlay motion",name);
         u-=t*speed*std::cos(angle);v+=t*speed*std::sin(angle);
     }
     std::vector<OverlayTap> columns(xEnd-xBegin);
     for(int x=xBegin;x<xEnd;++x)
         columns[x-xBegin]=overlayTap(u+(x+.5f-left)*(sw-1.f)/dw,w,image->clampS);
     const float tint[3]={color.b()/255.f,color.g()/255.f,color.r()/255.f};
+    const float *linear=image->modulate?srgbTexels():nullptr;
     for(int y=yBegin;y<yEnd;y++) {
         const auto row=overlayTap(v+(y+.5f-top)*(sh-1.f)/dh,h,image->clampT);
         auto row0=src+size_t(4)*row.first*w,row1=src+size_t(4)*row.second*w;
@@ -997,6 +963,31 @@ bool draw(CDmElement *effect,DmeTime_t media,float materialTime,float materialDe
                 return upper+dy*(lower-upper);
             };
             float alpha=color.a()/255.f;
+            if(image->modulate){
+                // modulate_dx9: sRGB sample mixed toward 0.5 grey by alpha,
+                // blended DST_COLOR,SRC_COLOR ($mod2x) or DST_COLOR,ZERO.
+                alpha*=sample(3)/255.f;
+                float factor[3],mean=0;
+                for(int k=0;k<3;k++){
+                    const float upper=(1-dx)*linear[row0[x0*4+2-k]]+dx*linear[row0[x1*4+2-k]];
+                    const float lower=(1-dx)*linear[row1[x0*4+2-k]]+dx*linear[row1[x1*4+2-k]];
+                    const float texel=unitClamp((upper+dy*(lower-upper))*tint[k]);
+                    factor[k]=(.5f+alpha*(texel-.5f))*(image->mod2x?2.f:1.f);
+                    mean+=factor[k]/3;
+                }
+                if(overlay){
+                    // Like a fade: what the layer holds is scaled, and its
+                    // coverage takes the same share of the picture below.
+                    auto layer=overlay+4*(size_t(y)*width+x);
+                    for(int k=0;k<3;k++)layer[2-k]*=factor[k];
+                    layer[3]=unitClamp(1-mean*(1-layer[3]));
+                }
+                for(int k=0;k<3;k++){
+                    if constexpr(std::is_same<Channel,float>::value)dst[2-k]*=factor[k];
+                    else dst[k]=storeChannel<Channel>(loadChannel(dst[k])*factor[k]);
+                }
+                continue;
+            }
             if(image->translucent) alpha*=sample(3)/255.f;
             auto layer=overlay?overlay+4*(size_t(y)*width+x):nullptr;
             if(layer)layer[3]=alpha+(1-alpha)*layer[3];
@@ -1016,7 +1007,6 @@ bool draw(CDmElement *effect,DmeTime_t media,float materialTime,float materialDe
             }
         }
     }
-    return true;
 }
 
 template<class Channel>
@@ -1039,7 +1029,7 @@ bool compositeOverlayStack(const SfmMovieFrame& frame,int width,int height,Chann
     const auto movieMedia=frame.film->ToChildMediaTime(movieTime);
     auto media=[&](CDmeFilmClip *clip){return clip==frame.shot?DmeTime_t(frame.shotTicks):movieMedia;};
     for(auto clip:clips)if(clip){
-        if(!draw(clip->GetValueElement<CDmElement>("materialOverlay"),media(clip),materialTime,materialDelta,width,height,pixels,overlay,scale))return false;
+        draw(clip->GetValueElement<CDmElement>("materialOverlay"),media(clip),materialTime,materialDelta,width,height,pixels,overlay,scale);
         // DrawOverlay applies the film fade after its own overlay, before
         // the parent's overlay and before either film's effects tracks.
         const auto time=clip==frame.shot?movieMedia:movieTime;
@@ -1073,12 +1063,9 @@ bool compositeOverlayStack(const SfmMovieFrame& frame,int width,int height,Chann
             auto fx=list[i];
             if(!fx)continue;
             const char *type=fx->GetTypeString();
-            if(!strcmp(type,"DmeMaterialOverlayFXClip")){
-                if(!draw(fx,time,materialTime,materialDelta,width,height,pixels,overlay,scale)) return false;
-            }
-            // Retail FX clips carry no fade: each effect applies at full
-            // strength (color correction scales by its own weight). The
-            // color effects leave the x64 overlay AOV untouched.
+            if(!strcmp(type,"DmeMaterialOverlayFXClip"))draw(fx,time,materialTime,materialDelta,width,height,pixels,overlay,scale);
+            // Color effects apply at full strength (color correction uses its weight)
+            // and leave the overlay AOV untouched.
             else if(!strcmp(type,"DmeColorCorrectionFXClip"))colorCorrect(fx,width,height,pixels);
             else if(!strcmp(type,"DmeHSLGrainFXClip"))hslGrain(fx,time,width,height,pixels,scale);
             else if(!strcmp(type,"DmeViewportFXClip"))viewportFx(fx,width,height,pixels,overlay,layers,layerCount);
@@ -1101,6 +1088,7 @@ bool compositeOverlayStack(const SfmMovieFrame& frame,int width,int height,Chann
 void ResetOverlaySurfaces(){
     for(auto &entry:cache)entry=Surface{};
     previewSurface=Surface{};
+    skipped.clear();
     lookups.clear();
     grain=GrainTexture{};
     textCanvas.release();

@@ -117,6 +117,7 @@ static SQChar sqstd_rex_escapechar(SQRex *exp)
 		case 't': exp->_p++; return '\t';
 		case 'r': exp->_p++; return '\r';
 		case 'f': exp->_p++; return '\f';
+		case '\0': sqstd_rex_error(exp,_SC("letter expected"));
 		default: return (*exp->_p++);
 		}
 	} else if(!scisprint(*exp->_p)) sqstd_rex_error(exp,_SC("letter expected"));
@@ -141,6 +142,7 @@ static SQInteger sqstd_rex_charnode(SQRex *exp,SQBool isclass)
 			case 'r': exp->_p++; return sqstd_rex_newnode(exp,'\r');
 			case 'f': exp->_p++; return sqstd_rex_newnode(exp,'\f');
 			case 'v': exp->_p++; return sqstd_rex_newnode(exp,'\v');
+			case '\0': sqstd_rex_error(exp,_SC("letter expected"));
 			case 'a': case 'A': case 'w': case 'W': case 's': case 'S': 
 			case 'd': case 'D': case 'x': case 'X': case 'c': case 'C': 
 			case 'p': case 'P': case 'l': case 'u': 
@@ -383,6 +385,7 @@ static const SQChar *sqstd_rex_matchnode(SQRex* exp,SQRexNode *node,const SQChar
 {
 	
 	SQRexNodeType type = node->type;
+	if(str == exp->_eol && (type == OP_DOT || type == OP_CLASS || type == OP_NCLASS || type == OP_CCLASS)) return NULL; //no character left
 	switch(type) {
 	case OP_GREEDY: {
 		//SQRexNode *greedystop = (node->next != -1) ? &exp->_nodes[node->next] : NULL;
@@ -530,7 +533,7 @@ SQRex *sqstd_rex_compile(const SQChar *pattern,const SQChar **error)
 	SQRex *exp = (SQRex *)sq_malloc(sizeof(SQRex));
 	exp->_eol = exp->_bol = NULL;
 	exp->_p = pattern;
-	exp->_nallocated = (SQInteger)scstrlen(pattern) * sizeof(SQChar);
+	exp->_nallocated = (SQInteger)scstrlen(pattern) * sizeof(SQChar) + 1;
 	exp->_nodes = (SQRexNode *)sq_malloc(exp->_nallocated * sizeof(SQRexNode));
 	exp->_nsize = 0;
 	exp->_matches = 0;
@@ -599,6 +602,7 @@ SQBool sqstd_rex_searchrange(SQRex* exp,const SQChar* text_begin,const SQChar* t
 	if(text_begin >= text_end) return SQFalse;
 	exp->_bol = text_begin;
 	exp->_eol = text_end;
+	memset(exp->_matches,0,exp->_nsubexpr * sizeof(SQRexMatch)); //a group that isn't reached would keep its place in the text before
 	do {
 		cur = text_begin;
 		while(node != -1) {

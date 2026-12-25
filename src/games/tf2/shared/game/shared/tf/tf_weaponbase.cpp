@@ -1607,7 +1607,10 @@ void CTFWeaponBase::CreateMuzzleFlashEffects( C_BaseEntity *pAttachEnt, int nInd
 				m_hMuzzleFlashModel[nIndex] = C_MuzzleFlashModel::CreateMuzzleFlashModel( pszMuzzleFlashModel, pAttachEnt, iMuzzleFlashAttachment, flEffectLifetime );
 
 				// FIXME: This is an incredibly brutal hack to get muzzle flashes positioned correctly for recording
-				m_hMuzzleFlashModel[nIndex]->SetIs3rdPersonFlash( nIndex == 1 );
+				if ( m_hMuzzleFlashModel[nIndex] )
+				{
+					m_hMuzzleFlashModel[nIndex]->SetIs3rdPersonFlash( nIndex == 1 );
+				}
 			}
 		}
 
@@ -2266,19 +2269,19 @@ acttable_t *CTFWeaponBase::ActivityList( void )
 
 int CTFWeaponBase::ActivityListCount( void )
 {
+	const acttable_t *table = ActivityList();
+	int iTableSize = ARRAYSIZE(m_acttablePrimary);
+	if (table == m_acttableMelee) iTableSize = ARRAYSIZE(m_acttableMelee);
+	else if (table == m_acttableSecondary) iTableSize = ARRAYSIZE(m_acttableSecondary);
+	else if (table == m_acttableItem1) iTableSize = ARRAYSIZE(m_acttableItem1);
+	else if (table == m_acttableItem2) iTableSize = ARRAYSIZE(m_acttableItem2);
+	else if (table == m_acttableBuilding) iTableSize = ARRAYSIZE(m_acttableBuilding);
+	else if (table == m_acttablePDA) iTableSize = ARRAYSIZE(m_acttablePDA);
+
 #ifdef SFM_TF_GAME
 	// A definition can retain its player animations even when the hand model falls back.
 	if (m_iSfmHandRole >= 0 || m_iSfmDefinition >= 0)
-	{
-		const acttable_t *table = ActivityList();
-		if (table == m_acttableMelee) return ARRAYSIZE(m_acttableMelee);
-		if (table == m_acttableSecondary) return ARRAYSIZE(m_acttableSecondary);
-		if (table == m_acttableItem1) return ARRAYSIZE(m_acttableItem1);
-		if (table == m_acttableItem2) return ARRAYSIZE(m_acttableItem2);
-		if (table == m_acttableBuilding) return ARRAYSIZE(m_acttableBuilding);
-		if (table == m_acttablePDA) return ARRAYSIZE(m_acttablePDA);
-		return ARRAYSIZE(m_acttablePrimary);
-	}
+		return iTableSize;
 #endif
 	int iWeaponRole = 0;
 
@@ -2309,7 +2312,8 @@ int CTFWeaponBase::ActivityListCount( void )
 		break;
 	}
 
-	return iSize;
+	// ActivityList follows the weapon's own type, so its table can be shorter than this role's.
+	return MIN( iSize, iTableSize );
 }
 
 typedef struct

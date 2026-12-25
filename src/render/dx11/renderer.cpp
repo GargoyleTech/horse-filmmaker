@@ -80,6 +80,7 @@ void Renderer::timePass(const char *what, Target target) {
 
 // The context no longer has any of the state this class remembers.
 void Renderer::invalidate() {
+    unbindCsm();
     dirtyStates=AllStates;
     dirtySamples=~0u;
     dirtyStreams=0xffff;
@@ -112,6 +113,8 @@ void Renderer::reset() {
     memset(boundImages,0,sizeof(boundImages));
     comparisons=cubeMask=volumeMask=programOptions=0;
     film.normals=nullptr;
+    csm={};
+    range.start.csm={};
     range.run=Range::Off;
     invalidate();
 }
@@ -147,9 +150,8 @@ void Renderer::work(Stream &stream, uint64_t end) {
     ReleaseSRWLockExclusive(&contextLock);
 }
 
-// Several exports share the processor, so this thread doesn't spin for work
-// or for the GPU. Finished queries are collected between blocks of commands.
-// Without commands it only polls for them while somebody waits.
+// Avoid spinning so parallel exports share the CPU.
+// Finished queries are collected between command blocks, or while waited on.
 void Renderer::run(Stream &stream) {
     for (UINT idle=0;;) {
         const uint64_t end=stream.available();

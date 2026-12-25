@@ -289,7 +289,19 @@ void CStudioRenderContext::LoadMaterials( studiohdr_t *phdr,
 	// get index of each material
 	// set the runtime studiohdr flags that are material derived
 	if ( phdr->textureindex == 0 )
+	{
+		// No material names to look up
+		for ( i = 0; i < lodData.numMaterials; i++ )
+		{
+			lodData.ppMaterials[i] = g_pMaterialSystem->FindMaterial( "___error", TEXTURE_GROUP_MODEL, false );
+			if ( lodData.ppMaterials[i] )
+			{
+				lodData.ppMaterials[i]->IncrementReferenceCount();
+			}
+			lodData.pMaterialFlags[i] = 0;
+		}
 		return;
+	}
 
 	for ( i = 0; i < phdr->numtextures; i++ )
 	{
@@ -341,7 +353,14 @@ void CStudioRenderContext::LoadMaterials( studiohdr_t *phdr,
 			}
 		}
 
+		// Happens when the model lists no material directories
+		if ( !pMaterial )
+		{
+			pMaterial = g_pMaterialSystem->FindMaterial( "___error", TEXTURE_GROUP_MODEL, false );
+		}
+
 		lodData.ppMaterials[i] = pMaterial;
+		lodData.pMaterialFlags[i] = 0;
 		if ( pMaterial )
 		{
 			// Increment the reference count for the material.
@@ -419,12 +438,16 @@ int CStudioRenderContext::CountFlexedVertices( mstudiomesh_t* pMesh, OptimizedMo
 		return 0;
 
 	// an inverse mapping from mesh index to strip group index
-	unsigned short *pMeshIndexToGroupIndex = (unsigned short*)stackalloc( pMesh->pModel()->numvertices * sizeof(unsigned short) );
-	memset( pMeshIndexToGroupIndex, 0xFF, pMesh->pModel()->numvertices * sizeof(unsigned short) );
+	int nModelVertCount = pMesh->pModel()->numvertices;
+	unsigned short *pMeshIndexToGroupIndex = (unsigned short*)stackalloc( nModelVertCount * sizeof(unsigned short) );
+	memset( pMeshIndexToGroupIndex, 0xFF, nModelVertCount * sizeof(unsigned short) );
 	for ( int i = 0; i < pStripGroup->numVerts; ++i )
 	{
 		int nMeshVert = pStripGroup->pVertex(i)->origMeshVertID;
-		pMeshIndexToGroupIndex[ nMeshVert ] = (unsigned short)i;
+		if ( nMeshVert < nModelVertCount )
+		{
+			pMeshIndexToGroupIndex[ nMeshVert ] = (unsigned short)i;
+		}
 	}
 
 	int nFlexVertCount = 0;
@@ -437,7 +460,7 @@ int CStudioRenderContext::CountFlexedVertices( mstudiomesh_t* pMesh, OptimizedMo
 		{
 			mstudiovertanim_t *pAnim = (mstudiovertanim_t*)( pVAnim + j * nVAnimSizeBytes );
 			int nMeshVert = pAnim->index;
-			unsigned short nGroupVert = pMeshIndexToGroupIndex[nMeshVert];
+			unsigned short nGroupVert = ( nMeshVert < nModelVertCount ) ? pMeshIndexToGroupIndex[nMeshVert] : 0xFFFF;
 
 			// In this case, this vertex is not part of this meshgroup. Ignore it.
 			if ( nGroupVert != 0xFFFF )
@@ -667,14 +690,15 @@ template <VertexCompressionType_t T> bool CStudioRenderContext::R_AddVertexToMes
 		// to get them to fit in hardware, we'll need to renormalize based on
 		// the actual total.
 		mstudioboneweight_t *pBoneWeight = vertData->BoneWeights(idx);
+		int nNumBones = MIN( (int)pVertex->numBones, MAX_NUM_BONES_PER_VERT );
 
 		// NOTE: We use pVertex->numbones because that's the number of bones actually influencing this
 		// vertex. Note that pVertex->numBones is not necessary the *desired* # of bones influencing this
 		// vertex; we could have collapsed some of those bones out. pBoneWeight->numbones stures the desired #
 		float totalWeight = 0;
-		for (i = 0; i < pVertex->numBones; ++i)
+		for (i = 0; i < nNumBones; ++i)
 		{
-			totalWeight += pBoneWeight->weight[pVertex->boneWeightIndex[i]];
+			totalWeight += pBoneWeight->weight[MIN( (int)pVertex->boneWeightIndex[i], MAX_NUM_BONES_PER_VERT - 1 )];
 		}
 
 		// The only way we should not add up to 1 is if there's more than 3 *desired* bones
@@ -696,7 +720,7 @@ template <VertexCompressionType_t T> bool CStudioRenderContext::R_AddVertexToMes
 
 		// It is essential to iterate over all actual bones so that the bone indices
 		// are set correctly, even though the last bone weight is computed in a shader program
-		for (i = 0; i < pVertex->numBones; ++i)
+		for (i = 0; i < nNumBones; ++i)
 		{
 			if ( pVertex->boneID[i] == 255 )
 			{
@@ -705,7 +729,7 @@ template <VertexCompressionType_t T> bool CStudioRenderContext::R_AddVertexToMes
 			}
 			else
 			{
-				float weight = pBoneWeight->weight[pVertex->boneWeightIndex[i]];
+				float weight = pBoneWeight->weight[MIN( (int)pVertex->boneWeightIndex[i], MAX_NUM_BONES_PER_VERT - 1 )];
 				boneWeights[ i ] = weight * invTotalWeight;
 				meshBuilder.BoneMatrix( i, pVertex->boneID[i] );
 			}
@@ -818,8 +842,8 @@ void CStudioRenderContext::R_StudioBuildMeshGroup(	const char *pModelName, bool 
 		ConMsg( "Bad data found in model \"%s\" (bad bone weights)\n", pModel->pszName() );
 	}
 
-	bool bSubDQuads = ( pStripGroup->pStrip(0)->flags & OptimizedModel::STRIP_IS_QUADLIST_EXTRA ) ||
-					  ( pStripGroup->pStrip(0)->flags & OptimizedModel::STRIP_IS_QUADLIST_REG ) != 0;
+	bool bSubDQuads = pStripGroup->numStrips > 0 &&
+					  ( pStripGroup->pStrip(0)->flags & ( OptimizedModel::STRIP_IS_QUADLIST_EXTRA | OptimizedModel::STRIP_IS_QUADLIST_REG ) ) != 0;
 	for ( i = 0; i < pStripGroup->numIndices; ++i )
 	{
 		meshBuilder.Index( bSubDQuads ? i : *pStripGroup->pIndex(i) ); // SubD Quads just get ordinal indices
@@ -869,7 +893,9 @@ void CStudioRenderContext::R_StudioBuildMorph( studiohdr_t *pStudioHdr,
 	studiomeshgroup_t* pMeshGroup, mstudiomesh_t* pMesh, 
 	OptimizedModel::StripGroupHeader_t *pStripGroup )
 {
+	// The queued render context has no hw morph: such a model is flexed in software
 	if ( !g_pMaterialSystemHardwareConfig->HasFastVertexTextures() || 
+		( g_pMaterialSystem->GetThreadMode() != MATERIAL_SINGLE_THREADED ) ||
 		( ( pMeshGroup->m_Flags & MESHGROUP_IS_DELTA_FLEXED ) == 0 ) ||
 		( ( pStripGroup->flags & OptimizedModel::STRIPGROUP_SUPPRESS_HW_MORPH ) != 0 ) )
 	{
@@ -878,12 +904,16 @@ void CStudioRenderContext::R_StudioBuildMorph( studiohdr_t *pStudioHdr,
 	}
 
 	// Build an inverse mapping from mesh index to strip group index
-	unsigned short *pMeshIndexToGroupIndex = (unsigned short*)stackalloc( pMesh->pModel()->numvertices * sizeof(unsigned short) );
-	memset( pMeshIndexToGroupIndex, 0xFF, pMesh->pModel()->numvertices * sizeof(unsigned short) );
+	int nModelVertCount = pMesh->pModel()->numvertices;
+	unsigned short *pMeshIndexToGroupIndex = (unsigned short*)stackalloc( nModelVertCount * sizeof(unsigned short) );
+	memset( pMeshIndexToGroupIndex, 0xFF, nModelVertCount * sizeof(unsigned short) );
 	for ( int i = 0; i < pStripGroup->numVerts; ++i )
 	{
 		int nMeshVert = pStripGroup->pVertex(i)->origMeshVertID;
-		pMeshIndexToGroupIndex[ nMeshVert ] = (unsigned short)i;
+		if ( nMeshVert < nModelVertCount )
+		{
+			pMeshIndexToGroupIndex[ nMeshVert ] = (unsigned short)i;
+		}
 	}
 
 	CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
@@ -915,7 +945,7 @@ void CStudioRenderContext::R_StudioBuildMorph( studiohdr_t *pStudioHdr,
 		{
 			mstudiovertanim_t *pAnim = (mstudiovertanim_t*)( pVAnim + j * nVAnimSizeBytes );
 			int nMeshVert = pAnim->index;
-			unsigned short nGroupVert = pMeshIndexToGroupIndex[nMeshVert];
+			unsigned short nGroupVert = ( nMeshVert < nModelVertCount ) ? pMeshIndexToGroupIndex[nMeshVert] : 0xFFFF;
 
 			// In this case, this vertex is not part of this meshgroup. Ignore it.
 			if ( nGroupVert == 0xFFFF )
@@ -960,7 +990,10 @@ void CStudioRenderContext::R_StudioBuildMeshStrips( studiomeshgroup_t* pMeshGrou
 			sizeof(OptimizedModel::BoneStateChangeHeader_t);
 	}
 
+	// The drawing code reads the flags of the first strip even if the group has none
+	stripDataSize = MAX( stripDataSize, (int)sizeof(OptimizedModel::StripHeader_t) );
 	pMeshGroup->m_pStripData = (OptimizedModel::StripHeader_t*)malloc(stripDataSize);
+	memset( pMeshGroup->m_pStripData, 0, sizeof(OptimizedModel::StripHeader_t) );
 
 	// Copy over the strip info
 	int boneStateChangeOffset = pStripGroup->numStrips * sizeof(OptimizedModel::StripHeader_t);
@@ -1234,7 +1267,7 @@ void CStudioRenderContext::R_StudioCreateSingleMesh( studiohdr_t *pStudioHdr, st
 		// Extra copies are for precaching...
 		for ( j = pStripGroup->numVerts; j < pStripGroup->numVerts + PREFETCH_VERT_COUNT; ++j )
 		{
-			pMeshGroup->m_pGroupIndexToMeshIndex[j] = pMeshGroup->m_pGroupIndexToMeshIndex[pStripGroup->numVerts - 1];
+			pMeshGroup->m_pGroupIndexToMeshIndex[j] = pStripGroup->numVerts ? pMeshGroup->m_pGroupIndexToMeshIndex[pStripGroup->numVerts - 1] : 0;
 		}
 
 		// assign the possibly used color mesh id now
@@ -1253,7 +1286,9 @@ void CStudioRenderContext::R_StudioCreateStaticMeshes( studiohdr_t *pStudioHdr,
 
 	Assert( pStudioHdr && pVtxHdr && pStudioHWData );
 
+	// Not every slot has a mesh if the mesh ids have gaps
 	pStudioHWData->m_pLODs[nLodID].m_pMeshData = new studiomeshdata_t[pStudioHWData->m_NumStudioMeshes];
+	memset( pStudioHWData->m_pLODs[nLodID].m_pMeshData, 0, pStudioHWData->m_NumStudioMeshes * sizeof( studiomeshdata_t ) );
 
 	// Iterate over every body part...
 	for ( i = 0; i < pStudioHdr->numbodyparts; i++ )
@@ -1401,10 +1436,10 @@ void CStudioRenderContext::BuildDecalBoneMap( studiohdr_t *pStudioHdr, int *pUse
 	{
 		int nMeshVert = pStripGroup->pVertex( i )->origMeshVertID;
 		mstudioboneweight_t &boneWeight = pVertData->Vertex( nMeshVert )->m_BoneWeights;
-		int nBoneCount = boneWeight.numbones;
+		int nBoneCount = MIN( (int)boneWeight.numbones, MAX_NUM_BONES_PER_VERT );
 		for ( int j = 0; j < nBoneCount; ++j )
 		{
-			if ( boneWeight.weight[j] == 0.0f )
+			if ( boneWeight.weight[j] == 0.0f || boneWeight.bone[j] >= pStudioHdr->numbones )
 				continue;
 
 			if ( pBoneRemap[ boneWeight.bone[j] ] >= 0 )
@@ -1468,7 +1503,8 @@ void CStudioRenderContext::ComputeHWMorphDecalBoneRemap( studiohdr_t *pStudioHdr
 				OptimizedModel::MeshHeader_t* pVtxMesh = pVtxLOD->pMesh(k);
 
 				studiomeshdata_t* pMeshData = &pStudioLOD->m_pMeshData[pMesh->meshid];
-				for ( int l = 0; l < pVtxMesh->numStripGroups; ++l )
+				int nStripGroups = MIN( pVtxMesh->numStripGroups, pMeshData->m_NumGroup );
+				for ( int l = 0; l < nStripGroups; ++l )
 				{
 					studiomeshgroup_t* pMeshGroup = &pMeshData->m_pMeshGroup[l];
 					if ( !pMeshGroup->m_pMorph )
@@ -1505,14 +1541,67 @@ const vertexFileHeader_t * mstudiomodel_t::CacheVertexData( void *pModelData )
 }
 
 
+// Mesh slots needed for the model, or -1 if VTX lacks MDL entries or a material index is out of range.
+static int ComputeStudioMeshCount( studiohdr_t *pStudioHdr, OptimizedModel::FileHeader_t *pVtxHdr )
+{
+	if ( pVtxHdr->numLODs <= 0 || pVtxHdr->numLODs > MAX_NUM_LODS || pStudioHdr->numbodyparts > pVtxHdr->numBodyParts )
+		return -1;
+
+	const short *pSkinRef = pStudioHdr->pSkinref( 0 );
+	for ( int i = 0; i < pStudioHdr->numskinref * pStudioHdr->numskinfamilies; i++ )
+	{
+		if ( pSkinRef[i] < 0 || pSkinRef[i] >= pStudioHdr->numtextures )
+			return -1;
+	}
+
+	int nRootLOD = MIN( pStudioHdr->rootLOD, pVtxHdr->numLODs-1 );
+	int nMeshCount = 0;
+	int nMaxMeshID = -1;
+	for ( int i = 0; i < pStudioHdr->numbodyparts; i++ )
+	{
+		mstudiobodyparts_t* pBodyPart = pStudioHdr->pBodypart(i);
+		OptimizedModel::BodyPartHeader_t* pVtxBodyPart = pVtxHdr->pBodyPart(i);
+		if ( pBodyPart->nummodels > pVtxBodyPart->numModels )
+			return -1;
+
+		for ( int j = 0; j < pBodyPart->nummodels; j++ )
+		{
+			mstudiomodel_t* pModel = pBodyPart->pModel(j);
+			OptimizedModel::ModelHeader_t* pVtxModel = pVtxBodyPart->pModel(j);
+			if ( pModel->nummeshes <= 0 )
+				continue;
+
+			if ( pVtxModel->numLODs < pVtxHdr->numLODs || pStudioHdr->numskinfamilies <= 0 )
+				return -1;
+
+			for ( int nLodID = nRootLOD; nLodID < pVtxHdr->numLODs; nLodID++ )
+			{
+				if ( pModel->nummeshes > pVtxModel->pLOD( nLodID )->numMeshes )
+					return -1;
+			}
+
+			for ( int k = 0; k < pModel->nummeshes; k++ )
+			{
+				int nMeshID = pModel->pMesh(k)->meshid;
+				int nMaterial = pModel->pMesh(k)->material;
+				if ( nMeshID < 0 || nMeshID > SHRT_MAX || nMaterial < 0 || nMaterial >= pStudioHdr->numskinref )
+					return -1;
+				nMaxMeshID = MAX( nMaxMeshID, nMeshID );
+			}
+			nMeshCount += pModel->nummeshes;
+		}
+	}
+
+	// Mesh ids can be higher than the count if someone edited body parts out of the .mdl
+	return MAX( nMeshCount, nMaxMeshID + 1 );
+}
+
+
 //-----------------------------------------------------------------------------
 // Loads, unloads models
 //-----------------------------------------------------------------------------
 bool CStudioRenderContext::LoadModel( studiohdr_t *pStudioHdr, void *pVtxBuffer, studiohwdata_t *pStudioHWData )
 {
-	int	i;
-	int	j;
-
 	Assert( pStudioHdr );
 	Assert( pVtxBuffer );
 	Assert( pStudioHWData );
@@ -1529,18 +1618,15 @@ bool CStudioRenderContext::LoadModel( studiohdr_t *pStudioHdr, void *pVtxBuffer,
 		return false;
 	}
 
-	pStudioHWData->m_NumStudioMeshes = 0;
-	for ( i = 0; i < pStudioHdr->numbodyparts; i++ )
+	int nStudioMeshes = ComputeStudioMeshCount( pStudioHdr, pVertexHdr );
+	if ( nStudioMeshes < 0 )
 	{
-		mstudiobodyparts_t* pBodyPart = pStudioHdr->pBodypart(i);
-		for (j = 0; j < pBodyPart->nummodels; j++)
-		{
-			pStudioHWData->m_NumStudioMeshes += pBodyPart->pModel(j)->nummeshes;
-		}
+		Warning( "Error! Model %s .vtx file or skins do not match the meshes in the .mdl\n", pStudioHdr->pszName() );
+		return false;
 	}
+	pStudioHWData->m_NumStudioMeshes = nStudioMeshes;
 
 	// Create static meshes
-	Assert( pVertexHdr->numLODs );
 	pStudioHWData->m_RootLOD = MIN( pStudioHdr->rootLOD, pVertexHdr->numLODs-1 );
 	pStudioHWData->m_NumLODs = pVertexHdr->numLODs;
 	pStudioHWData->m_pLODs   = new studioloddata_t[pVertexHdr->numLODs];
@@ -1567,9 +1653,12 @@ bool CStudioRenderContext::LoadModel( studiohdr_t *pStudioHdr, void *pVtxBuffer,
 		// Build the hardware bone remap for decal rendering using HW morphing
 		ComputeHWMorphDecalBoneRemap( pStudioHdr, pVertexHdr, pStudioHWData, nLodID );
 
-		// garymcthack - need to check for NULL here.
 		// save off the lod switch point
-		pStudioHWData->m_pLODs[nLodID].m_SwitchPoint = pVertexHdr->pBodyPart( 0 )->pModel( 0 )->pLOD( nLodID )->switchPoint;
+		if ( pVertexHdr->numBodyParts > 0 && pVertexHdr->pBodyPart( 0 )->numModels > 0 && 
+			 pVertexHdr->pBodyPart( 0 )->pModel( 0 )->numLODs > nLodID )
+		{
+			pStudioHWData->m_pLODs[nLodID].m_SwitchPoint = pVertexHdr->pBodyPart( 0 )->pModel( 0 )->pLOD( nLodID )->switchPoint;
+		}
 
 #ifdef _DEBUG
 		studioloddata_t *pLOD = &pStudioHWData->m_pLODs[nLodID];
@@ -1775,7 +1864,7 @@ int CStudioRenderContext::GetMaterialListFromBodyAndSkin( MDLHandle_t studio, in
 		studiohdr_t *pStudioHdr = g_pMDLCache->GetStudioHdr( studio );
 		IMaterial **ppInputMaterials = pStudioHWData->m_pLODs[lodID].ppMaterials;
 
-		if ( nSkin >= pStudioHdr->numskinfamilies )
+		if ( nSkin < 0 || nSkin >= pStudioHdr->numskinfamilies )
 		{
 			nSkin = 0;
 		}
@@ -1786,6 +1875,8 @@ int CStudioRenderContext::GetMaterialListFromBodyAndSkin( MDLHandle_t studio, in
 		{
 			mstudiomodel_t *pModel = NULL;
 			R_StudioSetupModel( i, nBody, &pModel, pStudioHdr );
+			if ( !pModel )
+				continue;
 
 			// Iterate over all the meshes.... each mesh is a new material
 			for( int k = 0; k < pModel->nummeshes; ++k )
@@ -1848,7 +1939,7 @@ void CStudioRenderContext::GetPerfStats( DrawModelResults_t *pResults, const Dra
 	IMaterial **ppMaterials = info.m_pHardwareData->m_pLODs[info.m_Lod].ppMaterials;
 
 	int nSkin = info.m_Skin;
-	if ( nSkin >= info.m_pStudioHdr->numskinfamilies )
+	if ( nSkin < 0 || nSkin >= info.m_pStudioHdr->numskinfamilies )
 	{
 		nSkin = 0;
 	}
@@ -1860,6 +1951,8 @@ void CStudioRenderContext::GetPerfStats( DrawModelResults_t *pResults, const Dra
 	{
 		mstudiomodel_t *pModel = NULL;
 		R_StudioSetupModel( i, info.m_Body, &pModel, info.m_pStudioHdr );
+		if ( !pModel )
+			continue;
 
 		// Iterate over all the meshes.... each mesh is a new material
 		int k;
@@ -2233,6 +2326,8 @@ void CStudioRenderContext::InvokeBindProxies( IMatRenderContext *pRenderContext,
 	for ( int i=0 ; i < info.m_pStudioHdr->numbodyparts; ++i ) 
 	{
 		R_StudioSetupModel( i, info.m_Body, &pModel, info.m_pStudioHdr );
+		if ( !pModel )
+			continue;
 		for ( int somethingOtherThanI = 0; somethingOtherThanI < pModel->nummeshes; ++somethingOtherThanI)
 		{
 			mstudiomesh_t *pMesh = pModel->pMesh(somethingOtherThanI);
@@ -2563,11 +2658,23 @@ void CStudioRenderContext::DrawModelArrayStaticProp( const DrawModelInfo_t& info
 
 void CStudioRenderContext::DrawStaticPropDecals( const DrawModelInfo_t &info, const matrix3x4_t &modelToWorld )
 {
+	// Same guard as DrawModel: a model whose .vtx failed to load (e.g. a checksum
+	// mismatch against mounted content) has hardware data but no LODs.
+	if ( !info.m_pStudioHdr || !info.m_pHardwareData ||
+		!info.m_pHardwareData->m_NumLODs || !info.m_pHardwareData->m_pLODs )
+		return;
+
 	QUEUE_STUDIORENDER_CALL( DrawStaticPropDecals, CStudioRender, g_pStudioRenderImp, info, m_RC, modelToWorld );
 }
 
 void CStudioRenderContext::DrawStaticPropShadows( const DrawModelInfo_t &info, const matrix3x4_t &modelToWorld, int flags )
 {
+	// Same guard as DrawModel: a model whose .vtx failed to load (e.g. a checksum
+	// mismatch against mounted content) has hardware data but no LODs.
+	if ( !info.m_pStudioHdr || !info.m_pHardwareData ||
+		!info.m_pHardwareData->m_NumLODs || !info.m_pHardwareData->m_pLODs )
+		return;
+
 	QUEUE_STUDIORENDER_CALL( DrawStaticPropShadows, CStudioRender, g_pStudioRenderImp, info, m_RC, modelToWorld, flags );
 }
 

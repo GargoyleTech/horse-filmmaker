@@ -248,7 +248,9 @@ bool CPackedStore::IsEmpty( void ) const
 // Version 2 retains the v1 tree, but moves embedded bytes past four
 // additional section lengths. Check the tree before the original hash
 // builder walks it with unbounded strings and packed record pointers.
-static bool ValidVPK2Tree( const uint8 *tree, int size, uint32 embedded )
+// Trees older than version 2 may have several parts per file and data
+// after the tree.
+static bool ValidVPKTree( const uint8 *tree, int size, bool v2, uint32 embedded )
 {
 	const uint8 *p = tree, *end = tree + size;
 	// Extension, directory and filename are nested, NUL-terminated lists.
@@ -259,12 +261,13 @@ static bool ValidVPK2Tree( const uint8 *tree, int size, uint32 embedded )
 		{
 			++p;
 			if ( depth == 0 )
-				return p == end;
+				return !v2 || p == end;
 			--depth;
 			continue;
 		}
 		const uint8 *zero = (const uint8 *)memchr( p, 0, end - p );
-		if ( !zero || zero - p >= MAX_PATH )
+		// GetFileList adds a '.' or '/' to the name in a MAX_PATH buffer
+		if ( !zero || zero - p >= MAX_PATH - 1 )
 			return false;
 		p = zero + 1;
 		if ( depth < 2 )
@@ -278,6 +281,22 @@ static bool ValidVPK2Tree( const uint8 *tree, int size, uint32 embedded )
 		memcpy( &entry, p, sizeof( entry ) );
 		p += sizeof( entry );
 		const CFilePartDescr &part = entry.m_PartDescriptors[0];
+		if ( !v2 )
+		{
+			if ( part.m_nFileNumber == PACKFILEINDEX_END )
+				return false;
+			while ( p[0] != 0xff || p[1] != 0xff )
+			{
+				if ( end - p < sizeof( CFilePartDescr ) + sizeof( PackFileIndex_t ) )
+					return false;
+				p += sizeof( CFilePartDescr );
+			}
+			p += sizeof( PackFileIndex_t );
+			if ( end - p < entry.m_nMetaDataSize )
+				return false;
+			p += entry.m_nMetaDataSize;
+			continue;
+		}
 		const uint64 stop = uint64( part.m_nFileDataOffset ) + part.m_nFileDataSize;
 		if ( p[0] != 0xff || p[1] != 0xff || part.m_nFileNumber == PACKFILEINDEX_END ||
 			 stop > INT_MAX || uint64( part.m_nFileDataSize ) + entry.m_nMetaDataSize > INT_MAX ||
@@ -350,20 +369,20 @@ CPackedStore::CPackedStore( char const *pFileBasename, IBaseFileSystem *pFS, boo
 				dirFile.Seek( 0 );
 				m_nDirectoryDataSize = nSize;
 			}
-			m_DirectoryData.SetCount( nSize );
-			if ( v2 )
+			bool bValid = nSize > 0 && nSize <= 64 * 1024 * 1024;
+			if ( bValid )
 			{
-				if ( dirFile.Read( DirectoryData(), nSize ) != nSize ||
-					 !ValidVPK2Tree( (const uint8 *)DirectoryData(), nSize, sections[0] ) )
-				{
-					Warning( "Invalid VPK2 directory in %s\n", pFileBasename );
-					m_DirectoryData.SetCount( 1 );
-					m_DirectoryData[0] = 0;
-					return;
-				}
+				m_DirectoryData.SetCount( nSize );
+				bValid = dirFile.Read( DirectoryData(), nSize ) == nSize &&
+						 ValidVPKTree( (const uint8 *)DirectoryData(), nSize, v2, sections[0] );
 			}
-			else
-				dirFile.MustRead( DirectoryData(), nSize );
+			if ( !bValid )
+			{
+				Warning( "Invalid VPK directory in %s\n", pFileBasename );
+				m_DirectoryData.SetCount( 1 );
+				m_DirectoryData[0] = 0;
+				return;
+			}
 			// now, if we are opening for write, read the entire contents of the embedded data chunk in the dir into ram
 			if ( bOpenForWrite && bNewFileFormat )
 			{
@@ -455,8 +474,13 @@ CPackedStore::~CPackedStore( void )
 	}
 }
 
-void SplitFileComponents( char const *pFileName, char *pDirOut, char *pBaseOut, char *pExtOut )
+bool SplitFileComponents( char const *pFileName, char *pDirOut, char *pBaseOut, char *pExtOut )
 {
+	// A base name that doesn't fit isn't in any archive, and cutting it short could match another file.
+	char const *pBaseName = V_UnqualifiedFileName( pFileName );
+	if ( V_strlen( pBaseName ) >= MAX_PATH )
+		return false;
+
 	char pTmpDirOut[MAX_PATH];
 	V_ExtractFilePath( pFileName, pTmpDirOut, MAX_PATH );
 	// now, pTmpDirOut to pDirOut, except when we find more then one '\' in a row, only output one
@@ -475,7 +499,7 @@ void SplitFileComponents( char const *pFileName, char *pDirOut, char *pBaseOut, 
 
 	if ( !pDirOut[0] )
 		strcpy( pDirOut, " " );								// blank dir name
-	V_strcpy( pBaseOut, V_UnqualifiedFileName( pFileName ) );
+	V_strcpy( pBaseOut, pBaseName );
 	// Split at the LAST dot, as Valve's vpk tool does: 'v_smg1.dx90.vtx' is stored as
 	// base 'v_smg1.dx90' + ext 'vtx'. Splitting at the first dot made every .dx90.vtx
 	// lookup miss and fall through to an older loose copy (checksum mismatch, no LODs).
@@ -533,6 +557,7 @@ void SplitFileComponents( char const *pFileName, char *pDirOut, char *pBaseOut, 
 		*pLastDirChar = 0;									// kill trailing slash
 	V_strlower( pBaseOut );
 	V_strlower( pExtOut );
+	return true;
 }
 
 CPackedStoreFileHandle CPackedStore::OpenFile( char const *pFileName )
@@ -540,9 +565,10 @@ CPackedStoreFileHandle CPackedStore::OpenFile( char const *pFileName )
 	char dirName[MAX_PATH];
 	char baseName[MAX_PATH];
 	char extName[MAX_PATH];
-	SplitFileComponents( pFileName, dirName, baseName, extName );
-
 	CPackedStoreFileHandle ret;
+	ret.m_pOwner = NULL;
+	if ( !SplitFileComponents( pFileName, dirName, baseName, extName ) )
+		return ret;
 
 	CFileHeaderFixedData *pHeader = FindFileEntry( dirName, baseName, extName, NULL, &( ret.m_pDirFileNamePtr ) );
 	if ( !pHeader )
@@ -796,7 +822,8 @@ ePackedStoreAddResultCode CPackedStore::AddFile( char const *pFile, int nNumData
 	char pszExt[MAX_PATH];
 	char pszBase[MAX_PATH];
 	char pszDir[MAX_PATH];
-	SplitFileComponents( pFile, pszDir, pszBase, pszExt );
+	if ( !SplitFileComponents( pFile, pszDir, pszBase, pszExt ) )
+		return EPADD_ERROR;
 	int nFileDataSize = s_FileHeaderSize( pszBase, nNumDataParts, nMetaDataSize );
 	int nTotalHeaderSize = nFileDataSize + ( 2 + strlen( pszExt ) ) + ( 2 + strlen( pszDir ) );
 	char *pBuf = ( char * ) stackalloc( nTotalHeaderSize );

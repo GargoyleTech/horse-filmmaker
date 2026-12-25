@@ -158,6 +158,9 @@ CFourWheelVehiclePhysics::CFourWheelVehiclePhysics( CBaseAnimating *pOuter )
 	m_pOuter = NULL;
 	m_pOuterServerVehicle = NULL;
 	m_flMaxSpeed = 30;
+	m_pVehicle = NULL;
+	m_wheelCount = 0;
+	V_memset( m_pWheels, 0, sizeof( m_pWheels ) );
 }
 
 //-----------------------------------------------------------------------------
@@ -226,7 +229,11 @@ void CFourWheelVehiclePhysics::InitializePoseParameters()
 bool CFourWheelVehiclePhysics::ParseVehicleScript( const char *pScriptName, solid_t &solid, vehicleparams_t &vehicle)
 {
 	// Physics keeps a cache of these to share among spawns of vehicles or flush for debugging
-	PhysFindOrAddVehicleScript( pScriptName, &vehicle, NULL );
+	if ( !PhysFindOrAddVehicleScript( pScriptName, &vehicle, NULL ) || vehicle.axleCount < 2 || vehicle.wheelsPerAxle != 2 )
+	{
+		Warning( "Vehicle script %s is missing or does not have at least two axles with two wheels each\n", pScriptName );
+		return false;
+	}
 
 	m_debugRadius = vehicle.axles[0].wheels.radius;
 	CalcWheelData( vehicle );
@@ -399,6 +406,15 @@ bool CFourWheelVehiclePhysics::Initialize( const char *pVehicleScript, unsigned 
 		return false;
 	}
 
+	// Without wheel attachments in the model or offsets in the script both axles are in one place,
+	// which vphysics can't simulate. Only this type can have more than two axles.
+	if ( nVehicleType == VEHICLE_TYPE_CAR_WHEELS ? vehicle.axles[0].offset == vehicle.axles[1].offset : vehicle.axleCount != 2 )
+	{
+		Warning( "Vehicle %s can't use the axles of its model and script %s\n", STRING( m_pOuter->GetModelName() ), pVehicleScript );
+		UTIL_Remove( m_pOuter );
+		return false;
+	}
+
 	// NOTE: this needs to be greater than your max framerate (so zero is still instant)
 	m_throttleRate = 10000.0;
 	if ( vehicle.engine.throttleTime > 0 )
@@ -409,9 +425,20 @@ bool CFourWheelVehiclePhysics::Initialize( const char *pVehicleScript, unsigned 
 	m_flMaxSpeed = vehicle.engine.maxSpeed;
 
 	IPhysicsObject *pBody = m_pOuter->VPhysicsInitNormal( SOLID_VPHYSICS, 0, false, &solid );
+	if ( !pBody )
+	{
+		Warning( "Vehicle %s has no physics model\n", STRING( m_pOuter->GetModelName() ) );
+		UTIL_Remove( m_pOuter );
+		return false;
+	}
 	PhysSetGameFlags( pBody, FVPHYSICS_NO_SELF_COLLISIONS | FVPHYSICS_MULTIOBJECT_ENTITY );
 	m_pVehicle = physenv->CreateVehicleController( pBody, vehicle, nVehicleType, physgametrace );
-	m_wheelCount = m_pVehicle->GetWheelCount();
+	if ( !m_pVehicle )
+	{
+		UTIL_Remove( m_pOuter );
+		return false;
+	}
+	m_wheelCount = MIN( m_pVehicle->GetWheelCount(), (int)ARRAYSIZE( m_pWheels ) );
 	for ( int i = 0; i < m_wheelCount; i++ )
 	{
 		m_pWheels[i] = m_pVehicle->GetWheel( i );
@@ -653,6 +680,9 @@ void CFourWheelVehiclePhysics::DrawDebugGeometryOverlays()
 
 int CFourWheelVehiclePhysics::DrawDebugTextOverlays( int nOffset )
 {
+	if ( !m_pVehicle )
+		return nOffset;
+
 	const vehicle_operatingparams_t &params = m_pVehicle->GetOperatingParams();
 	char tempstr[512];
 	Q_snprintf( tempstr,sizeof(tempstr), "Speed %.1f  T/S/B (%.0f/%.0f/%.1f)", params.speed, m_controls.throttle, m_controls.steering, m_controls.brake );

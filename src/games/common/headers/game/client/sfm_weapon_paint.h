@@ -1,17 +1,8 @@
 #pragma once
 
-// TF2 War Paint rendering, shared by every client DLL (tf2, tf_movies, portal2, hl2).
-//
-// SFM_WEAPON_PAINT is defined on a client that links the compositor (src/games/common/paint, built
-// when the Source SDK 2013 protobuf runtime is configured). Without it these calls are no-ops and
-// the host reports recorded finishes as unavailable. Callers never test the macro or the game.
-//
-// Recording and playback: record() writes MovieWeaponPaint's reserved texture name
-// (toolframework/isfmweaponpaint.h) into the entity's recording message. The host stores it as a
-// $basetexture override and resolves it through ISfmWeaponPaint, which every client with the
-// compositor exposes. A recorded finish therefore renders the same in every game.
-//
-// Live finishes come from Game Mode (TF: the equipped War Paint), through SetLiveSource.
+// TF2 War Paint rendering shared by all client DLLs. SFM_WEAPON_PAINT is defined when the
+// compositor is linked; otherwise these are no-ops. Recorded finishes resolve via ISfmWeaponPaint,
+// and live finishes are supplied by Game Mode via SetLiveSource.
 
 #include "datacache/imdlcache.h"
 

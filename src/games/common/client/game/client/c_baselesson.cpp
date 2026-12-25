@@ -1745,7 +1745,7 @@ void CScriptedIconLesson::InitElementsFromKeys( CUtlVector< LessonElement_t > *p
 	for ( pSubKey = pKey->GetFirstSubKey(); pSubKey; pSubKey = pSubKey->GetNextKey() )
 	{
 		char szSubKeyName[ 256 ];
-		Q_strcpy( szSubKeyName, pSubKey->GetName() );
+		Q_strncpy( szSubKeyName, pSubKey->GetName(), sizeof( szSubKeyName ) );
 
 		char *pchToken = strtok( szSubKeyName, " " );
 		LessonVariable iVariable = LessonVariableFromString( pchToken );
@@ -1776,7 +1776,7 @@ void CScriptedIconLesson::InitElementsFromKeys( CUtlVector< LessonElement_t > *p
 			iAction = LessonActionFromString( pchToken );
 		}
 
-		Q_strcpy( szSubKeyName, pSubKey->GetString() );
+		Q_strncpy( szSubKeyName, pSubKey->GetString(), sizeof( szSubKeyName ) );
 
 		pchToken = strtok( szSubKeyName, " " );
 		_fieldtypes paramType = LessonParamTypeFromString( pchToken );
@@ -2300,7 +2300,7 @@ bool CScriptedIconLesson::ProcessElement( IGameEvent *event, const LessonElement
 
 			if ( pchEventString && pchEventString[0] )
 			{
-				Q_strcpy( eventParam_string, pchEventString );
+				Q_strncpy( eventParam_string, pchEventString, sizeof( eventParam_string ) );
 			}
 			else if ( pLessonElement->bOptionalParam )
 			{

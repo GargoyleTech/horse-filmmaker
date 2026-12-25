@@ -1,16 +1,5 @@
-// Clip Editor bindings without a retail menu entry (CQTimelineEditor::CreateActions
-// 0x175e70): Change Camera (m_pAction1dc, ChangeCamera_17e050 in
-// timeline_qt/changecamera_r9.cpp) and Move Track Groups to New File, Unload
-// Track Groups and Load Track Groups (m_pAction1e0/1e4/1e8,
-// timeline/timeline_actions.cpp -> CMovieDoc::MoveTrackGroupsToNewFile and
-// CMovieDoc::LoadTrackGroups in document/moviedoc.cpp:3916-4056).
-//
-// Retail moves a film clip's track groups into a separate datamodel file
-// (dummyroot.children, format sfm_trackgroup) so the session only keeps
-// references to them, then unloads or restores that file. The x64 session
-// stays self-contained: Move writes the file, Unload writes it and detaches
-// the groups from the clip in one undo step, and Load re-attaches the groups
-// stored in the file, reusing any element the session still holds.
+// Clip Editor track-group file ops (Move/Unload/Load, format sfm_trackgroup) and Change Camera.
+// Sessions stay self-contained; Load reuses any group element already held by the session.
 QStringList selectedFilmIds()const{
     QStringList ids;
     for(const auto &c:s.clips)if(!c.lane && timeline->hasClip(c.id))ids<<c.id;
@@ -208,10 +197,7 @@ void trackGroupFiles(int command){
     else if(command==ClipBindings::MoveTrackGroupsToNewFile)
         statusBar()->showMessage(done?tr("Wrote %1 track group file(s).").arg(done):tr("The selected clips have no track groups."),5000);
 }
-// ChangeCamera_17e050: pick a camera of the session camera bin for the film
-// clip, recorded as "Change Camera". The picker follows the stock list
-// dialog 0x6d47d0 (sorted, no filter, single selection, geometry kept under
-// "Change Camera").
+// Pick a camera from the session camera bin for the film clip ("Change Camera").
 void changeClipCamera(){
     using namespace SessionFile;
     if(movie || openRequested || take || inGame || scriptRunning || !s.trackHost.filmId)return;

@@ -19,6 +19,9 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
+// Longest delta state name that is parsed. Each control in it takes at least one character.
+#define MAX_DELTA_STATE_NAME	512
+
 
 //-----------------------------------------------------------------------------
 // Expose this class to the scene database 
@@ -1039,7 +1042,7 @@ bool CDmeCombinationOperator::IsRawControlStereo( const char *pRawControlName )
 //-----------------------------------------------------------------------------
 bool CDmeCombinationOperator::IsDeltaStateStereo( const char *pDeltaStateName )
 {
-	int *pTemp = (int*)_alloca( m_RawControlInfo.Count() * sizeof(int) );
+	int pTemp[MAX_DELTA_STATE_NAME];
 	int nCount = ParseDeltaName( pDeltaStateName, pTemp );
 	for ( int i = 0; i < nCount; ++i )
 	{
@@ -1107,7 +1110,9 @@ void CDmeCombinationOperator::RebuildRawControlList()
 	for ( int i = 0; i < nControlCount; ++i )
 	{
 		CDmeCombinationInputControl *pInputControl = m_InputControls[i];
-		Assert( pInputControl );
+		if ( !pInputControl )
+			continue;
+
 		int nRemapCount = pInputControl->RawControlCount();
 
 		const bool bIsEyelid = pInputControl->IsEyelid();
@@ -1185,17 +1190,24 @@ void CDmeCombinationOperator::RebuildDominatorInfo()
 {
 	m_DominatorInfo.RemoveAll();
 	int nCount = m_Dominators.Count();
-	int *pDominators = (int*)_alloca( m_RawControlInfo.Count() * sizeof(int) );
-	int *pSuppressed = (int*)_alloca( m_RawControlInfo.Count() * sizeof(int) );
+	CUtlVector< int > dominators;
+	CUtlVector< int > suppressed;
 	for ( int i = 0; i < nCount; ++i )
 	{
 		CDmeCombinationDominationRule *pRule = m_Dominators[i];
+		if ( !pRule )
+			continue;
+
 		bool bRuleOk = true;
 
 		int nDominatorCount = pRule->DominatorCount();
 		int nSuppressedCount = pRule->SuppressedCount();
 		if ( ( nDominatorCount == 0 ) || ( nSuppressedCount == 0 ) )
 			continue;
+
+		// The same control can be listed more than once, so these can be longer than the raw control list
+		dominators.SetCount( nDominatorCount );
+		suppressed.SetCount( nSuppressedCount );
 
 		for ( int j = 0; j < nDominatorCount; ++j )
 		{
@@ -1205,7 +1217,7 @@ void CDmeCombinationOperator::RebuildDominatorInfo()
 				bRuleOk = false;
 				break;
 			}
-			pDominators[j] = nControlIndex;
+			dominators[j] = nControlIndex;
 		}
 
 		for ( int j = 0; j < nSuppressedCount; ++j )
@@ -1216,15 +1228,15 @@ void CDmeCombinationOperator::RebuildDominatorInfo()
 				bRuleOk = false;
 				break;
 			}
-			pSuppressed[j] = nControlIndex;
+			suppressed[j] = nControlIndex;
 		}
 
 		if ( !bRuleOk )
 			continue;
 
 		int k = m_DominatorInfo.AddToTail();
-		m_DominatorInfo[k].m_DominantIndices.AddMultipleToTail( nDominatorCount, pDominators );
-		m_DominatorInfo[k].m_SuppressedIndices.AddMultipleToTail( nSuppressedCount, pSuppressed );
+		m_DominatorInfo[k].m_DominantIndices.AddMultipleToTail( nDominatorCount, dominators.Base() );
+		m_DominatorInfo[k].m_SuppressedIndices.AddMultipleToTail( nSuppressedCount, suppressed.Base() );
 	}
 }
 
@@ -1393,11 +1405,12 @@ int CDmeCombinationOperator::FindDeltaStateIndex( CDmAttribute *pDeltaArray, con
 
 
 //-----------------------------------------------------------------------------
-// Determines which combination to use based on the deltaState name
+// Determines which combination to use based on the deltaState name. The name can
+// repeat a control, pControlIndices must have room for MAX_DELTA_STATE_NAME indices.
 //-----------------------------------------------------------------------------
 int CDmeCombinationOperator::ParseDeltaName(const char *pDeltaStateName, int *pControlIndices )
 {
-	char pBuf[512];
+	char pBuf[MAX_DELTA_STATE_NAME];
 	Q_strncpy( pBuf, pDeltaStateName, sizeof(pBuf) );
 
 	int nComboCount = 0;
@@ -1502,7 +1515,7 @@ void CDmeCombinationOperator::ComputeCombinationInfo( int nIndex )
 	info.m_hDestAttribute[COMBO_CONTROL_NORMAL] = weights.GetAttribute()->GetHandle();
 	info.m_hDestAttribute[COMBO_CONTROL_LAGGED] = weightsLagged.IsValid() ? weightsLagged.GetAttribute()->GetHandle() : DMATTRIBUTE_HANDLE_INVALID;
 
-	int *pTemp = (int*)_alloca( m_RawControlInfo.Count() * sizeof(int) );
+	int pTemp[MAX_DELTA_STATE_NAME];
 	int nDeltaCount = deltas.Count();
 	for ( int i = 0; i < nDeltaCount; ++i )
 	{
@@ -1638,6 +1651,12 @@ float RemapValue( float flValue, const Vector4D &filterRamp )
 void CDmeCombinationOperator::ComputeInternalControlValue( RawControlIndex_t nRawControlIndex, CombinationControlType_t type, Vector2D &value )
 {
 	const RawControlInfo_t &info = m_RawControlInfo[nRawControlIndex];
+	if ( !m_ControlValues[ type ].IsValidIndex( info.m_InputControl ) )
+	{
+		value.Init( 0.0f, 0.0f );
+		return;
+	}
+
 	const Vector &vecControlValue = m_ControlValues[ type ][ info.m_InputControl ];
 
 	const bool bMultiControl = IsMultiControl( info.m_InputControl );

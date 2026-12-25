@@ -341,7 +341,7 @@ private:
 	bool m_fSnapShot;
 
 	int							m_iNumGroupTargets;
-	CBaseEntity					*m_pGroupTarget[ SNIPER_MAX_GROUP_TARGETS ];
+	EHANDLE						m_pGroupTarget[ SNIPER_MAX_GROUP_TARGETS ];
 
 	bool						m_bSweepHighestPriority; // My hack :[ (sjb)
 	int							m_iBeamBrightness;
@@ -420,7 +420,7 @@ BEGIN_DATADESC( CProtoSniper )
 	DEFINE_FIELD( m_pBeam, FIELD_CLASSPTR ),
 	DEFINE_FIELD( m_fSnapShot, FIELD_BOOLEAN ),
 	DEFINE_FIELD( m_iNumGroupTargets, FIELD_INTEGER ),
-	DEFINE_ARRAY( m_pGroupTarget, FIELD_CLASSPTR, SNIPER_MAX_GROUP_TARGETS  ),
+	DEFINE_ARRAY( m_pGroupTarget, FIELD_EHANDLE, SNIPER_MAX_GROUP_TARGETS  ),
 	DEFINE_KEYFIELD( m_iBeamBrightness, FIELD_INTEGER, "beambrightness" ),
 
 
@@ -1083,7 +1083,7 @@ void CProtoSniper::InputSweepGroupRandomly( inputdata_t &inputdata )
 		// If the pointer is null, this isn't a sniper target.
 		if( pTarget )
 		{
-			if( !strcmp( inputdata.value.String(), STRING( pTarget->m_iszGroupName ) ) )
+			if( m_iNumGroupTargets < SNIPER_MAX_GROUP_TARGETS && !strcmp( inputdata.value.String(), STRING( pTarget->m_iszGroupName ) ) )
 			{
 				m_pGroupTarget[ m_iNumGroupTargets ] = pTarget;
 				m_iNumGroupTargets++;
@@ -1396,7 +1396,7 @@ int CProtoSniper::SelectSchedule ( void )
 		return SCHED_RELOAD;
 	}
 
-	if( !AI_GetSinglePlayer()->IsAlive() && m_bKilledPlayer )
+	if( m_bKilledPlayer && AI_GetSinglePlayer() && !AI_GetSinglePlayer()->IsAlive() )
 	{
 		if( HasCondition(COND_IN_PVS) )
 		{
@@ -2138,7 +2138,8 @@ void CProtoSniper::RunTask( const Task_t *pTask )
 	switch( pTask->iTask )
 	{
 	case TASK_SNIPER_PLAYER_DEAD:
-		if( IsWaitFinished() )
+		// The target can be any nearby entity, so it may be removed while we're aiming at it.
+		if( IsWaitFinished() || !m_hSweepTarget.Get() )
 		{
 			m_hSweepTarget = PickDeadPlayerTarget();
 			m_vecPaintStart = m_vecPaintCursor;
@@ -2216,12 +2217,23 @@ void CProtoSniper::RunTask( const Task_t *pTask )
 					pOldTarget = m_hSweepTarget;
 
 					// Pick another target in the group. Don't shoot at the one we just shot at.
-					if( m_iNumGroupTargets > 1 )
+					// Targets can have been removed since the group was collected.
+					CBaseEntity *pOtherTargets[ SNIPER_MAX_GROUP_TARGETS ];
+					int iNumOtherTargets = 0;
+
+					for( int i = 0 ; i < SNIPER_MAX_GROUP_TARGETS ; i++ )
 					{
-						do
+						CBaseEntity *pTarget = m_pGroupTarget[ i ];
+
+						if( pTarget && pTarget != pOldTarget )
 						{
-							m_hSweepTarget = m_pGroupTarget[ random->RandomInt( 0, m_iNumGroupTargets - 1 ) ];
-						} while( m_hSweepTarget == pOldTarget );
+							pOtherTargets[ iNumOtherTargets++ ] = pTarget;
+						}
+					}
+
+					if( iNumOtherTargets > 0 )
+					{
+						m_hSweepTarget = pOtherTargets[ random->RandomInt( 0, iNumOtherTargets - 1 ) ];
 					}
 				}
 				else
@@ -2606,7 +2618,10 @@ CBaseEntity *CProtoSniper::PickDeadPlayerTarget()
 	CBaseEntity *pTarget = AI_GetSinglePlayer();
 	CBaseEntity *pEntities[ iSearchSize ];
 
-	int iNumEntities = UTIL_EntitiesInSphere( pEntities, iSearchSize, AI_GetSinglePlayer()->GetAbsOrigin(), 180.0f, 0 );
+	if ( !pTarget )
+		return NULL;
+
+	int iNumEntities = UTIL_EntitiesInSphere( pEntities, iSearchSize, pTarget->GetAbsOrigin(), 180.0f, 0 );
 
 	// Not very robust, but doesn't need to be. Randomly select a nearby object in the list that isn't an NPC.
 	if( iNumEntities > 0 )
@@ -2867,7 +2882,7 @@ int CProtoSniper::DrawDebugTextOverlays()
 		CSniperTarget *pTarget = NULL;
 		if ( m_iNumGroupTargets > 0 )
 		{
-			pTarget = dynamic_cast<CSniperTarget *>(m_pGroupTarget[0]);
+			pTarget = dynamic_cast<CSniperTarget *>(m_pGroupTarget[0].Get());
 		}
 
 		Q_snprintf( tempstr, sizeof( tempstr ), "Sweep group (count): %s (%d)", pTarget != NULL ? STRING( pTarget->m_iszGroupName ) : "<None>", m_iNumGroupTargets );

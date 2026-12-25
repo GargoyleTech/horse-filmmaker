@@ -23,12 +23,12 @@ struct SQUserData : SQDelegable
 		return ud;
 	}
 #ifndef NO_GARBAGE_COLLECTOR
-	void Mark(SQCollectable **chain);
+	void MarkContents(SQCollectable **chain);
 	void Finalize(){SetDelegate(NULL);}
 #endif
 	void Iterate( CSQStateIterator *pIterator );
 
-	void Release() {
+	void Destroy() {
 		if (_hook) _hook(_val,_size);
 		SQInteger tsize = _size - 1;
 		this->~SQUserData();

@@ -1321,7 +1321,7 @@ void CDmeFilmClip::FindClipsAtTime( DmeClipType_t clipType, DmeTime_t time, DmeC
 {
 	if ( ( clipType == DMECLIP_FILM ) || ( clipType == DMECLIP_UNKNOWN ) )
 	{
-		if ( m_FilmTrackGroup )
+		if ( m_FilmTrackGroup.GetElement() )
 		{
 			m_FilmTrackGroup->FindClipsAtTime( clipType, time, flags, clips );
 		}
@@ -1334,7 +1334,7 @@ void CDmeFilmClip::FindClipsIntersectingTime( DmeClipType_t clipType, DmeTime_t 
 {
 	if ( ( clipType == DMECLIP_FILM ) || ( clipType == DMECLIP_UNKNOWN ) )
 	{
-		if ( m_FilmTrackGroup )
+		if ( m_FilmTrackGroup.GetElement() )
 		{
 			m_FilmTrackGroup->FindClipsIntersectingTime( clipType, startTime, endTime, flags, clips );
 		}
@@ -1347,7 +1347,7 @@ void CDmeFilmClip::FindClipsWithinTime( DmeClipType_t clipType, DmeTime_t startT
 {
 	if ( ( clipType == DMECLIP_FILM ) || ( clipType == DMECLIP_UNKNOWN ) )
 	{
-		if ( m_FilmTrackGroup )
+		if ( m_FilmTrackGroup.GetElement() )
 		{
 			m_FilmTrackGroup->FindClipsWithinTime( clipType, startTime, endTime, flags, clips );
 		}

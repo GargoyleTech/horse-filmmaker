@@ -58,10 +58,7 @@ struct ParticleHistory {
                 }
             }
         }
-        // Editor-created clips span the entire shot. Skip the potentially
-        // long inactive lead-in only when a single, simple simulation log
-        // has an explicit false -> true edge. Preserve the clip start for
-        // layered, driven or ambiguous channels and older recordings.
+        // Skip inactive lead-in only for a simple log with an explicit false->true edge.
         std::map<CDmElement*,Binding*> gates;
         for(auto &b:active){
             auto target=b.channel->GetToElement();

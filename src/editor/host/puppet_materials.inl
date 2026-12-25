@@ -16,7 +16,18 @@ struct PuppetMaterials {
     }
     struct Value {
         IMaterialVar *var=nullptr;
-        IMaterialVar *colorVar=nullptr;
+        // Reloading a material replaces its variables, and not every reload
+        // runs the release callback. Look them up again before each use.
+        IMaterial *material=nullptr;
+        const char *name=nullptr;
+        unsigned token=0,colorToken=0;
+        void bind(IMaterial *mat,IMaterialVar *src){
+            material=mat;var=src;name=src->GetName();token=0;
+        }
+        bool rebind(){
+            var=material?material->FindVarFast(name,&token):nullptr;
+            return var!=nullptr;
+        }
         MaterialVarType_t type=MATERIAL_VAR_TYPE_UNDEFINED;
         bool isColor2=false;
         int n=0;
@@ -25,6 +36,12 @@ struct PuppetMaterials {
         ITexture *texture=nullptr;
         // Keep the borrowed texture alive even after the client evicts it.
         std::shared_ptr<ITexture> weaponTexture;
+        // The same for a plain override, which nothing else may reference.
+        std::shared_ptr<ITexture> ownTexture;
+        static std::shared_ptr<ITexture> hold(ITexture *t){
+            t->IncrementReferenceCount();
+            return {t,[](ITexture *t){t->DecrementReferenceCount();}};
+        }
         void set()const{
             switch(type){
             case MATERIAL_VAR_TYPE_INT:var->SetIntValue(n);break;
@@ -67,8 +84,7 @@ struct PuppetMaterials {
                 if(!weaponTexture || text!=name || weaponTexture->IsError()){
                     auto *resolved=weaponPaintClient->ResolvePaintTexture(name);
                     if(!resolved || resolved->IsError())return false;
-                    resolved->IncrementReferenceCount();
-                    weaponTexture.reset(resolved,[](ITexture *t){t->DecrementReferenceCount();});
+                    weaponTexture=hold(resolved);
                     text=name;
                 }
                 texture=weaponTexture.get();
@@ -81,6 +97,7 @@ struct PuppetMaterials {
                 if(!name || !*name)return false;
                 texture=modelMaterials->FindTexture(name,TEXTURE_GROUP_MODEL,false);
                 if(!texture || texture->IsError()){reason="replacement texture unavailable";return false;}
+                if(ownTexture.get()!=texture)ownTexture=hold(texture);
                 type=kind;return true;
             }
             if(kind==MATERIAL_VAR_TYPE_MATERIAL || kind==MATERIAL_VAR_TYPE_FOURCC)return false;
@@ -140,13 +157,6 @@ struct PuppetMaterials {
                 ((kind==MATERIAL_VAR_TYPE_FLOAT || kind==MATERIAL_VAR_TYPE_INT) && type!=MATERIAL_VAR_TYPE_VECTOR);
         }
     };
-    static IMaterialVar *resolveColorVar(IMaterial *mat){
-        if(!mat)return nullptr;
-        bool found=false;
-        auto *color=mat->FindVar("$color",&found,false);
-        if(!found || !color || color->GetType()!=MATERIAL_VAR_TYPE_VECTOR || color->VectorSize()<3)return nullptr;
-        return color;
-    }
     // TF paintable cosmetics select $colortint_base when there is no
     // inventory paint. Keep the VMT default separate from per-shot edits.
     std::vector<Value> paint,values,scratch;
@@ -178,10 +188,7 @@ struct PuppetMaterials {
     void prepare(const model_t *mdl,int textures){
         generation=movieMaterialGeneration;
         if(!modelMaterials || textures<=0 || textures>8192)return;
-        // GetModelMaterials searches every cdmaterials path for every
-        // texture, and a miss is never cached by the material system, so it
-        // reopens files each time. Recorded projectiles create a new puppet
-        // on many frames; reuse the resolved list for the same model.
+        // Cache resolved model materials; misses are never cached by material system.
         struct Resolved {std::string name;std::vector<IMaterial*> list;};
         static std::unordered_map<const model_t*,Resolved> resolved;
         static unsigned cachedGeneration=0;
@@ -199,10 +206,10 @@ struct PuppetMaterials {
             auto base=mat->FindVar("$colortint_base",&found,false);
             if(!found || !base)continue;
             Value tint;
-            tint.var=mat->FindVar("$color2",&found,false);
-            if(!found || !tint.var || base->GetType()!=MATERIAL_VAR_TYPE_VECTOR || base->VectorSize()<3)continue;
+            auto color2=mat->FindVar("$color2",&found,false);
+            if(!found || !color2 || base->GetType()!=MATERIAL_VAR_TYPE_VECTOR || base->VectorSize()<3)continue;
             tint.isColor2=true;
-            tint.colorVar=resolveColorVar(mat);
+            tint.bind(mat,color2);
             tint.type=MATERIAL_VAR_TYPE_VECTOR;tint.n=3;base->GetVecValue(tint.v,3);
             paint.push_back(tint);
         }
@@ -235,7 +242,7 @@ struct PuppetMaterials {
             for(const auto &b:bindingCache.bindings){
                 Value next=values[b.dstIndex];
                 const char *ignored=nullptr;
-                if(!next.read(b.attr,ignored)){complete=false;break;}
+                if(!next.rebind() || !next.read(b.attr,ignored)){complete=false;break;}
                 values[b.dstIndex]=std::move(next);
             }
             // Rebuild without a failed replacement instead of reusing the
@@ -246,7 +253,9 @@ struct PuppetMaterials {
         // Reuse this puppet's reference while its base texture is unchanged.
         Value previousWeapon;
         for(auto &v:values)if(v.weaponTexture){previousWeapon=std::move(v);break;}
+        if(previousWeapon.weaponTexture)previousWeapon.rebind();
         values=paint;forced=nullptr;alpha=false;hasDynamicOverrides=true;
+        for(auto &v:values)v.rebind();
         std::vector<CachedBinding> captured;
         bool cacheable=true;
         auto warn=[&](const char *material,const char *field,const char *reason,CDmAttribute *attribute=nullptr){
@@ -281,9 +290,10 @@ struct PuppetMaterials {
                     if(!mat)mat=findMaterial(name);
                     if(!mat){warn(name,field,"override material unavailable");break;}
                     bool found=false;
-                    Value value;value.var=mat->FindVar(field,&found,false);
-                    if(!found || !value.var){warn(name,field,"shader parameter unavailable",a);continue;}
-                    if(previousWeapon.weaponTexture && value.var==previousWeapon.var)value=std::move(previousWeapon);
+                    auto var=mat->FindVar(field,&found,false);
+                    if(!found || !var){warn(name,field,"shader parameter unavailable",a);continue;}
+                    Value value;value.bind(mat,var);
+                    if(previousWeapon.weaponTexture && var==previousWeapon.var)value=std::move(previousWeapon);
                     const char *reason="incompatible material parameter value";
                     if(!value.read(a,reason)){
                         if(a->GetType()==AT_STRING && MovieWeaponPaint::reserved(a->GetValueString()))cacheable=false;
@@ -301,11 +311,11 @@ struct PuppetMaterials {
                         if(value.type!=MATERIAL_VAR_TYPE_VECTOR || value.n<3)continue;
                         explicitTint=direct;
                         if(!direct){
-                            value.var=mat->FindVar("$color2",&found,false);
-                            if(!found || !value.var)continue;
+                            var=mat->FindVar("$color2",&found,false);
+                            if(!found || !var)continue;
+                            value.bind(mat,var);
                         }
                         value.isColor2=true;
-                        value.colorVar=resolveColorVar(mat);
                         auto prior=std::find_if(values.begin(),values.end(),[&](const Value &v){return v.var==value.var;});
                         if(prior!=values.end()){
                             const int slot=int(prior-values.begin());
@@ -338,14 +348,11 @@ struct PuppetMaterials {
         std::vector<Value> saved;
         std::vector<Value> &scratch;
         bool forced;
-        // Shaders capture $color2 in their instance commands; only materials
-        // with $colortint_base get it refreshed per draw (baseshader.cpp).
-        // Rebuilding the VMT's shared snapshots between two draws also
-        // invalidates the next puppet's commands. Fold only the change in tint
-        // into $color, which the native mesh path reads for every draw.
-        void tint(const Value &value){
-            if(value.type!=MATERIAL_VAR_TYPE_VECTOR || value.n<3)return;
-            auto color=value.colorVar;
+        // Fold tint delta into $color instead of rebuilding shared VMT snapshots
+        // ($color2 is baked into instance commands unless $colortint_base is set).
+        void tint(Value &value){
+            if(value.type!=MATERIAL_VAR_TYPE_VECTOR || value.n<3 || !value.rebind())return;
+            auto color=value.material->FindVarFast("$color",&value.colorToken);
             if(!color || color->GetType()!=MATERIAL_VAR_TYPE_VECTOR || color->VectorSize()<3)return;
             Value old;if(!old.save(color))return;
             float baked[3]={1,1,1};
@@ -364,13 +371,13 @@ struct PuppetMaterials {
             if(m.generation!=movieMaterialGeneration){forced=false;return;}
             if(forced)renderer->ForcedMaterialOverride(m.forced);
             saved.reserve(m.values.size());
-            for(const auto &value:m.values){
-                if(value.isColor2)continue;
+            for(auto &value:m.values){
+                if(value.isColor2 || !value.rebind())continue;
                 Value old;if(!old.save(value.var))continue;
                 saved.push_back(std::move(old));value.set();
             }
             if(!worldNormal){
-                for(const auto &value:m.values)if(value.isColor2)tint(value);
+                for(auto &value:m.values)if(value.isColor2)tint(value);
             }
         }
         ~DrawScope(){

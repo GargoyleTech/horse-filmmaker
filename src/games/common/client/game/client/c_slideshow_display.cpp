@@ -84,7 +84,7 @@ void C_SlideshowDisplay::OnDataChanged( DataUpdateType_t updateType )
 
 int C_SlideshowDisplay::GetMaterialIndex( int iSlideIndex )
 {
-	if ( !m_SlideMaterialLists[ 0 ] )
+	if ( !m_SlideMaterialLists.Count() || !m_SlideMaterialLists[ 0 ] )
 		return 0;
 
 	return m_SlideMaterialLists[ 0 ]->iSlideMaterials[ iSlideIndex ];
@@ -92,7 +92,7 @@ int C_SlideshowDisplay::GetMaterialIndex( int iSlideIndex )
 
 int C_SlideshowDisplay::NumMaterials( void )
 {
-	if ( !m_SlideMaterialLists[ 0 ] )
+	if ( !m_SlideMaterialLists.Count() || !m_SlideMaterialLists[ 0 ] )
 		return 0;
 
 	return m_SlideMaterialLists[ 0 ]->iSlideMaterials.Count();
@@ -118,6 +118,10 @@ void C_SlideshowDisplay::ClientThink( void )
 	{
 		if ( m_chCurrentSlideLists[ iNumCurrentSlideLists ] == (unsigned char)-1 )
 			break;
+
+		// The server can select a list that has no pictures on this machine
+		if ( !m_SlideMaterialLists.IsValidIndex( m_chCurrentSlideLists[ iNumCurrentSlideLists ] ) )
+			return;
 	}
 
 	// Bail if no slide lists are selected
@@ -272,7 +276,7 @@ void C_SlideshowDisplay::BuildSlideShowImagesList( void )
 		if ( bLoaded )
 		{
 			char szKeywords[ 256 ];
-			Q_strcpy( szKeywords, pMaterialKeys->GetString( "%keywords", "" ) );
+			Q_strncpy( szKeywords, pMaterialKeys->GetString( "%keywords", "" ), sizeof( szKeywords ) );
 
 			char *pchKeyword = szKeywords;
 
@@ -293,6 +297,10 @@ void C_SlideshowDisplay::BuildSlideShowImagesList( void )
 						++pNextKeyword;
 				}
 
+				// Cut the keyword to the stored size before comparing, so it matches its own list
+				if ( Q_strlen( pchKeyword ) >= sizeof( m_SlideMaterialLists[ 0 ]->szSlideKeyword ) )
+					pchKeyword[ sizeof( m_SlideMaterialLists[ 0 ]->szSlideKeyword ) - 1 ] = '\0';
+
 				// Find the list with the current keyword
 				int iList;
 				for ( iList = 0; iList < m_SlideMaterialLists.Count(); ++iList )
@@ -305,7 +313,7 @@ void C_SlideshowDisplay::BuildSlideShowImagesList( void )
 				{
 					// Couldn't find the list, so create it
 					iList = m_SlideMaterialLists.AddToTail( new SlideMaterialList_t );
-					Q_strcpy( m_SlideMaterialLists[ iList ]->szSlideKeyword, pchKeyword );
+					Q_strncpy( m_SlideMaterialLists[ iList ]->szSlideKeyword, pchKeyword, sizeof( m_SlideMaterialLists[ iList ]->szSlideKeyword ) );
 				}
 
 				// Add material index to this list

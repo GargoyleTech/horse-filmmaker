@@ -37,11 +37,18 @@ struct Program {
 struct ShaderCost { UINT count = 0; double seconds = 0; };
 extern ShaderCost shaderCost;
 
-// Fixed function state that is compiled into a program. A pixel shader that
-// may discard loses early depth writes, so only alpha tested draws get one.
-// NormalOutput replaces the color with the world space normal of the materials
-// that receive ambient occlusion.
-enum : UINT { AlphaTest = 1, Fog = 2, ClipPlanes = 4, NormalOutput = 8 };
+// Fixed-function state baked into a shader. Only alpha-tested draws discard
+// (to keep early depth writes); NormalOutput writes world normals for AO.
+enum : UINT { AlphaTest = 1, Fog = 2, ClipPlanes = 4, NormalOutput = 8, CsmLightmap = 16,
+              CsmVertex = 32, CsmPixel13 = 64, CsmPixel20 = 128,
+              CsmModel = CsmVertex | CsmPixel13 | CsmPixel20 };
+
+// Source's Phong shader uses s15 for AO. Pick a free slot from the actual
+// pixel shader declaration, including on wrinkle and detail permutations.
+inline UINT csmSamplerSlot(UINT mask) {
+    for (int i=15; i>=0; --i) if (!(mask & (1u<<i))) return i;
+    return 16;
+}
 
 // How the phong material finds that normal. It is the only one that reads the
 // occlusion at sampler 15, and the columns of its tangent space are t2 to t4.

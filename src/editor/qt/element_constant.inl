@@ -13,10 +13,8 @@
         try{
             dmx::Document src(dmx::Bytes(before.begin(),before.end()));
             FrustumDelete::Cuts cuts(before);
-            // The native log predicate tests every layer independently. It
-            // treats >2 values as animated, and compares a pair using the
-            // type's native threshold. Never let a packed array masquerade
-            // as a zero-key layer or discard a pending edit invisible to IFM.
+            // Test each layer independently (>2 values = animated, else native threshold).
+            // Guard against packed arrays or pending edits invisible to IFM.
             auto constant=[&](int log)->int{
                 const auto &e=src[log];
                 auto layers=e.find("layers");

@@ -99,13 +99,14 @@ struct cbrushside_t
 	byte			bThin;			// is a thin brush side?
 };
 
-#define NUMSIDES_BOXBRUSH	0xFFFF
+#define NUMSIDES_BOXBRUSH	(-1)
 
 struct cbrush_t
 {
 	int				contents;
-	unsigned short	numsides;
-	unsigned short	firstbrushside;
+	// Keep both BSP offsets and compacted side ranges at full width.
+	int				numsides;
+	int				firstbrushside;
 
 	inline int GetBox() const { return firstbrushside; }
 	inline void SetBox( int boxID )
@@ -136,7 +137,7 @@ struct cleaf_t
 	short			flags : 7;
 	unsigned short	firstleafbrush;
 	unsigned short	numleafbrushes;
-	unsigned short	dispListStart;
+	int				dispListStart; // aggregate references can exceed 65535
 	unsigned short	dispCount;
 };
 
@@ -259,7 +260,9 @@ public:
 		// can preload as required
 		if ( pData )
 		{
+			m_buf.EnsureCapacity( nCount + 1 );
 			m_buf.Put( pData, nCount );
+			m_buf.PutChar( 0 );
 		}
 	}
 
@@ -277,6 +280,7 @@ public:
 			{
 				return NULL;
 			}
+			m_buf.PutChar( 0 );
 		}
 
 		return (T *)m_buf.PeekGet();

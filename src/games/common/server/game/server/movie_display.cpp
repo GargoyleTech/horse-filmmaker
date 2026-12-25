@@ -220,7 +220,10 @@ void CMovieDisplay::SetTransmit( CCheckTransmitInfo *pInfo, bool bAlways )
 	BaseClass::SetTransmit( pInfo, bAlways );
 
 	// Force our screen to be sent too.
-	m_hScreen->SetTransmit( pInfo, bAlways );
+	if ( m_hScreen )
+	{
+		m_hScreen->SetTransmit( pInfo, bAlways );
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -229,8 +232,8 @@ void CMovieDisplay::SetTransmit( CCheckTransmitInfo *pInfo, bool bAlways )
 void CMovieDisplay::Spawn( void )
 {
 	// Move the strings into a networkable form
-	Q_strcpy( m_szMovieFilename.GetForModify(), m_strMovieFilename.ToCStr() );
-	Q_strcpy( m_szGroupName.GetForModify(), m_strGroupName.ToCStr() );
+	Q_strncpy( m_szMovieFilename.GetForModify(), m_strMovieFilename.ToCStr(), 128 );
+	Q_strncpy( m_szGroupName.GetForModify(), m_strGroupName.ToCStr(), 128 );
 
 	Precache();
 
@@ -285,6 +288,9 @@ void CMovieDisplay::OnRestore( void )
 //-----------------------------------------------------------------------------
 void CMovieDisplay::ScreenVisible( bool bVisible )
 {
+	if ( !m_hScreen )
+		return;
+
 	// Set its active state
 	m_hScreen->SetActive( bVisible );
 
@@ -397,7 +403,7 @@ void CMovieDisplay::InputTakeOverAsMaster( inputdata_t &inputdata )
 //-----------------------------------------------------------------------------
 void CMovieDisplay::InputSetDisplayText( inputdata_t &inputdata )
 {
-	Q_strcpy( m_szDisplayText.GetForModify(), inputdata.value.String() );
+	Q_strncpy( m_szDisplayText.GetForModify(), inputdata.value.String(), 128 );
 }
 
 //-----------------------------------------------------------------------------
@@ -478,7 +484,7 @@ void CMovieDisplay::RestoreControlPanels( void )
 
 		CVGuiScreen *pScreen = (CVGuiScreen *)gEntList.FindEntityByClassname( NULL, pScreenClassname );
 
-		while ( ( pScreen && pScreen->GetOwnerEntity() != this ) || Q_strcmp( pScreen->GetPanelName(), pScreenName ) != 0 )
+		while ( pScreen && ( pScreen->GetOwnerEntity() != this || Q_strcmp( pScreen->GetPanelName(), pScreenName ) != 0 ) )
 		{
 			pScreen = (CVGuiScreen *)gEntList.FindEntityByClassname( pScreen, pScreenClassname );
 		}

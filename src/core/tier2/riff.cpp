@@ -310,7 +310,8 @@ void IterateRIFF::ChunkClear( void )
 //-----------------------------------------------------------------------------
 bool IterateRIFF::ChunkAvailable( void )
 {
-	if ( m_chunkSize != -1 && m_chunkSize < 0x10000000 )
+	// a damaged file can have a negative size, ChunkNext would go back and never reach the end
+	if ( m_chunkSize >= 0 && m_chunkSize < 0x10000000 )
 		return true;
 
 	return false;

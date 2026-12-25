@@ -60,11 +60,7 @@
         }
         if(history.isEmpty())history=label;
         if(op==AddGroup){
-            // GenerateUniqueName("Track Group ") over the clip's groups:
-            // the bare prefix counts as 1, a suffix as its atoi value, and
-            // no match keeps the bare prefix. x64 trims names, so the
-            // trimmed prefix is treated as the exact match. StringAfterPrefix
-            // compares case-insensitively.
+            // Unique "Track Group " name (case-insensitive); bare trimmed prefix counts as 1.
             QStringList used;
             for(const auto &g:s.timelineGroups)if(g.parent==parent)used.append(g.name);
             for(const auto &t:s.tracks)if(t.added && parent==clipGuid(s.trackHost.filmId))used.append(t.group);

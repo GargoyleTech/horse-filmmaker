@@ -314,8 +314,7 @@ static bool unpack(const Quaternion &q,float *v){
     float r=fabsf(length-1.f)<1.e-6f?1.f:1.f/sqrtf(length);
     v[0]=q.x*r;v[1]=q.y*r;v[2]=q.z*r;v[3]=q.w*r;return true;
 }
-// Retail AddKeysToPreset stores separate time arrays for each component.
-// Never combine left/right key times or reinterpret these as movie frames.
+// Stores separate time arrays per component; do not merge left/right key times.
 template<class T> static bool append(std::vector<Stream> &streams,CDmElement *item,
         const char *values,const char *times,int kind,const char *prefix=""){
     if(!item->HasAttribute(values) && !item->HasAttribute(times))return true;
@@ -456,8 +455,7 @@ static void pose(CDmePresetGroup *g,CDmePreset *p,void *ctx,QtAnchorValue send,Q
     if(!readValue(anchor,reference) || reference.fields || anchor->GetFileId()!=p->GetFileId())return;
     auto &items=p->GetControlValues();
     if(!items.Count() || !StaticTransformPresets::duplicates(items).empty())return;
-    // Retail can store the anchor separately or reuse the exact selected
-    // element. A different node with the same name is an ambiguous pose.
+    // Match the exact selected element; a different node with the same name is ambiguous.
     std::vector<Value> controls;
     for(int i=0;i<items.Count();++i){
         auto item=items[i];
@@ -523,7 +521,7 @@ static void ReadMountedFaceGroup(const char *path,void *ctx,QtFaceValue send,con
         if(reader.finish)reader.finish(ctx,reader.values,visible);
     });
 }
-// Stock 0x72ccb0 mounts shared camera and light groups from GAME.
+// Mounts shared camera and light groups from GAME.
 void QtReadScenePresets(bool light,void *ctx,QtFaceValue send,const QtMountedReader &reader){
     CDisableUndoScopeGuard scope;
     const char *dir="elements/presets/";

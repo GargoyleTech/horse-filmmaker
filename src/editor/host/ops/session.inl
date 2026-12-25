@@ -28,8 +28,7 @@ static bool QtMapModels(void *shot,const char *map,void *context,
 #include "tier1/KeyValues.h"
 #include "tfitem_host.inl"
 #include "texture_host.inl"
-// Keep the preview bridge independent of the retail element callback. Imported
-// sessions may carry console commands and must not run them during loading.
+// Keep preview bridge independent of element callbacks so loaded sessions don't run console commands.
 static CDmElement *TimelineCommand(CDmeClip *clip){
     auto c=CastElement<CDmeChannelsClip>(clip);
     if(!c || c->m_Channels.Count()!=1)return nullptr;
@@ -49,8 +48,7 @@ static bool TimelineCommandActive(const QtClipRef &ref,int tick,const char *appr
     auto ch=CastElement<CDmeChannelsClip>(clip)->m_Channels[0];
     auto log=ch->GetValueElement<CDmeTypedLog<bool>>("log");
     const DmeTime_t local(tick);
-    // SetCurrentTime clamps to the clip ends in retail. Holding the final
-    // value catches forward seeks that skip the entire two-frame clip.
+    // Hold the final value for forward seeks past the end of the two-frame clip.
     return ch->GetMode()==CM_PLAY && log && clip->GetDuration()>DmeTime_t(0)
         && log->GetValue(clip->ToChildMediaTime(local,true));
 }
@@ -136,14 +134,9 @@ static void ReadWave(const std::string &name){
 #include "sound_host.inl"
 #include "icvar.h"
 #include "tier1/convar.h"
-// CMovieDoc::ResolveRenderSettings (moviedoc.cpp:1436-1471), run on session
-// load (a frame-rate change reopens the session here too) and when the render
-// settings' lightAverage or modelLod is written, added or removed
-// (element_host.inl AccessField and ChangeSchema).
-// Engine defaults are r_lod -1, r_lightaverage 1 and r_portalsopenall 0.
-// Retail also sets mat_motion_blur_strength 6.66666 and mat_motion_blur_percent_of_screen_max
-// 100 here, for a movie blur that no renderer uses (capture.inl accumulates samples instead).
-// They only spoiled the blur of Game Mode, so the game keeps its own values.
+// Applies render settings on session load and lightAverage/modelLod edits.
+// Defaults: r_lod -1, r_lightaverage 1, r_portalsopenall 0.
+// Leaves Game Mode motion blur convars untouched (exports accumulate samples).
 static void ResolveRenderSettings(CDmElement *render){
     if(!render || !g_pCVar)return;
     if(auto cv=g_pCVar->FindVar("r_portalsopenall"))cv->SetValue(1);
@@ -168,9 +161,7 @@ static void ResolveRenderSettings(CDmElement *render){
 #include "script_ik_host.inl"
 static CDmElement *RenderSettings(CDmElement *root);
 static CDmElement *ProgressiveSettings(CDmElement *root);
-// Retail Unk_28bd80 (CMovieDoc::ReloadFromDatabase +0x1bb): the clip's
-// "particleFiles", those of its animation sets, then every film track clip.
-// The client catalog (QtStartupParticles) does the read and precache.
+// Collects particleFiles from the clip, its animation sets, and film track clips.
 static void StartupParticleFiles(CDmeFilmClip *clip,std::set<const void*> &seen,std::set<std::string> &files){
     if(!clip || !seen.insert(clip).second)return;
     auto read=[&](const CDmElement *owner){

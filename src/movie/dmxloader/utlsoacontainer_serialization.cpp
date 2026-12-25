@@ -183,12 +183,16 @@ bool CSOAContainer_Serializable::ContainsValidAttributes( void )
 {
 	if ( ( NumCols() <= 0 ) || ( NumRows() <= 0 ) || ( NumSlices() <= 0 ) )
 		return false;
+	bool bHasAttributes = false;
 	for ( int i = 0; i < MAX_SOA_FIELDS; i++ )
 	{
+		// The types come from the file and are used as an index into a table
+		if ( ( m_nDataType[ i ] < ATTRDATATYPE_NONE ) || ( m_nDataType[ i ] >= ATTRDATATYPE_COUNT ) )
+			return false;
 		if ( m_nDataType[ i ] != ATTRDATATYPE_NONE )
-			return true;
+			bHasAttributes = true;
 	}
-	return false;
+	return bHasAttributes;
 }
 
 

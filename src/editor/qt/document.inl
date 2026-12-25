@@ -11,7 +11,7 @@ class DmxWriter {
     struct Node {int count=0;QByteArray attributes;};
     QMap<QByteArray,int> symbols;
     QByteArray names,headers;
-    int originalSymbols=0;
+    int symbolCount=0;
     QMap<int,QMap<int,int> > insertions;
     QVector<Node> nodes;
 public:
@@ -20,14 +20,23 @@ public:
     QByteArray text(const QByteArray &str){
         auto it=symbols.constFind(str);
         if(it!=symbols.constEnd())return word(it.value());
-        int index=originalSymbols+symbols.size();symbols.insert(str,index);names+=str;names+='\0';return word(index);
+        int index=symbolCount++;symbols.insert(str,index);names+=str;names+='\0';return word(index);
     }
     // Preserve every imported index, including duplicate strings and external
     // references. Append new nodes after the last imported node.
     void import(const dmx::Document &src,const QByteArray &data){
         int start=int(src.header.size())+1;
-        memcpy(&originalSymbols,data.constData()+start,4);
+        memcpy(&symbolCount,data.constData()+start,4);
         names=data.mid(start+4,int(src.tableEnd)-start-4);
+        // Reuse these strings, or every edit appends its own copies to the
+        // saved table. A repeated string keeps its first index.
+        symbols.clear();
+        int index=0;
+        for(qsizetype at=0;at<names.size();++index){
+            const QByteArray str(names.constData()+at);
+            if(!symbols.contains(str))symbols.insert(str,index);
+            at+=str.size()+1;
+        }
         headers=data.mid(int(src.tableEnd)+4,int(src.nodes.size())*24);
         for(auto &e:src.nodes){
             Node n;n.count=int(e.attrs.size());n.attributes=data.mid(int(e.begin)+4,int(e.end-e.begin)-4);
@@ -155,7 +164,7 @@ public:
 #include "duplicate_graph.inl"
     QByteArray encode(QByteArray format="sfm_session 20")const{
         QByteArray bytes("<!-- dmx encoding binary 5 format "+format+" -->\n");bytes+='\0';
-        bytes+=word(originalSymbols+symbols.size())+names+word(nodes.size())+headers;
+        bytes+=word(symbolCount)+names+word(nodes.size())+headers;
         for(const auto &node:nodes)bytes+=word(node.count)+node.attributes;
         return bytes;
     }

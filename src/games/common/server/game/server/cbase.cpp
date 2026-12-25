@@ -123,7 +123,7 @@ CEventAction::CEventAction( const char *ActionData )
 	if (ActionData == NULL)
 		return;
 
-	char szToken[256];
+	char szToken[MAPKEY_MAXLENGTH];
 	
 	char chDelim = VMF_IOPARAM_STRING_DELIMITER;
 	if (!strchr(ActionData, VMF_IOPARAM_STRING_DELIMITER))
@@ -295,14 +295,14 @@ void CBaseEntityOutput::FireOutput(variant_t Value, CBaseEntity *pActivator, CBa
 			{
 				char szBuffer[256];
 				Q_snprintf( szBuffer, sizeof(szBuffer), "(%0.2f) output: (%s,%s) -> (%s,%s,%.1f)(%s)\n", gpGlobals->curtime, pCaller ? STRING(pCaller->m_iClassname) : "NULL", pCaller ? STRING(pCaller->GetEntityName()) : "NULL", STRING(ev->m_iTarget), STRING(ev->m_iTargetInput), ev->m_flDelay, STRING(ev->m_iParameter) );
-				DevMsg( 2, szBuffer );
+				DevMsg( 2, "%s", szBuffer );
 				ADD_DEBUG_HISTORY( HISTORY_ENTITY_IO, szBuffer );
 			}
 			else
 			{
 				char szBuffer[256];
 				Q_snprintf( szBuffer, sizeof(szBuffer), "(%0.2f) output: (%s,%s) -> (%s,%s)(%s)\n", gpGlobals->curtime, pCaller ? STRING(pCaller->m_iClassname) : "NULL", pCaller ? STRING(pCaller->GetEntityName()) : "NULL", STRING(ev->m_iTarget), STRING(ev->m_iTargetInput), STRING(ev->m_iParameter) );
-				DevMsg( 2, szBuffer );
+				DevMsg( 2, "%s", szBuffer );
 				ADD_DEBUG_HISTORY( HISTORY_ENTITY_IO, szBuffer );
 			}
 		}
@@ -324,7 +324,7 @@ void CBaseEntityOutput::FireOutput(variant_t Value, CBaseEntity *pActivator, CBa
 			{
 				char szBuffer[256];
 				Q_snprintf( szBuffer, sizeof(szBuffer), "Removing from action list: (%s,%s) -> (%s,%s)\n", pCaller ? STRING(pCaller->m_iClassname) : "NULL", pCaller ? STRING(pCaller->GetEntityName()) : "NULL", STRING(ev->m_iTarget), STRING(ev->m_iTargetInput));
-				DevMsg( 2, szBuffer );
+				DevMsg( 2, "%s", szBuffer );
 				ADD_DEBUG_HISTORY( HISTORY_ENTITY_IO, szBuffer );
 				bRemove = true;
 			}
@@ -921,6 +921,10 @@ void CEventQueue::ServiceEvents( void )
 	{
 		MDLCACHE_CRITICAL_SECTION();
 
+		// Take the event out of the queue before running it: the inputs it fires can cancel
+		// queued events, and must not be able to delete the one being run.
+		RemoveEvent( pe );
+
 		bool targetFound = false;
 
 		// find the targets
@@ -980,12 +984,10 @@ void CEventQueue::ServiceEvents( void )
 			
 			char szBuffer[256];
 			Q_snprintf( szBuffer, sizeof(szBuffer), "unhandled input: (%s) -> (%s), from (%s,%s); target entity not found\n", STRING(pe->m_iTargetInput), STRING(pe->m_iTarget), pClass, pName );
-			DevMsg( 2, szBuffer );
+			DevMsg( 2, "%s", szBuffer );
 			ADD_DEBUG_HISTORY( HISTORY_ENTITY_IO, szBuffer );
 		}
 
-		// remove the event from the list (remembering that the queue may have been added to)
-		RemoveEvent( pe );
 		delete pe;
 
 		//
@@ -1182,15 +1184,18 @@ int CEventQueue::Restore( IRestore &restore )
 	// clear the event queue
 	Clear();
 
-	// rebuild the event queue by restoring all the queue items
-	EventQueuePrioritizedEvent_t tmpEvent;
-
 	// load the number of items saved
 	if ( !restore.ReadFields( "EventQueue", this, NULL, m_DataMap.dataDesc, m_DataMap.dataNumFields ) )
 		return 0;
 	
+	// rebuild the event queue by restoring all the queue items
 	for ( int i = 0; i < m_iListCount; i++ )
 	{
+		// A fresh event each time: fields that were empty when saved are not in the file
+		EventQueuePrioritizedEvent_t tmpEvent;
+		tmpEvent.m_iTarget = NULL_STRING;
+		tmpEvent.m_iTargetInput = NULL_STRING;
+
 		if ( !restore.ReadFields( "PEvent", &tmpEvent, NULL, tmpEvent.m_DataMap.dataDesc, tmpEvent.m_DataMap.dataNumFields ) )
 			return 0;
 

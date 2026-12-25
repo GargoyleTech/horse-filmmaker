@@ -17,7 +17,6 @@
 #include "shaderapi/ishaderapi.h"
 #include "filesystem.h"
 #include "locald3dtypes.h"
-#include "textureheap.h"
 #include "utlbuffer.h"
 #include "tier0/vprof.h"
 #include "shaderdevicedx8.h"
@@ -209,6 +208,12 @@ IDirect3DBaseTexture* CreateD3DTexture( int width, int height, int nDepth,
 	if ( bAutoMipMap )
 	{
 		usage |= D3DUSAGE_AUTOGENMIPMAP;
+	}
+	// Direct3D 9Ex has no managed textures. A lightmap page is locked whole to change a part of it, so it
+	// has to keep the rest: only a dynamic texture does. Lightmap pages have one level.
+	if ( bManaged && numLevels == 1 && g_ShaderDeviceUsingD3D9Ex )
+	{
+		usage |= D3DUSAGE_DYNAMIC;
 	}
 #ifdef DX_TO_GL_ABSTRACTION
 	{
@@ -412,6 +417,29 @@ static bool s_bInLock = false;
 #endif
 static IDirect3DSurface* s_pStagingLockSurf = NULL;
 
+// Direct3D 9Ex has no managed textures, and most default ones can't be locked: fill this and copy it over.
+// A plain surface has no compressed formats, a texture has all of them. It starts at 4x4, so a smaller
+// size is one of its lower levels.
+static IDirect3DSurface* CreateStagingSurface( IDirect3DSurface* pTarget )
+{
+	D3DSURFACE_DESC desc;
+	if ( !g_ShaderDeviceUsingD3D9Ex || FAILED( pTarget->GetDesc( &desc ) ) )
+		return NULL;
+
+	int nLevel = 0;
+	while ( ( desc.Width << nLevel ) < 4 || ( desc.Height << nLevel ) < 4 )
+		++nLevel;
+
+	IDirect3DTexture* pTexture = NULL;
+	IDirect3DSurface* pSurface = NULL;
+	if ( SUCCEEDED( Dx9Device()->CreateTexture( desc.Width << nLevel, desc.Height << nLevel, nLevel + 1, 0, desc.Format, D3DPOOL_SYSTEMMEM, &pTexture, NULL ) ) )
+	{
+		pTexture->GetSurfaceLevel( nLevel, &pSurface );
+		pTexture->Release();	// the surface keeps it
+	}
+	return pSurface;
+}
+
 bool LockTexture( ShaderAPITextureHandle_t bindId, int copy, IDirect3DBaseTexture* pTexture, int level, 
 	D3DCUBEMAP_FACES cubeFaceID, int xOffset, int yOffset, int width, int height, bool bDiscard,
 	CPixelWriter& writer )
@@ -440,11 +468,10 @@ bool LockTexture( ShaderAPITextureHandle_t bindId, int copy, IDirect3DBaseTextur
 	RECORD_INT( flags );
 
 	hr = pSurf->LockRect( &s_LockedRect, &s_LockedSrcRect, flags );
-	if ( FAILED( hr ) && g_ShaderDeviceUsingD3D9Ex )
+	if ( FAILED( hr ) )
 	{
-		D3DSURFACE_DESC desc;
-		if ( SUCCEEDED( pSurf->GetDesc( &desc ) ) &&
-			 SUCCEEDED( Dx9Device()->CreateOffscreenPlainSurface( desc.Width, desc.Height, desc.Format, D3DPOOL_SYSTEMMEM, &s_pStagingLockSurf, NULL ) ) )
+		s_pStagingLockSurf = CreateStagingSurface( pSurf );
+		if ( s_pStagingLockSurf )
 		{
 			hr = s_pStagingLockSurf->LockRect( &s_LockedRect, &s_LockedSrcRect, D3DLOCK_NOSYSLOCK );
 			if ( FAILED( hr ) )
@@ -606,11 +633,8 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 	IDirect3DSurface* pSysSurf = NULL;
 	if ( FAILED( pTextureLevel->LockRect( &lockedRect, &srcRect, D3DLOCK_NOSYSLOCK ) ) )
 	{
-		D3DSURFACE_DESC desc;
-		if ( !g_ShaderDeviceUsingD3D9Ex ||
-			 FAILED( pTextureLevel->GetDesc( &desc ) ) ||
-			 FAILED( Dx9Device()->CreateOffscreenPlainSurface( desc.Width, desc.Height, desc.Format, D3DPOOL_SYSTEMMEM, &pSysSurf, NULL ) ) ||
-			 FAILED( pSysSurf->LockRect( &lockedRect, &srcRect, D3DLOCK_NOSYSLOCK ) ) )
+		pSysSurf = CreateStagingSurface( pTextureLevel );
+		if ( !pSysSurf || FAILED( pSysSurf->LockRect( &lockedRect, &srcRect, D3DLOCK_NOSYSLOCK ) ) )
 		{
 			if ( pSysSurf )
 				pSysSurf->Release();

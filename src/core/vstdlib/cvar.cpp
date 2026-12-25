@@ -836,6 +836,7 @@ void CCvar::DisplayQueuedMessages( )
 
 	Color clr;
 	int nStringLength;
+	CUtlMemory< char > text;
 	while( m_TempConsoleBuffer.IsValid() )
 	{
 		int nType = m_TempConsoleBuffer.GetChar();
@@ -844,21 +845,22 @@ void CCvar::DisplayQueuedMessages( )
 			clr.SetRawColor( m_TempConsoleBuffer.GetInt() );
 		}
 		nStringLength = m_TempConsoleBuffer.PeekStringLength();
-		char* pTemp = (char*)stackalloc( nStringLength + 1 );
-		m_TempConsoleBuffer.GetString( pTemp );
+		text.EnsureCapacity( nStringLength + 1 );
+		char* pTemp = text.Base();
+		m_TempConsoleBuffer.GetString( pTemp, text.NumAllocated() );
 
 		switch( nType )
 		{
 		case CONSOLE_COLOR_PRINT:
-			ConsoleColorPrintf( clr, pTemp );
+			ConsoleColorPrintf( clr, "%s", pTemp );
 			break;
 
 		case CONSOLE_PRINT:
-			ConsolePrintf( pTemp );
+			ConsolePrintf( "%s", pTemp );
 			break;
 
 		case CONSOLE_DPRINT:
-			ConsoleDPrintf( pTemp );
+			ConsoleDPrintf( "%s", pTemp );
 			break;
 		}
 	}

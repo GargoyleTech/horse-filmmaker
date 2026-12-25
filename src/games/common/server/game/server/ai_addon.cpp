@@ -329,7 +329,10 @@ bool CAI_AddOn::Attach( CAI_BaseNPC *pHost )
 	if ( pPhysReplacement )
 	{
 		CBasePlayer *pPlayer = UTIL_GetLocalPlayer();
-		pPlayer->ForceDropOfCarriedPhysObjects( pPhysReplacement );
+		if ( pPlayer )
+		{
+			pPlayer->ForceDropOfCarriedPhysObjects( pPhysReplacement );
+		}
 
 		pPhysReplacement->AddEffects( EF_NODRAW );
 

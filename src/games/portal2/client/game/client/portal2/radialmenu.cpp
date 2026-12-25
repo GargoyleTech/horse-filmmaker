@@ -1870,7 +1870,7 @@ void OpenRadialMenu( const char *lpszTargetClassification, EHANDLE hTargetEntity
 		}
 	}
 
-	V_snprintf( s_radialMenuName[ nSlot ], sizeof( s_radialMenuName[ nSlot ] ), pchTarget );
+	V_snprintf( s_radialMenuName[ nSlot ], sizeof( s_radialMenuName[ nSlot ] ), "%s", pchTarget );
 	pRadialMenu->SetData( menuKey );
 
 	pRadialMenu->SetRadialType( menuType );

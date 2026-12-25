@@ -16,7 +16,6 @@
 #elif OSX
 	#include <Carbon/Carbon.h>
 #endif
-#include "appframework/ilaunchermgr.h"
 #include <vgui_controls/panel.h>
 #include <vgui_controls/editablepanel.h>
 #include <matsys_controls/matsyscontrols.h>
@@ -95,7 +94,6 @@
 #include "toolframework/itoolframework.h"
 #include "screen.h"
 #include "filesystem/iqueuedloader.h"
-#include "loadscreenupdate.h"
 
 
 #include "vgui_askconnectpanel.h"
@@ -656,7 +654,6 @@ public:
 
 	void PauseNonInteractiveProgress( bool bPause )
 	{
-		PauseLoadingUpdates( bPause );
 	}
 
 private:

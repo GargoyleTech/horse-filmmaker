@@ -61,7 +61,8 @@ static SQInteger base_getconsttable(HSQUIRRELVM v)
 
 static SQInteger base_setroottable(HSQUIRRELVM v)
 {
-	SQObjectPtr &o=stack_get(v,2);
+	SQObjectPtr o=stack_get(v,2);
+	if(!sq_istable(o)) return sq_throwerror(v,_SC("invalid type, expected table"));
 	if(SQ_FAILED(sq_setroottable(v))) return SQ_ERROR;
 	v->Push(o);
 	return 1;
@@ -69,7 +70,7 @@ static SQInteger base_setroottable(HSQUIRRELVM v)
 
 static SQInteger base_setconsttable(HSQUIRRELVM v)
 {
-	SQObjectPtr &o=stack_get(v,2);
+	SQObjectPtr o=stack_get(v,2);
 	if(SQ_FAILED(sq_setconsttable(v))) return SQ_ERROR;
 	v->Push(o);
 	return 1;
@@ -192,6 +193,7 @@ static SQInteger base_compilestring(HSQUIRRELVM v)
 static SQInteger base_newthread(HSQUIRRELVM v)
 {
 	SQObjectPtr &func = stack_get(v,2);
+	if(type(func) != OT_CLOSURE) return sq_throwerror(v,_SC("a thread needs a script function"));
 	SQInteger stksize = (_funcproto(_closure(func)->_function)->_stacksize << 1) +2;
 	HSQUIRRELVM newv = sq_newthread(v, (stksize < MIN_STACK_OVERHEAD + 2)? MIN_STACK_OVERHEAD + 2 : stksize);
 	sq_move(newv,v,-2);
@@ -203,10 +205,15 @@ static SQInteger base_suspend(HSQUIRRELVM v)
 	return sq_suspendvm(v);
 }
 
+// The size in bytes has to fit into an int
+#define VALID_ARRAY_SIZE(n) ((n) >= 0 && (n) <= 0x7fffffff / (SQInteger)sizeof(SQObjectPtr))
+
 static SQInteger base_array(HSQUIRRELVM v)
 {
 	SQArray *a;
 	SQObject &size = stack_get(v,2);
+	if(!VALID_ARRAY_SIZE(tointeger(size)))
+		return sq_throwerror(v, _SC("invalid array size"));
 	if(sq_gettop(v) > 2) {
 		a = SQArray::Create(_ss(v),0);
 		a->Resize(tointeger(size),stack_get(v,3));
@@ -467,6 +474,8 @@ static SQInteger array_resize(HSQUIRRELVM v)
 	SQObject &nsize = stack_get(v, 2);
 	SQObjectPtr fill;
 	if(sq_isnumeric(nsize)) {
+		if(!VALID_ARRAY_SIZE(tointeger(nsize)))
+			return sq_throwerror(v, _SC("invalid array size"));
 		if(sq_gettop(v) > 2)
 			fill = stack_get(v, 3);
 		_array(o)->Resize(tointeger(nsize),fill);
@@ -479,6 +488,7 @@ static SQInteger array_resize(HSQUIRRELVM v)
 //QSORT ala Sedgewick
 bool _qsort_compare(HSQUIRRELVM v,SQObjectPtr &arr,SQObjectPtr &a,SQObjectPtr &b,SQInteger func,SQInteger &ret)
 {
+	const SQInteger size = _array(arr)->Size();
 	if(func < 0) {
 		if(!v->ObjCmp(a,b,ret)) return false;
 	}
@@ -493,9 +503,13 @@ bool _qsort_compare(HSQUIRRELVM v,SQObjectPtr &arr,SQObjectPtr &a,SQObjectPtr &b
 				v->Raise_Error(_SC("compare func failed"));
 			return false;
 		}
-		sq_getinteger(v, -1, &ret);
+		SQBool greater;
+		if(SQ_FAILED(sq_getinteger(v, -1, &ret))) ret = SQ_SUCCEEDED(sq_getbool(v, -1, &greater)) && greater;
 		sq_settop(v, top);
-		return true;
+	}
+	if(_array(arr)->Size() != size) {
+		v->Raise_Error(_SC("the array was changed while it was sorted"));
+		return false;
 	}
 	return true;
 }
@@ -505,7 +519,7 @@ bool _qsort(HSQUIRRELVM v,SQObjectPtr &arr, SQInteger l, SQInteger r,SQInteger f
 	SQInteger i, j;
 	SQArray *a=_array(arr);
 	SQObjectPtr pivot,t;
-	if( l < r ){
+	while( l < r ){
 		pivot = a->_values[l];
 		i = l; j = r+1;
 		while(1){
@@ -518,10 +532,7 @@ bool _qsort(HSQUIRRELVM v,SQObjectPtr &arr, SQInteger l, SQInteger r,SQInteger f
 			} while( ret <= 0);
 			do {
 				--j;
-				if ( j < 0 ) {
-					v->Raise_Error( _SC("Invalid qsort, probably compare function defect") ); 
-					return false; 
-				}
+				if(j == l) break; //the pivot itself, even if the compare function says otherwise
 				if(!_qsort_compare(v,arr,a->_values[j],pivot,func,ret))
 					return false;
 			}
@@ -530,8 +541,15 @@ bool _qsort(HSQUIRRELVM v,SQObjectPtr &arr, SQInteger l, SQInteger r,SQInteger f
 			t = a->_values[i]; a->_values[i] = a->_values[j]; a->_values[j] = t;
 		}
 		t = a->_values[l]; a->_values[l] = a->_values[j]; a->_values[j] = t;
-		if(!_qsort( v, arr, l, j-1,func)) return false;
-		if(!_qsort( v, arr, j+1, r,func)) return false;
+		//only the smaller part in another call
+		if(j - l < r - j) {
+			if(!_qsort( v, arr, l, j-1,func)) return false;
+			l = j+1;
+		}
+		else {
+			if(!_qsort( v, arr, j+1, r,func)) return false;
+			r = j-1;
+		}
 	}
 	return true;
 }
@@ -539,10 +557,9 @@ bool _qsort(HSQUIRRELVM v,SQObjectPtr &arr, SQInteger l, SQInteger r,SQInteger f
 static SQInteger array_sort(HSQUIRRELVM v)
 {
 	SQInteger func = -1;
-	SQObjectPtr &o = stack_get(v,1);
-	SQObject &funcobj = stack_get(v,2);
+	SQObjectPtr o = stack_get(v,1);
 	if(_array(o)->Size() > 1) {
-		if(type(funcobj) == OT_CLOSURE || type(funcobj) == OT_NATIVECLOSURE) func = 2;
+		if(sq_gettop(v) > 1 && (type(stack_get(v,2)) == OT_CLOSURE || type(stack_get(v,2)) == OT_NATIVECLOSURE)) func = 2;
 		if(!_qsort(v, o, 0, _array(o)->Size()-1, func))
 			return SQ_ERROR;
 
@@ -558,7 +575,7 @@ static SQInteger array_slice(HSQUIRRELVM v)
 	if(sidx < 0)sidx = alen + sidx;
 	if(eidx < 0)eidx = alen + eidx;
 	if(eidx < sidx)return sq_throwerror(v,_SC("wrong indexes"));
-	if(eidx > alen)return sq_throwerror(v,_SC("slice out of range"));
+	if(eidx > alen || sidx < 0)return sq_throwerror(v,_SC("slice out of range"));
 	SQArray *arr=SQArray::Create(_ss(v),eidx-sidx);
 	SQObjectPtr t;
 	SQInteger count=0;
@@ -600,7 +617,7 @@ static SQInteger string_slice(HSQUIRRELVM v)
 	if(sidx < 0)sidx = slen + sidx;
 	if(eidx < 0)eidx = slen + eidx;
 	if(eidx < sidx)	return sq_throwerror(v,_SC("wrong indexes"));
-	if(eidx > slen)	return sq_throwerror(v,_SC("slice out of range"));
+	if(eidx > slen || sidx < 0)	return sq_throwerror(v,_SC("slice out of range"));
 	v->Push(SQString::Create(_ss(v),&_stringval(o)[sidx],eidx-sidx));
 	return 1;
 }
@@ -676,6 +693,7 @@ static SQInteger _closure_acall(HSQUIRRELVM v,SQBool raiseerror)
 {
 	SQArray *aparams=_array(stack_get(v,2));
 	SQInteger nparams=aparams->Size();
+	sq_reservestack(v,nparams + MIN_STACK_OVERHEAD);
 	v->Push(stack_get(v,1));
 	for(SQInteger i=0;i<nparams;i++)v->Push(aparams->_values[i]);
 	return SQ_SUCCEEDED(sq_call(v,nparams,SQTrue,raiseerror))?1:SQ_ERROR;
@@ -776,6 +794,7 @@ static SQInteger thread_call(HSQUIRRELVM v)
 	SQObjectPtr o = stack_get(v,1);
 	if(type(o) == OT_THREAD) {
 		SQInteger nparams = sq_gettop(v);
+		sq_reservestack(_thread(o),nparams + MIN_STACK_OVERHEAD);
 		_thread(o)->Push(_thread(o)->_roottable);
 		for(SQInteger i = 2; i<(nparams+1); i++)
 			sq_move(_thread(o),v,i);

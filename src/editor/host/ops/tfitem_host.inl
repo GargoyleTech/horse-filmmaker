@@ -1,5 +1,4 @@
-// Retail dialogs_qt/tf2items.cpp and tf2items_build.cpp. Resolve each
-// field independently, searching inherited prefabs depth first, in order.
+// Resolves each field independently across inherited prefabs depth-first, in order.
 namespace TFSchema {
 static KeyValues *find(KeyValues *item,const char *key,KeyValues *prefabs,
                        std::set<KeyValues*> &seen,int depth){

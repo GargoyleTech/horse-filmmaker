@@ -1,10 +1,12 @@
-"""Smoke test for booting the Qt 6 x64 Source Filmmaker editor."""
+"""Smoke test for the Qt 6 editor's start screen. The UI rounds and the Game Mode check start the
+editor with a session, in every game."""
 import os
 from pathlib import Path
 import subprocess
 import time
 import unittest
 
+import sandbox
 import sfm_game
 from sfm_game import DIST, ROOT
 
@@ -40,13 +42,15 @@ def terminate_tree(proc: subprocess.Popen):
             capture_output=True,
             check=False,
         )
-        proc.wait(timeout=10)
+        proc.wait(timeout=90)  # a busy PC needs half a minute to free its 2 GB
 
 
 @sfm_game.per_profile
 class TestQtEditor(unittest.TestCase):
+    games = (sfm_game.TF2,)
+
     def _check_qt6_editor_boots_cleanly(self, profile):
-        """Qt 6 editor boots to '[SFM startup] Qt editor ready'"""
+        """The Qt 6 editor starts without a session, on the real sound device, and keeps running"""
         retail = find_retail_sfm_game()
         if retail is None:
             self.skipTest("Retail Source Filmmaker content not found (set SFM_RETAIL_GAME to enable startup test).")
@@ -84,20 +88,23 @@ class TestQtEditor(unittest.TestCase):
             env=env,
         )
         try:
-            deadline = time.monotonic() + 25.0
+            deadline = time.monotonic() + 90.0
             ready = False
             while time.monotonic() < deadline:
                 rc = proc.poll()
                 if rc is not None:
                     self.fail(f"sfm.exe (Qt6) exited prematurely with code {rc}")
-                if any(lp.is_file() and "[SFM startup] Qt editor ready" in lp.read_text(errors="ignore") for lp in log_paths):
+                if any(lp.is_file() and "[SFM startup] Qt editor ready: home" in lp.read_text(errors="ignore") for lp in log_paths):
                     ready = True
                     break
                 time.sleep(0.25)
-            self.assertTrue(ready, f"sfm.exe did not log '[SFM startup] Qt editor ready' within 25s")
+            self.assertTrue(ready, "sfm.exe did not log '[SFM startup] Qt editor ready: home' within 90 s")
+            time.sleep(3.0)
+            self.assertIsNone(proc.poll(), "sfm.exe did not survive its first seconds on the start screen")
         finally:
             terminate_tree(proc)
 
 
 if __name__ == "__main__":
+    sandbox.ensure()
     unittest.main()

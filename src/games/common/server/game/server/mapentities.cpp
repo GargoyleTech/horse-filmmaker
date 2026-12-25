@@ -121,25 +121,38 @@ static int __cdecl CompareSpawnOrder(HierarchicalSpawn_t *pEnt1, HierarchicalSpa
 //-----------------------------------------------------------------------------
 // Computes the hierarchical depth of the entities to spawn..
 //-----------------------------------------------------------------------------
-static int ComputeSpawnHierarchyDepth_r( CBaseEntity *pEntity )
+static int GetSpawnHierarchyDepth( CBaseEntity *pEntity )
 {
-	if ( !pEntity )
-		return 1;
-
-	if (pEntity->m_iParent == NULL_STRING)
-		return 1;
-
-	CBaseEntity *pParent = gEntList.FindEntityByName( NULL, ExtractParentName(pEntity->m_iParent) );
-	if (!pParent)
-		return 1;
-	
-	if (pParent == pEntity)
+	int nDepth = 1;
+	CBaseEntity *pCurrent = pEntity;
+	while ( pCurrent->m_iParent != NULL_STRING )
 	{
-		Warning( "LEVEL DESIGN ERROR: Entity %s is parented to itself!\n", pEntity->GetDebugName() );
-		return 1;
+		CBaseEntity *pParent = gEntList.FindEntityByName( NULL, ExtractParentName(pCurrent->m_iParent) );
+		if (!pParent)
+			break;
+
+		if (pParent == pCurrent)
+		{
+			Warning( "LEVEL DESIGN ERROR: Entity %s is parented to itself!\n", pCurrent->GetDebugName() );
+			break;
+		}
+
+		if ( nDepth < NUM_ENT_ENTRIES )
+		{
+			nDepth++;
+			pCurrent = pParent;
+			continue;
+		}
+
+		// We've visited more entities than can exist, so the parents form a loop.
+		// Break it here, SetParent can't handle one either, and start over to get the right depth.
+		Warning( "LEVEL DESIGN ERROR: Entity %s is parented to %s in a loop, ignoring its parent!\n", pCurrent->GetDebugName(), pParent->GetDebugName() );
+		pCurrent->m_iParent = NULL_STRING;
+		nDepth = 1;
+		pCurrent = pEntity;
 	}
 
-	return 1 + ComputeSpawnHierarchyDepth_r( pParent );
+	return nDepth;
 }
 
 static void ComputeSpawnHierarchyDepth( int nEntities, HierarchicalSpawn_t *pSpawnList )
@@ -153,7 +166,7 @@ static void ComputeSpawnHierarchyDepth( int nEntities, HierarchicalSpawn_t *pSpa
 		CBaseEntity *pEntity = pSpawnList[nEntity].m_pEntity;
 		if (pEntity && !pEntity->IsDormant())
 		{
-			pSpawnList[nEntity].m_nDepth = ComputeSpawnHierarchyDepth_r( pEntity );
+			pSpawnList[nEntity].m_nDepth = GetSpawnHierarchyDepth( pEntity );
 		}
 		else
 		{
@@ -250,11 +263,11 @@ void SpawnAllEntities( int nEntities, HierarchicalSpawn_t *pSpawnList, bool bAct
 		VPROF( "MapEntity_ParseAllEntities_Spawn");
 		CBaseEntity *pEntity = pSpawnList[nEntity].m_pEntity;
 
-		if ( pSpawnList[nEntity].m_pDeferredParent )
+		CBaseEntity *pParent = pSpawnList[nEntity].m_pDeferredParent;
+		if ( pEntity && pParent && !pParent->IsMarkedForDeletion() )
 		{
 			// UNDONE: Promote this up to the root of this function?
 			MDLCACHE_CRITICAL_SECTION();
-			CBaseEntity *pParent = pSpawnList[nEntity].m_pDeferredParent;
 			int iAttachment = -1;
 			CBaseAnimating *pAnim = pParent->GetBaseAnimating();
 			if ( pAnim )
@@ -275,6 +288,12 @@ void SpawnAllEntities( int nEntities, HierarchicalSpawn_t *pSpawnList, bool bAct
 					if ( pSpawnList[i].m_pEntity && pSpawnList[i].m_pEntity->IsMarkedForDeletion() )
 					{
 						pSpawnList[i].m_pEntity = NULL;
+					}
+
+					// same for the parent of an entity that hasn't been spawned yet
+					if ( pSpawnList[i].m_pDeferredParent && pSpawnList[i].m_pDeferredParent->IsMarkedForDeletion() )
+					{
+						pSpawnList[i].m_pDeferredParent = NULL;
 					}
 				}
 				// Spawn failed.
@@ -307,19 +326,11 @@ void SpawnAllEntities( int nEntities, HierarchicalSpawn_t *pSpawnList, bool bAct
 // CMapEntitySpawner implementation.
 // --------------------------------------------------------------------------------------------------- //
 
-CMapEntitySpawner::CMapEntitySpawner()
+CMapEntitySpawner::CMapEntitySpawner() : m_bFoundryMode( false )
 {
-	m_nEntities = 0;
-	m_pSpawnMapData = new HierarchicalSpawnMapData_t[NUM_ENT_ENTRIES];
-	m_pSpawnList = new HierarchicalSpawn_t[NUM_ENT_ENTRIES];
-	m_bFoundryMode = false;
 }
 
-CMapEntitySpawner::~CMapEntitySpawner()
-{
-	delete [] m_pSpawnMapData;
-	delete [] m_pSpawnList;
-}
+CMapEntitySpawner::~CMapEntitySpawner() = default;
 
 void CMapEntitySpawner::AddEntity( CBaseEntity *pEntity, const char *pCurMapData, int iMapDataLength )
 {
@@ -395,14 +406,12 @@ void CMapEntitySpawner::AddEntity( CBaseEntity *pEntity, const char *pCurMapData
 	else
 	{
 		// Queue up this entity for spawning
-		m_pSpawnList[m_nEntities].m_pEntity = pEntity;
-		m_pSpawnList[m_nEntities].m_nDepth = 0;
-		m_pSpawnList[m_nEntities].m_pDeferredParentAttachment = NULL;
-		m_pSpawnList[m_nEntities].m_pDeferredParent = NULL;
+		HierarchicalSpawn_t spawn = {};
+		spawn.m_pEntity = pEntity;
+		m_SpawnList.AddToTail( spawn );
 
-		m_pSpawnMapData[m_nEntities].m_pMapData = pCurMapData;
-		m_pSpawnMapData[m_nEntities].m_iMapDataLength = iMapDataLength;
-		m_nEntities++;
+		HierarchicalSpawnMapData_t data = { pCurMapData, iMapDataLength };
+		m_SpawnMapData.AddToTail( data );
 	}
 }
 
@@ -460,43 +469,45 @@ void CMapEntitySpawner::HandleTemplates()
 	if( m_PointTemplates.Count() == 0 )
 		return;
 
-	CBaseEntity **pSpawnedEntities = (CBaseEntity **)stackalloc( sizeof(CBaseEntity *) * m_nEntities );
-	for( int i = 0; i != m_nEntities; ++i )
+	PurgeRemovedEntities();
+	CUtlVector< CBaseEntity* > spawnedEntities;
+	spawnedEntities.SetCount( m_SpawnList.Count() );
+	for( int i = 0; i != m_SpawnList.Count(); ++i )
 	{
-		pSpawnedEntities[i] = m_pSpawnList[i].m_pEntity;
+		spawnedEntities[i] = m_SpawnList[i].m_pEntity;
 	}
 
-	PurgeRemovedEntities();
-	MapEntity_ParseAllEntites_SpawnTemplates( m_PointTemplates.Base(), m_PointTemplates.Count(), pSpawnedEntities, m_pSpawnMapData, m_nEntities );
+	MapEntity_ParseAllEntites_SpawnTemplates( m_PointTemplates.Base(), m_PointTemplates.Count(), spawnedEntities.Base(), m_SpawnMapData.Base(), m_SpawnList.Count() );
 
 	//copy the entity list back since some entities may have been removed and nulled out
-	for( int i = 0; i != m_nEntities; ++i )
+	for( int i = 0; i != m_SpawnList.Count(); ++i )
 	{
-		m_pSpawnList[i].m_pEntity = pSpawnedEntities[i]; 
+		m_SpawnList[i].m_pEntity = spawnedEntities[i];
 	}
 }
 
 
 void CMapEntitySpawner::SpawnAndActivate( bool bActivateEntities )
 {
-	SpawnHierarchicalList( m_nEntities, m_pSpawnList, bActivateEntities );
+	if ( m_SpawnList.Count() )
+		SpawnHierarchicalList( m_SpawnList.Count(), m_SpawnList.Base(), bActivateEntities );
 }
 
 void CMapEntitySpawner::PurgeRemovedEntities()
 {
 	// Walk through spawn list and NULL out any soon-to-be-stale pointers
-	for ( int i = 0; i < m_nEntities; ++ i )
+	for ( int i = 0; i < m_SpawnList.Count(); ++ i )
 	{
-		if ( m_pSpawnList[i].m_pEntity && m_pSpawnList[i].m_pEntity->IsMarkedForDeletion() )
+		if ( m_SpawnList[i].m_pEntity && m_SpawnList[i].m_pEntity->IsMarkedForDeletion() )
 		{
 #ifdef _DEBUG
 			// Catch a specific error that bit us
-			if ( dynamic_cast< CGameRulesProxy * >( m_pSpawnList[i].m_pEntity ) != NULL )
+			if ( dynamic_cast< CGameRulesProxy * >( m_SpawnList[i].m_pEntity ) != NULL )
 			{
 				Warning( "Map-placed game rules entity is being deleted; does the map contain more than one?\n" );
 			}
 #endif
-			m_pSpawnList[i].m_pEntity = NULL;
+			m_SpawnList[i].m_pEntity = NULL;
 		}
 	}
 

@@ -37,6 +37,7 @@
 #include "testscriptmgr.h"
 #include "cvar.h"
 #include "mapreslistgenerator.h"
+#include "modelloader.h"
 #include "filesystem/iqueuedloader.h"
 #include "tier0/etwprof.h"
 
@@ -44,6 +45,7 @@
 #include "tier0/memdbgon.h"
 
 extern bool		g_bAbortServerSet;
+extern void		SV_EndMapAccess();
 #ifndef DEDICATED
 extern ConVar	reload_materials;
 #endif
@@ -129,6 +131,16 @@ void HostState_RunGameInit()
 	g_ServerGlobalVariables.bMapLoadFailed = false;
 }
 
+// The server and saved games keep MAX_MAP_NAME characters of a map name
+static bool IsMapNameTooLong( char const *pMapName )
+{
+	if ( Q_strlen( pMapName ) < MAX_MAP_NAME )
+		return false;
+
+	Warning( "map load failed: the map name %s is longer than %d characters\n", pMapName, MAX_MAP_NAME - 1 );
+	return true;
+}
+
 //-----------------------------------------------------------------------------
 // start a new game as soon as possible
 //-----------------------------------------------------------------------------
@@ -136,6 +148,11 @@ void HostState_NewGame( char const *pMapName, bool remember_location, bool backg
 {
 	char szMapName[_MAX_PATH];
 	Q_StripExtension( pMapName, szMapName, sizeof(szMapName) );
+	if ( IsMapNameTooLong( szMapName ) )
+	{
+		SCR_EndLoadingPlaque();
+		return;
+	}
 	Q_strncpy( g_HostState.m_levelName, szMapName, sizeof( g_HostState.m_levelName ) );
 
 	g_HostState.m_landmarkName[0] = 0;
@@ -186,6 +203,9 @@ void HostState_LoadGame( char const *pSaveFileName, bool remember_location, bool
 // change level (single player style - smooth transition)
 void HostState_ChangeLevelSP( char const *pNewLevel, char const *pLandmarkName )
 {
+	if ( IsMapNameTooLong( pNewLevel ) )
+		return;
+
 	Q_strncpy( g_HostState.m_levelName, pNewLevel, sizeof( g_HostState.m_levelName ) );
 	Q_strncpy( g_HostState.m_landmarkName, pLandmarkName, sizeof( g_HostState.m_landmarkName ) );
 	g_HostState.SetNextState( HS_CHANGE_LEVEL_SP );
@@ -194,6 +214,9 @@ void HostState_ChangeLevelSP( char const *pNewLevel, char const *pLandmarkName )
 // change level (multiplayer style - respawn all connected clients)
 void HostState_ChangeLevelMP( char const *pNewLevel, char const *pLandmarkName )
 {
+	if ( IsMapNameTooLong( pNewLevel ) )
+		return;
+
 	Steam3Server().NotifyOfLevelChange();
 
 	Q_strncpy( g_HostState.m_levelName, pNewLevel, sizeof( g_HostState.m_levelName ) );
@@ -677,6 +700,8 @@ void CHostState::FrameUpdate( float time )
 
 	if ( setjmp (host_abortserver) )
 	{
+		SV_EndMapAccess();
+		modelloader->Map_AbortLoad();
 		Init();
 		return;
 	}

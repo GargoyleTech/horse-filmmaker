@@ -123,10 +123,7 @@ protected:
                     }
                 }
                 m_userView=true;QToolTip::hideText();update();
-                // CQChannelGraphWidget 0xe4500 returns the cursor to the last
-                // point after a zoom step so the drag is not limited by the
-                // screen edge. Only a real mouse is warped; pens and touch
-                // report absolute positions and would fight the warp.
+                // Warp real mouse back after zoom steps (pens/touch are absolute).
                 if(zoom && e->source()==Qt::MouseEventNotSynthesized &&
                    e->pointerType()==QPointingDevice::PointerType::Generic){
                     m_pointer=QPointF(m_pointer.toPoint());

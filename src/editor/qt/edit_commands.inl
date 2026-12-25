@@ -1,6 +1,4 @@
-// Retail CQSFMMainWindow::CreateEditMenu_a8730 and SendKey_a0830.
-// Keep the panel that owned focus before the popup stole it. Call the
-// panel's operation directly so a shortcut cannot recursively open itself.
+// Remember focus before menu popup; call panel ops directly to avoid shortcut recursion.
 QPointer<QWidget> lastEditFocus,menuEditFocus;
 QAction *editCommands[4]={};
 bool editPopup=false;
@@ -43,9 +41,7 @@ bool routeEdit(int op,bool execute){
     QWidget *focus=editTarget();
     if(auto spin=qobject_cast<QAbstractSpinBox*>(focus))focus=spin->findChild<QLineEdit*>();
     if(auto combo=qobject_cast<QComboBox*>(focus))focus=combo->lineEdit();
-    // Retail OnUndo/OnRedo (sfm_controller_r1.cpp:31-39) always run the document
-    // undo. Ctrl+Z typed inside a field still reaches the field itself through
-    // its ShortcutOverride; only Cut/Copy/Paste/Delete route to a text widget.
+    // Undo/Redo always target the document; only Cut/Copy/Paste/Delete route to text widgets.
     if(op<4){
         if(auto line=qobject_cast<QLineEdit*>(focus))return textEditCommand(line,op,execute);
         if(auto plain=qobject_cast<QPlainTextEdit*>(focus))return textEditCommand(plain,op,execute);
@@ -64,10 +60,7 @@ bool routeEdit(int op,bool execute){
     return treeMenuCommand(focus,op,execute) || clipMenuCommand(focus,op,execute) || graphMenuCommand(focus,op,execute) ||
         panelKeyCommand(focus,op,execute);
 }
-// Retail SendKey_a0830 sends Ctrl+X/C/V or Delete to the focus widget, which
-// reaches that panel's own shortcuts (Storyboard Delete, clip bin, particle
-// tool). Find the same enabled command without synthesizing input. Panels
-// with dedicated routing above never fall through to their raw shortcuts.
+// Route Cut/Copy/Paste/Delete to the focus panel's matching enabled command.
 bool panelKeyCommand(QWidget *focus,int op,bool execute){
     auto inside=[focus](QWidget *w){return w && (w==focus || w->isAncestorOf(focus));};
     if(inside(timeline) || inside(browserContainer) || inside(sets) || focus==sets->focusProxy() || inside(elements) ||
@@ -145,9 +138,7 @@ void installEditCommands(QMenu *edit,SharedMenus::Host &host){
         refreshEditMenu();
         undoClipAction->setEnabled(routeEdit(4,false));
         redoClipAction->setEnabled(routeEdit(5,false));
-        // Retail mainwindow_edit_r14.cpp OnAboutToShowEditMenu enables only
-        // Undo/Redo; Cut/Copy/Paste/Delete stay clickable and do nothing
-        // when routeEdit finds no target.
+        // Only Undo/Redo reflect history state; Cut/Copy/Paste/Delete stay enabled.
         for(auto a:editCommands)a->setEnabled(true);
     });
     connect(edit,&QMenu::aboutToHide,this,[this,edit]{

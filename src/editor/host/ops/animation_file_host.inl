@@ -33,8 +33,25 @@ struct ReadAnimationData {
         for(int i=0;i<4;++i){double d=v[i]-sign*q[i];error+=d*d;}
         return error<=2.5e-9;
     }
+    // Key times and values are separate arrays in the file, and the log reads
+    // a value for every time without checking.
+    template<typename T> static bool complete(CDmeTypedLog<T> *log){
+        for(int i=0;i<log->GetNumLayers();++i){
+            auto layer=CastElement<CDmeTypedLogLayer<T>>(static_cast<CDmeLog*>(log)->GetLayer(i));
+            if(!layer)return false;
+            const int n=layer->GetKeyCount();
+            if(!n)continue;
+            if(!layer->IsCompressed()){
+                if(CDmrArrayConst<T>(layer,"values").Count()<n)return false;
+            }else if constexpr(!std::is_same<T,float>::value){
+                auto packed=layer->GetAttribute("compressed");
+                if(!CheckTransformStream(packed->GetValue<CUtlBinaryBlock>(),n))return false;
+            }
+        }
+        return true;
+    }
     template<typename T> bool read(CDmeChannelsClip *clip,CDmeChannel *ch,CDmeTypedLog<T> *log){
-        if(!log || log->GetNumLayers()<1 || remaining<=0)return false;
+        if(!log || log->GetNumLayers()<1 || remaining<=0 || !complete(log))return false;
         auto to=ch->GetToElement();
         const char *attr=ch->GetValueString("toAttribute");
         if(!to || !attr || !*attr)return false;

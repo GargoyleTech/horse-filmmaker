@@ -87,42 +87,50 @@ void GetMDLBoundingSphere( Vector *pVecCenter, float *pRadius, MDLHandle_t h, in
 //-----------------------------------------------------------------------------
 void FindSequencePoseParameters( CStudioHdr &hdr, int nSequence, bool *pPoseParameters, int nCount )
 {
-	if ( ( nSequence < 0 ) && ( nSequence >= hdr.GetNumSeq() ) )
-		return;
+	// Auto layers can refer back to a sequence that uses them, so visit each sequence at most once
+	CUtlVector< int > sequences;
+	sequences.AddToTail( nSequence );
 
-	const mstudioseqdesc_t &seqdesc = hdr.pSeqdesc( nSequence );
-
-	// Add the pose parameters that are directly referenced by this sequence
-	int nParamIndex;
-	nParamIndex = hdr.GetSharedPoseParameter( nSequence, seqdesc.paramindex[ 0 ] );
-	if ( ( nParamIndex >= 0 ) && ( nParamIndex < nCount ) )
-	{	
-		pPoseParameters[ nParamIndex ] = true;
-	}
-
-	nParamIndex = hdr.GetSharedPoseParameter( nSequence, seqdesc.paramindex[ 1 ] );
-	if ( ( nParamIndex >= 0 ) && ( nParamIndex < nCount ) )
+	for ( int nVisit = 0; nVisit < sequences.Count(); ++nVisit )
 	{
-		pPoseParameters[ nParamIndex ] = true;
-	}
+		nSequence = sequences[ nVisit ];
+		if ( ( nSequence < 0 ) || ( nSequence >= hdr.GetNumSeq() ) )
+			continue;
 
-	if ( seqdesc.flags & STUDIO_CYCLEPOSE )
-	{
-		nParamIndex = hdr.GetSharedPoseParameter( nSequence, seqdesc.cycleposeindex );
+		const mstudioseqdesc_t &seqdesc = hdr.pSeqdesc( nSequence );
+
+		// Add the pose parameters that are directly referenced by this sequence
+		int nParamIndex;
+		nParamIndex = hdr.GetSharedPoseParameter( nSequence, seqdesc.paramindex[ 0 ] );
+		if ( ( nParamIndex >= 0 ) && ( nParamIndex < nCount ) )
+		{	
+			pPoseParameters[ nParamIndex ] = true;
+		}
+
+		nParamIndex = hdr.GetSharedPoseParameter( nSequence, seqdesc.paramindex[ 1 ] );
 		if ( ( nParamIndex >= 0 ) && ( nParamIndex < nCount ) )
 		{
 			pPoseParameters[ nParamIndex ] = true;
 		}
-	}
 
-	// Now recursively add the parameters for the auto layers
-	for ( int i = 0; i < seqdesc.numautolayers; ++i )
-	{
-		const mstudioautolayer_t *pLayer = seqdesc.pAutolayer( i );
-		int nLayerSequence = hdr.iRelativeSeq( nSequence, pLayer->iSequence );
-		if ( nLayerSequence != nSequence )
+		if ( seqdesc.flags & STUDIO_CYCLEPOSE )
 		{
-			FindSequencePoseParameters( hdr, nLayerSequence, pPoseParameters, nCount );
+			nParamIndex = hdr.GetSharedPoseParameter( nSequence, seqdesc.cycleposeindex );
+			if ( ( nParamIndex >= 0 ) && ( nParamIndex < nCount ) )
+			{
+				pPoseParameters[ nParamIndex ] = true;
+			}
+		}
+
+		// Now add the sequences of the auto layers
+		for ( int i = 0; i < seqdesc.numautolayers; ++i )
+		{
+			const mstudioautolayer_t *pLayer = seqdesc.pAutolayer( i );
+			int nLayerSequence = hdr.iRelativeSeq( nSequence, pLayer->iSequence );
+			if ( !sequences.HasElement( nLayerSequence ) )
+			{
+				sequences.AddToTail( nLayerSequence );
+			}
 		}
 	}
 }
@@ -168,7 +176,8 @@ void CMDL::SetMDL( MDLHandle_t h )
 			{
 				if ( pHdr->pFlexcontroller( i )->localToGlobal == -1 )
 				{
-					pHdr->pFlexcontroller( i )->localToGlobal = i;
+					// C_BaseFlex has a table of the same size and uses this index too
+					pHdr->pFlexcontroller( i )->localToGlobal = MIN( (int)i, (int)ARRAYSIZE( m_pFlexControls ) - 1 );
 				}
 			}
 

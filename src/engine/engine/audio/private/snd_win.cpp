@@ -20,13 +20,8 @@
 
 bool snd_firsttime = true;
 
-//-----------------------------------------------------------------------------
-// -sfm_silent_audio: a device that mixes like a real one and never opens an audio
-// endpoint. Channels start, run their operator stacks, spatialize and end on the
-// device clock, but every mixed buffer is discarded, so nothing can be heard.
-// The live hook checks (tests/game_mode_hooks.py) use it to exercise game sound
-// code that -nosound skips (it never starts a channel).
-//-----------------------------------------------------------------------------
+// -sfm_silent_audio: runs the full mixer/operator pipeline on the device clock without opening
+// an audio endpoint (unlike -nosound, which skips channel starts).
 class CAudioDeviceSilent : public CAudioDeviceBase
 {
 public:

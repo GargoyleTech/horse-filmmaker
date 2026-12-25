@@ -21,7 +21,7 @@
 //-----------------------------------------------------------------------------
 // Overlay fragments
 //-----------------------------------------------------------------------------
-typedef unsigned short OverlayFragmentHandle_t;
+typedef int OverlayFragmentHandle_t;
 
 enum
 {

@@ -116,8 +116,7 @@
                         if(id<0)return QByteArray();
                         auto v=src[id].name;return QByteArray(v.data(),int(v.size()));
                     };
-                    // Retail ElementNameSortFunc (0x10130c60) calls the tier0
-                    // stricmp at 0x109751a0: bytes, folding only ASCII A-Z.
+                    // Byte-wise compare folding only ASCII A-Z.
                     auto fold=[](unsigned char c){return c>='A' && c<='Z'?c+32:int(c);};
                     std::stable_sort(links.begin(),links.end(),[&](int x,int y){
                         const auto a=name(x),b=name(y);
@@ -128,8 +127,7 @@
                         }
                     });
                 }else if(op==LinkOp::Import && imports){
-                    // Retail ImportIntoDataRef (importintodataref_a6bf0.cpp:150-170)
-                    // appends every imported root to the array in one undo step.
+                    // Append every imported root in one undo step.
                     if(!target.array || imports->isEmpty())return tr("Select an element array to import several files.");
                     QVector<int> values;
                     for(const auto &bytes:*imports)values.append(ElementLinkCopy::paste(out,bytes));
@@ -153,8 +151,7 @@
                         focusIndex=pos+(edge>0?1:0);
                         links.insert(focusIndex,next);
                     }else links[pos]=next;
-                    // Retail removes an item only on an array-to-array move.
-                    // Both changes must be part of the same history snapshot.
+                    // Remove only on an array-to-array move, within the same snapshot.
                     if(moveSource){
                         auto from=*moveSource;
                         const auto &k=from.key;
@@ -256,14 +253,10 @@
         }catch(const std::exception &ex){return QString::fromLocal8Bit(ex.what());}
         auto dest=target.key;
         if(attribute)dest.name=name;
-        // Retail rename_12cda0.cpp:36-50 CUndoScopeGuard labels.
+        // Undo labels for rename.
         return commitArray(target.key,dest.index,attribute?tr("Rename Attribute"):tr("Rename Element"),before,after,dest.name);
     }
-    // Retail OnRename (propeditor_r9.cpp:144-162) opens a Qt::Popup
-    // QInputDialog under the row (Slot138_12fad0) whose label is set once
-    // from the old name. OnRenameDialogTextValueChanged (:369-391) disables
-    // the default button while the typed name belongs to another attribute
-    // of the owner; owner is -1 for element renames.
+    // Popup QInputDialog under the row; disables OK on name collision (owner == -1 for elements).
     QString renamePopup(bool attribute,const QString &oldName,QPoint at,bool *ok,int owner=-1){
         QInputDialog dialog(this,at.isNull()?Qt::WindowFlags():Qt::WindowFlags(Qt::Popup));
         dialog.setInputMode(QInputDialog::TextInput);
@@ -340,9 +333,7 @@
         if(!file.open(QIODevice::WriteOnly) || file.write(clip.bytes)!=clip.bytes.size() || !file.commit())
             QMessageBox::warning(this,tr("Export Element"),file.errorString());
     }
-    // Retail OnExportElement (propeditor_r4.cpp:14-20) gathers every
-    // selected element (Slot102), including element array contents, and
-    // writes them to one file.
+    // Export all selected elements (including array contents) to one file.
     void exportElements(QTreeWidgetItem *item){
         pause();
         const auto title=tr("Export Element");
@@ -385,10 +376,7 @@
         if(!file.open(QIODevice::WriteOnly) || file.write(before)!=before.size() || !file.commit())
             QMessageBox::warning(this,title,file.errorString());
     }
-    // Retail ImportIntoDataRef (importintodataref_a6bf0.cpp:60-82, 190-194):
-    // an element array header gets the multi-select "Import Elements..."
-    // picker; the undo is "Import Elements" when more than one file is
-    // chosen, and unreadable files are listed in "Import Elements Failed".
+    // Multi-select import into an element array; unreadable files go to "Import Elements Failed".
     QStringList importElementFiles(){
         const QString prefix="FileDialogs/ExportImportElement/";
         const QString remembered=settings.value(prefix+"directory_1").toString();
@@ -459,13 +447,8 @@
         });
         choices.removeDuplicates();choices.sort(Qt::CaseInsensitive);return choices;
     }
-    // Retail Slot136_12f650 attaches a class menu to Add/Set Element:
-    // AddElementTypeTree_12f2c0 lists the attribute's element type, a
-    // separator and each subclass; AddElementType_12f3f0 turns a subclass
-    // with children into a submenu that repeats the tree. Abstract classes
-    // stay listed but disabled. A pick creates "newElement" at once.
-    // x64: siblings are sorted by name (the native child lists are not
-    // populated here, so the base symbols are followed instead).
+    // Attach recursive class menu to Add/Set Element; abstract classes stay disabled.
+    // Siblings are sorted by name using base symbols.
     void attachLinkTypeMenu(QMenu &owner,QAction *action,const LinkTarget &target,const QString &label){
         void QtElementClasses(void *context,void (*send)(void*,const char*,const char*,bool));
         struct Classes {
@@ -542,9 +525,7 @@
         if(cut && !copyElement(target.current))return true;
         editLink(target,LinkOp::Delete,cut?tr("Cut"):tr("Delete"));return true;
     }
-    // part: -1 everything, 0 Cut/Copy/Paste/Paste Special, 1 Rename and
-    // Remove Attribute, 2 the kind block (Add/Set Element, Sort by Name,
-    // Import, Export), matching retail OnCustomContextMenuRequested order.
+    // part: -1 all, 0 clipboard, 1 rename/remove attr, 2 element/array actions.
     // Returns true when part 1 added an attribute rename or removal.
     bool addLinkCommands(QMenu &menu,QTreeWidgetItem *item,int part=-1){
         LinkTarget target;
@@ -568,7 +549,7 @@
             if(!id.isEmpty()){
                 auto copy=menu.addAction(tr("Copy"));
                 connect(copy,&QAction::triggered,this,[this,id]{copyElement(id);});
-                // Retail disables Cut and Copy on the root item.
+                // Disable Cut and Copy on the root item.
                 copy->setEnabled(item->parent()!=nullptr);
             }
             if(dest){
@@ -595,7 +576,7 @@
                 });
             }
             if(removableLink(target)){
-                // Retail OnRemoveAttribute (propeditor_r9.cpp:107): undo "Remove".
+                // Undo label is "Remove".
                 auto remove=menu.addAction(tr("Remove Attribute"));
                 connect(remove,&QAction::triggered,this,[this,target]{editLink(target,LinkOp::RemoveField,tr("Remove"));});
             }
@@ -612,11 +593,11 @@
             if(!id.isEmpty() || (dest && target.header())){
                 auto save=menu.addAction(tr("Export Element..."));
                 save->setEnabled(dest && target.header()?true:!id.isEmpty());
-                connect(save,&QAction::triggered,this,[this,item]{exportElements(item);});
+                connect(save,&QAction::triggered,this,[this,row=QPersistentModelIndex(elements->indexFromItem(item))]{
+                    if(auto item=elements->itemFromIndex(row))exportElements(item);
+                });
             }
-            // x64: retail offers the CQSFMElementPickerWidget list only as the
-            // value editor of DmeFilmClip camera/scene; the menu reaches it
-            // for every single element slot.
+            // Expose the element picker menu for every single-element slot.
             if(dest && !target.header()){
                 auto pick=menu.addAction(tr("Select Element..."));
                 connect(pick,&QAction::triggered,this,[this,target]{selectElementLink(target);});
@@ -633,8 +614,7 @@
 #include "element_drag_tree.inl"
         void dragMoveEvent(QDragMoveEvent *e)override{handleDrop(e,false);}
         void dropEvent(QDropEvent *e)override{handleDrop(e,true);}
-        // Retail selectionCommand (propeditor_r4.cpp) ignores mouse moves, so
-        // a press in empty space never sweeps a rubber-band row selection.
+        // Ignore mouse moves in empty space so no rubber-band selection starts.
         QItemSelectionModel::SelectionFlags selectionCommand(const QModelIndex &index,const QEvent *event)const override{
             if(event && event->type()==QEvent::MouseMove)return QItemSelectionModel::NoUpdate;
             return QTreeWidget::selectionCommand(index,event);

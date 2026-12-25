@@ -1,8 +1,7 @@
 #include "device.h"
 
-// The recording half of the interface. A call that changes nothing is dropped
-// here. The command that replaces a binding is always recorded before the old
-// object is released, so the renderer never holds a pointer to a deleted one.
+// Recording half of the interface; no-op calls are dropped here.
+// Bindings are replaced in the stream before old objects are released.
 namespace dx11 {
 static RECT bounds(const Surface &s) { return {0,0,LONG(s.desc.Width),LONG(s.desc.Height)}; }
 static Target target(IDirect3DSurface9 *surface) {

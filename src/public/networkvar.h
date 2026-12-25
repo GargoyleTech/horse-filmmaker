@@ -12,6 +12,7 @@
 
 
 #include "tier0/dbg.h"
+#include "mathlib/vector.h"
 #include "convar.h"
 
 #if defined( CLIENT_DLL ) || defined( GAME_DLL )
@@ -250,6 +251,34 @@ public:
 };
 
 
+// With /fp:fast a NaN compares equal to any number, so floats are compared by their bits.
+template< class T >
+FORCEINLINE bool NetworkVarDiffers( const T &a, const T &b )
+{
+	return a != b;
+}
+
+FORCEINLINE bool NetworkVarDiffers( const float &a, const float &b )
+{
+	return FloatBits( a ) != FloatBits( b );
+}
+
+FORCEINLINE bool NetworkVarDiffers( const Vector &a, const Vector &b )
+{
+	return NetworkVarDiffers( a.x, b.x ) || NetworkVarDiffers( a.y, b.y ) || NetworkVarDiffers( a.z, b.z );
+}
+
+FORCEINLINE bool NetworkVarDiffers( const QAngle &a, const QAngle &b )
+{
+	return NetworkVarDiffers( a.x, b.x ) || NetworkVarDiffers( a.y, b.y ) || NetworkVarDiffers( a.z, b.z );
+}
+
+FORCEINLINE bool NetworkVarDiffers( const Quaternion &a, const Quaternion &b )
+{
+	return NetworkVarDiffers( a.x, b.x ) || NetworkVarDiffers( a.y, b.y ) || NetworkVarDiffers( a.z, b.z ) || NetworkVarDiffers( a.w, b.w );
+}
+
+
 template< class Type, class Changer >
 class CNetworkVarBase : public CNetworkVarFlagsBase
 {
@@ -273,7 +302,7 @@ public:
 
 	FORCEINLINE const Type& Set( const Type &val )
 	{
-		if ( m_Value != val )
+		if ( NetworkVarDiffers( m_Value, val ) )
 		{
 			NetworkStateChanged();
 			m_Value = val;
@@ -529,7 +558,7 @@ public:
 private:
 	inline void DetectChange( float &out, float in ) 
 	{
-		if ( out != in ) 
+		if ( NetworkVarDiffers( out, in ) ) 
 		{
 			this->NetworkStateChanged();
 			out = in;

@@ -32,7 +32,7 @@ static SQInteger validate_format(HSQUIRRELVM v, SQChar *fmt, const SQChar *src, 
 	SQInteger wc = 0;
 	SQInteger start = n;
 	fmt[0] = '%';
-	while (scstrchr(_SC("-+ #0"), src[n])) n++;
+	while (src[n] != '\0' && scstrchr(_SC("-+ #0"), src[n])) n++;
 	while (scisdigit(src[n])) {
 		swidth[wc] = src[n];
 		n++;
@@ -74,7 +74,7 @@ SQRESULT sqstd_format(HSQUIRRELVM v,SQInteger nformatstringidx,SQInteger *outlen
 {
 	const SQChar *format;
 	SQChar *dest;
-	SQChar fmt[MAX_FORMAT_LEN];
+	SQChar fmt[MAX_FORMAT_LEN+3];	// also holds the %, the type and the terminator
 	sq_getstring(v,nformatstringidx,&format);
 	SQInteger allocated = (sq_getsize(v,nformatstringidx)+2)*sizeof(SQChar);
 	dest = sq_getscratchpad(v,allocated);
@@ -219,7 +219,8 @@ static SQInteger _string_split(HSQUIRRELVM v)
 
 #define SETUP_REX(v) \
 	SQRex *self = NULL; \
-	sq_getinstanceup(v,1,(SQUserPointer *)&self,0); 
+	sq_getinstanceup(v,1,(SQUserPointer *)&self,0); \
+	if(!self) return sq_throwerror(v,_SC("the regexp has no pattern")); //a clone, or its constructor wasn't called
 
 static SQInteger _rexobj_releasehook(SQUserPointer p, SQInteger size)
 {
@@ -260,6 +261,7 @@ static SQInteger _regexp_search(HSQUIRRELVM v)
 	SQInteger start = 0;
 	sq_getstring(v,2,&str);
 	if(sq_gettop(v) > 2) sq_getinteger(v,3,&start);
+	if(start < 0 || start > sq_getsize(v,2)) return 0;
 	if(sqstd_rex_search(self,str+start,&begin,&end) == SQTrue) {
 		_addrexmatch(v,str,begin,end);
 		return 1;
@@ -274,6 +276,7 @@ static SQInteger _regexp_capture(HSQUIRRELVM v)
 	SQInteger start = 0;
 	sq_getstring(v,2,&str);
 	if(sq_gettop(v) > 2) sq_getinteger(v,3,&start);
+	if(start < 0 || start > sq_getsize(v,2)) return 0;
 	if(sqstd_rex_search(self,str+start,&begin,&end) == SQTrue) {
 		SQInteger n = sqstd_rex_getsubexpcount(self);
 		SQRexMatch match;

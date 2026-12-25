@@ -17,7 +17,7 @@ static bool readPose(const float *values,matrix3x4_t &out,bool sampledLocal=fals
         QuaternionMatrix(q,Vector(values[0],values[1],values[2]),out);
         return finiteMatrix(out);
     }
-    // The retail static path (0x3b5f38 and 0x3b464c) goes through RadianEuler.
+    // Goes through RadianEuler to match legacy static rotation order.
     RadianEuler angles;QuaternionAngles(q,angles);
     AngleMatrix(angles,Vector(values[0],values[1],values[2]),out);
     return finiteMatrix(out);
@@ -44,8 +44,7 @@ struct Hierarchy {
     bool (*sample)(void*,void*,float*)=nullptr;
     std::map<CDmeDag*,Node> nodes;
     std::vector<CDmeDag*> order;
-    // Include unselected intermediates. A previously visited but incomplete
-    // node denotes a cycle. Check before any recursive native world query.
+    // Include unselected intermediates; detect cycles before recursing.
     bool include(CDmeDag *dag,int depth=0){
         if(!dag || depth>=256)return false;
         auto found=nodes.find(dag);
@@ -116,8 +115,7 @@ bool QtAnchorFrame(void *ptr,int count,void *const *dags,void *ctx,bool (*sample
         memcpy(out,capture.data(),capture.size()*sizeof(float));
         return true;
     }
-    // 0x3b5932: if the anchor isn't selected, prefer its first selected
-    // ancestor with a stored control value. Otherwise keep the same anchor.
+    // If anchor isn't selected, prefer its first selected ancestor with a stored control value.
     if(tree.nodes[anchor].index<0){
         for(auto p=tree.nodes[anchor].parent;p;p=tree.nodes[p].parent){
             int i=tree.nodes[p].index;
@@ -131,8 +129,7 @@ bool QtAnchorFrame(void *ptr,int count,void *const *dags,void *ctx,bool (*sample
     if(!finiteMatrix(offset))return false;
     SetIdentityMatrix(identity);
     std::vector<float> result(7*count);
-    // 0x3b4500: use the parent's full target world (even if only some
-    // descendants are selected), never the partially blended preview.
+    // Use the parent's full target world, never a partially blended preview.
     for(auto dag:tree.order){
         auto &node=tree.nodes[dag];
         const auto &parent=node.parent?tree.nodes[node.parent].target:identity;

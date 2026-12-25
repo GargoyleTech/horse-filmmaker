@@ -22,7 +22,7 @@ public:
 		return newarray;
 	}
 #ifndef NO_GARBAGE_COLLECTOR
-	void Mark(SQCollectable **chain);
+	void MarkContents(SQCollectable **chain);
 #endif
 	void Iterate( CSQStateIterator *pIterator );
 
@@ -85,7 +85,7 @@ public:
 		ShrinkIfNeeded();
 		return true;
 	}
-	void Release()
+	void Destroy()
 	{
 		sq_delete(this,SQArray);
 	}

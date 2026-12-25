@@ -1362,11 +1362,8 @@ void CBaseClient::UpdateSendState( void )
 	// wait for next incoming packet
 	m_bReceivedPacket = false;
 
-	// in single player mode always send messages. Treat the in-process host
-	// client the same way: otherwise a multiplayer game (TF, maxplayers 24)
-	// throttles the local player to cl_updaterate snapshots while its client,
-	// which does not predict on a listen host, interpolates over one tick, so
-	// every WASD or jump movement stutters.
+	// Always send messages in single-player and to the in-process listen host
+	// (otherwise multiplayer updaterate throttling stutters local movement).
 	if ( ( !m_Server->IsMultiplayer() || IsInProcessChannel( m_NetChannel ) ) && !host_limitlocal.GetFloat() )
 	{
 		m_fNextMessageTime = g_pNetworkSystem->GetNetTime(); // send ASAP and 

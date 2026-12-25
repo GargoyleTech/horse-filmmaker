@@ -452,6 +452,10 @@ bool CExpressionEvaluator::Evaluate( bool &bResult, const char *pInfixExpression
 	if ( pInfixExpression[0] == '[' )
 	{
 		int len = V_strlen( pInfixExpression );
+		if ( len < 2 || len > (int)sizeof( szCleanToken ) )
+		{
+			return false;
+		}
 		V_strncpy( szCleanToken, pInfixExpression + 1, len );
 		len--;
 		if ( szCleanToken[len-1] == ']' )

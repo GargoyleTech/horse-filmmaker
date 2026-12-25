@@ -8,6 +8,7 @@
 
 
 #include "render_pch.h"
+#include "csm_lightmap.h"
 #include "gl_lightmap.h"
 #include "view.h"
 #include "gl_cvars.h"
@@ -513,7 +514,7 @@ static void InitLMSamples( Vector4D *pSamples, int nSamples, float value )
 	for( int i=0; i < nSamples; i++ )
 	{
 		pSamples[i][0] = pSamples[i][1] = pSamples[i][2] = value;
-		pSamples[i][3] = 1.0f;
+		pSamples[i][3] = g_CsmLightmaps.HasSun() ? 0.0f : 1.0f;
 	}
 }
 
@@ -608,6 +609,37 @@ static void AccumulateBumpedLightstyles( ColorRGBExp32* pLightmap, int lightmapS
 	}
 }
 
+// As in CS:GO, shader sunlight is multiplied by three. Match the direct
+// coefficients to the RGB encoding of the destination lightmap page.
+static void DecodeCsmSunlight( const byte *sun, int size, bool bumped )
+{
+	const bool rawBasis = g_pMaterialSystemHardwareConfig->GetHDRType() == HDR_TYPE_FLOAT;
+	for ( int i = 0; i < size; ++i )
+	{
+		if ( !g_CsmLightmaps.HasBasis() )
+		{
+			// Old maps supply the fraction of baked RGB due to the sun.
+			const float fraction = sun[i] * (1.0f / 255.0f);
+			for ( int b = 0; b <= (bumped ? NUM_BUMP_VECTS : 0); ++b )
+				blocklights[b][i].w = fraction;
+			continue;
+		}
+
+		const byte *sample = sun + 4 * i;
+		const float direct = sample[0] * (1.0f / 255.0f);
+		blocklights[0][i].w = direct / 3.0f;
+		if ( bumped )
+		{
+			const int sum = sample[1] + sample[2] + sample[3];
+			// Integer pages rescale bump basis average to match flat lightmap; apply same scale to direct alpha.
+			const float scale = rawBasis
+				? (1.0f / (255.0f * 3.0f)) : (sum ? direct / sum : 0.0f);
+			for ( int b = 1; b <= NUM_BUMP_VECTS; ++b )
+				blocklights[b][i].w = sample[b] * scale;
+		}
+	}
+}
+
 //-----------------------------------------------------------------------------
 // Compute the portion of the lightmap generated from lightstyles
 //-----------------------------------------------------------------------------
@@ -616,7 +648,8 @@ static void ComputeLightmapFromLightstyle( msurfacelighting_t *pLighting, bool c
 {
 	VPROF( "ComputeLightmapFromLightstyle" );
 
-	ColorRGBExp32 *pLightmap = pLighting->m_pSamples;
+	const int rgbCount = lightmapSize * (hasBumpmapLightmapData ? NUM_BUMP_VECTS + 1 : 1);
+	const int stride = rgbCount + (g_CsmLightmaps.Interleaved() ? lightmapSize : 0);
 
 	// Compute iteration range
 	int minmap, maxmap;
@@ -646,6 +679,9 @@ static void ComputeLightmapFromLightstyle( msurfacelighting_t *pLighting, bool c
 		if (fscalar > 0.0f)
 		{
 			const float &scalar = fscalar;
+			ColorRGBExp32 *pLightmap = pLighting->m_pSamples + maps * stride;
+			if ( maps == 0 && g_CsmLightmaps.HasSun() )
+				DecodeCsmSunlight( (const byte *)(pLightmap + rgbCount), lightmapSize, computeBumpmap );
 
 			if( computeBumpmap )
 			{
@@ -665,8 +701,6 @@ static void ComputeLightmapFromLightstyle( msurfacelighting_t *pLighting, bool c
 			}
 		}
 
-		// skip to next lightmap. If we store lightmap data, we need to jump forward 4
-		pLightmap += hasBumpmapLightmapData ? lightmapSize * ( NUM_BUMP_VECTS + 1 ) : lightmapSize;
 	}
 }
 
@@ -947,7 +981,9 @@ void CacheAndUnloadLightmapData()
 //sorts the surfaces in place
 static void SortSurfacesByLightmapID( SurfaceHandle_t *pToSort, int iSurfaceCount )
 {
-	SurfaceHandle_t *pSortTemp = (SurfaceHandle_t *)stackalloc( sizeof( SurfaceHandle_t ) * iSurfaceCount );
+	CUtlVector<SurfaceHandle_t> sortTemp;
+	sortTemp.SetCount( iSurfaceCount );
+	SurfaceHandle_t *pSortTemp = sortTemp.Base();
 	
 	//radix sort
 	for( int radix = 0; radix != 4; ++radix )
@@ -1011,7 +1047,10 @@ void R_RedownloadAllLightmaps()
 	{		
 		int iSurfaceCount = host_state.worldbrush->numsurfaces;
 		
-		SurfaceHandle_t *pSortedSurfaces = (SurfaceHandle_t *)stackalloc( sizeof( SurfaceHandle_t ) * iSurfaceCount );
+		// Big maps have too many surfaces for the stack
+		CUtlVector<SurfaceHandle_t> sortedSurfaces;
+		sortedSurfaces.SetCount( iSurfaceCount );
+		SurfaceHandle_t *pSortedSurfaces = sortedSurfaces.Base();
 		for( int surfaceIndex = 0; surfaceIndex < iSurfaceCount; surfaceIndex++ )
 		{
 			SurfaceHandle_t surfID = SurfaceHandleFromIndex( surfaceIndex );

@@ -452,6 +452,8 @@ void CPropJeepEpisodic::EnterVehicle( CBaseCombatCharacter *pPassenger )
 void CPropJeepEpisodic::Spawn( void )
 {
 	BaseClass::Spawn();
+	if ( IsMarkedForDeletion() )
+		return;		// no script or model
 
 	SetBlocksLOS( false );
 
@@ -955,6 +957,9 @@ void CPropJeepEpisodic::UpdateRadar( bool forceUpdate )
 	//Msg("Server detected %d objects\n", m_iNumRadarContacts );
 
 	CBasePlayer *pPlayer = AI_GetSinglePlayer();
+	if ( !pPlayer )
+		return;
+
 	CSingleUserRecipientFilter filter(pPlayer);
 	UserMessageBegin( filter, "UpdateJalopyRadar" );
 	WRITE_BYTE( 0 ); // end marker
@@ -1591,6 +1596,9 @@ void CPropJeepEpisodic::InputOutsideTransition( inputdata_t &inputdata )
 {
 	// Teleport into the new map
 	CBasePlayer *pPlayer = AI_GetSinglePlayer();
+	if ( !pPlayer )
+		return;
+
 	Vector vecTeleportPos;
 	QAngle vecTeleportAngles;
 

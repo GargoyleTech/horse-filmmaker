@@ -77,11 +77,7 @@ bool QtScriptValue(void *film,int handle,const void *guid,const char *name,int i
         out={&root->GetId(),root->GetTypeString(),name[5] && root->IsA(name+5)?&yes:&no,AT_BOOL,int(root->GetHandle())};
         return true;
     }
-    // Read-only pseudo-arrays for vs.FindReferringElements (retail
-    // datamodel_wrap_python27.cpp:3879, one entry per referring attribute,
-    // optionally filtered by "$referrers:<attr>") and sfm.PrintDagOperators
-    // (sfmscriptcommands.cpp:2321: CDmeDag::FindRelevantOperators or
-    // FindLocalOperators). Only elements in the session file are exposed.
+    // Read-only pseudo-arrays for "$referrers" (optional ":<attr>") and Dag operators.
     const bool referrers=!strcmp(name,"$referrers") || !strncmp(name,"$referrers:",11);
     if(referrers || !strcmp(name,"$operators") || !strcmp(name,"$localOperators")){
         std::vector<CDmElement*> items;

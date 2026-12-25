@@ -74,7 +74,8 @@ void CTeamControlPointRound::FindControlPoints( void )
 		{
 			CTeamControlPoint *pPoint = assert_cast<CTeamControlPoint *>(pEnt);
 
-			if ( pPoint )
+			// The master removes points it has no room for; they are only gone at the end of the frame
+			if ( pPoint && !pPoint->IsMarkedForDeletion() )
 			{
 				const char *pString = STRING( m_iszCPNames );
 				const char *pName = STRING( pPoint->GetEntityName() );
@@ -176,9 +177,13 @@ int CTeamControlPointRound::TeamOwnsAllPoints( CTeamControlPoint *pOverridePoint
 	// for each control point
 	for( int i = 0 ; i < m_ControlPoints.Count() ; i++ )
 	{
-		int owner = m_ControlPoints[i]->GetOwner();
+		CTeamControlPoint *pPoint = m_ControlPoints[i];
+		if ( !pPoint )
+			continue;
 
-		if ( pOverridePoint == m_ControlPoints[i] )
+		int owner = pPoint->GetOwner();
+
+		if ( pOverridePoint == pPoint )
 		{
 			owner = iOverrideNewTeam;
 		}
@@ -327,8 +332,12 @@ bool CTeamControlPointRound::MakePlayable( void )
 			{
 				for ( int j = 0 ; j < m_ControlPoints.Count() ; j++ )
 				{
-					if ( ( !pMaster->IsBaseControlPoint( m_ControlPoints[j]->GetPointIndex() ) ) && // this is NOT the base point for one of the teams (we don't want to assign the base to the wrong team)
-						 ( !WouldNewCPOwnerWinGame( m_ControlPoints[j], i ) ) ) // making this change would make this round playable
+					CTeamControlPoint *pPoint = m_ControlPoints[j];
+					if ( !pPoint )
+						continue;
+
+					if ( ( !pMaster->IsBaseControlPoint( pPoint->GetPointIndex() ) ) && // this is NOT the base point for one of the teams (we don't want to assign the base to the wrong team)
+						 ( !WouldNewCPOwnerWinGame( pPoint, i ) ) ) // making this change would make this round playable
 					{
 						// need to find the trigger area associated with this point
 						CBaseEntity *pEnt = gEntList.FindEntityByClassname( NULL, pMaster->GetTriggerAreaCaptureName() );
@@ -340,7 +349,7 @@ bool CTeamControlPointRound::MakePlayable( void )
 								if ( pArea->TeamCanCap( i ) )
 								{
 									CHandle<CTeamControlPoint> hPoint = pArea->GetControlPoint();
-									if ( hPoint == m_ControlPoints[j] )
+									if ( hPoint == pPoint )
 									{
 										// found! 
 										pArea->ForceOwner( i ); // this updates the trigger_area *and* the control_point
@@ -368,9 +377,10 @@ CHandle<CTeamControlPoint> CTeamControlPointRound::GetPointOwnedBy( int iTeam )
 {
 	for( int i = 0 ; i < m_ControlPoints.Count() ; i++ )
 	{
-		if ( m_ControlPoints[i]->GetOwner() == iTeam )
+		CTeamControlPoint *pPoint = m_ControlPoints[i];
+		if ( pPoint && pPoint->GetOwner() == iTeam )
 		{
-			return m_ControlPoints[i];
+			return pPoint;
 		}
 	}
 

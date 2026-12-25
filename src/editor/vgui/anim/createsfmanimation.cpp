@@ -153,7 +153,7 @@ void RemoveProcduralBoneControls( CDmeAnimationSet *pAnimationSet, CDmeGameModel
 	if ( !studioHdr.IsValid() )
 		return;
 
-	int nNumbones = pGameModel->NumBones();
+	int nNumbones = MIN( (int)pGameModel->NumBones(), studioHdr.numbones() );
 	for ( int iBone = 0; iBone < nNumbones; ++iBone )
 	{
 		if ( studioHdr.boneFlags( iBone ) & BONE_ALWAYS_PROCEDURAL )
@@ -633,7 +633,7 @@ void BakeProceduralBones( CDmeAnimationSet *pAnimationSet, CDmeGameModel *pGameM
 	CUtlVector< CDmeChannel* > channelList( 0, 128 );
 	CUtlVector< CDmeOperator* > operatorList( 0, 32 );
 		
-	int nNumbones = pGameModel->NumBones();
+	int nNumbones = MIN( (int)pGameModel->NumBones(), studioHdr.numbones() );
 	for ( int iBone = 0; iBone < nNumbones; ++iBone )
 	{
 		if ( studioHdr.boneFlags( iBone ) & BONE_ALWAYS_PROCEDURAL )
@@ -812,7 +812,7 @@ void EnableProceduralBones( CDmeAnimationSet *pAnimationSet, CDmeGameModel *pGam
 		return;
 	
 
-	int nNumbones = pGameModel->NumBones();
+	int nNumbones = MIN( (int)pGameModel->NumBones(), studioHdr.numbones() );
 	for ( int iBone = 0; iBone < nNumbones; ++iBone )
 	{
 		if ( studioHdr.boneFlags( iBone ) & BONE_ALWAYS_PROCEDURAL )

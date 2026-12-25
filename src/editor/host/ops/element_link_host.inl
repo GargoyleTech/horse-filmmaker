@@ -32,9 +32,7 @@ void QtLinkTypes(const char *expected,void *context,void (*send)(void*,const cha
     }
 }
 
-// Every registered class with its declared base and abstract flag, so the
-// editor can rebuild retail's Add/Set Element class tree (AddElementTypeTree
-// 0x1012f2c0). Declared at block scope by element_links.inl.
+// Registered classes with base and abstract flag for the Add/Set Element tree.
 void QtElementClasses(void *context,void (*send)(void*,const char*,const char*,bool)){
     if(!g_pDataModel || !send)return;
     for(int i=g_pDataModel->GetFirstFactory();g_pDataModel->IsValidFactory(i);
@@ -69,8 +67,7 @@ bool QtLinkInfo(void *film,int owner,const char *name,int index,const void *cand
     auto field=[&](const char *key){return !_stricmp(attr->GetName(),key);};
     auto symbol=attr->GetElementTypeSymbol();
     expected=symbol.IsValid()?symbol.String():"DmElement";
-    // The binary DMX attribute type retains AT_ELEMENT but loses the
-    // dynamic CDmeDag restriction added by the retail property delegate.
+    // Binary DMX stores AT_ELEMENT without dynamic CDmeDag restrictions.
     if(root->IsA("DmeGameModel") && field("illumPositionDag")){
         if(array)return false;
         expected="DmeDag";
@@ -95,8 +92,7 @@ bool QtLinkInfo(void *film,int owner,const char *name,int index,const void *cand
         if(!camera && !optional)return false;
         nullable=optional;
     }else{
-        // Some SFM-owned fields are initialized dynamically rather than as
-        // C++ members. Their associated edit commands also repair other nodes.
+        // Dynamically initialized SFM fields whose edits also repair other nodes.
         for(auto key:{"timeSelection","graphEditorState","proceduralPresets",
                       "renderSettings","posterSettings","movieSettings","sharedPresetGroupSettings",
                       "presetGroupInfos","progressiveRefinementSettings","rootControlGroup","rigs",
@@ -126,7 +122,7 @@ bool QtLinkInfo(void *film,int owner,const char *name,int index,const void *cand
     if(link!=DMELEMENT_HANDLE_INVALID && !current)return false;
     if(candidate){
         auto target=FieldOwner(film,-1,candidate);
-        // Match CQPropertyEditorTreeView's retail ClassifyDrop_132c20.
+        // Property editor tree drop classification.
         if(!target || (symbol.IsValid() && !target->IsA(symbol)) || !target->IsA(expected))return false;
     }
     out={&root->GetId(),root->GetTypeString(),current?&current->GetId():nullptr,int(kind),int(root->GetHandle())};

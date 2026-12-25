@@ -61,10 +61,7 @@
         }
         return true;
     }
-    // BeginPreviewDrag 0x1a1770 blanks the cursor; mouseMoveEvent (0x1aba90)
-    // accumulates WarpCursor deltas for drag states 8/9 with no button held, so
-    // the Shift scrub is not bounded by the viewport width. motionStart is the
-    // pointer position when Shift began; endScrub puts the pointer back there.
+    // Blank cursor and accumulate WarpCursor deltas so Shift scrub is unbounded; endScrub restores motionStart.
     void hoverScrubMotion(QMouseEvent *e){
         if(!e->spontaneous() || !isActiveWindow())return;
         auto visible=screenForPoint(motionStart)->geometry().intersected(QRect(mapToGlobal(QPoint()),size()));

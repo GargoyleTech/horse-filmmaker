@@ -1,6 +1,7 @@
 #include "dmx_writer.h"
 #include "base/core_util.h"
 #include "dmx.hpp"
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
@@ -61,7 +62,7 @@ static void replaceRange(std::vector<uint8_t> &buf, size_t pos, size_t len, cons
 std::vector<uint8_t> DmxWriter::text(const std::string &str) {
     auto it = m_symbols.find(str);
     if (it != m_symbols.end()) return word(it->second);
-    const int index = m_originalSymbols + int(m_symbols.size());
+    const int index = m_symbolCount++;
     m_symbols.emplace(str, index);
     appendBytes(m_names, str.data(), str.size());
     m_names.push_back(0);
@@ -71,12 +72,21 @@ std::vector<uint8_t> DmxWriter::text(const std::string &str) {
 void DmxWriter::import(const dmx::Document &src, const uint8_t *data, size_t size) {
     const size_t start = src.header.size() + 1;
     if (start + 4 > size) throw std::runtime_error("Truncated DMX symbol table.");
-    std::memcpy(&m_originalSymbols, data + start, 4);
+    std::memcpy(&m_symbolCount, data + start, 4);
     const size_t namesEnd = size_t(src.tableEnd);
     const size_t hdrStart = namesEnd + 4;
     const size_t hdrLen = src.nodes.size() * 24;
     if (namesEnd < start + 4 || hdrStart + hdrLen > size) throw std::runtime_error("Invalid DMX header table.");
     m_names.assign(data + start + 4, data + namesEnd);
+    // Reuse these strings, or every edit appends its own copies to the saved
+    // table. A repeated string keeps its first index.
+    m_symbols.clear();
+    auto at = m_names.cbegin();
+    for (int index = 0; at != m_names.cend(); ++index) {
+        const auto end = std::find(at, m_names.cend(), uint8_t(0));
+        m_symbols.emplace(std::string(at, end), index);
+        at = end == m_names.cend() ? end : end + 1;
+    }
     m_headers.assign(data + hdrStart, data + hdrStart + hdrLen);
     m_nodes.clear();
     m_nodes.reserve(src.nodes.size());
@@ -377,7 +387,7 @@ std::vector<uint8_t> DmxWriter::encode(const std::string &format) const {
     std::vector<uint8_t> out;
     appendBytes(out, header.data(), header.size());
     out.push_back(0);
-    appendWord(out, m_originalSymbols + int(m_symbols.size()));
+    appendWord(out, m_symbolCount);
     appendBytes(out, m_names);
     appendWord(out, int(m_nodes.size()));
     appendBytes(out, m_headers);

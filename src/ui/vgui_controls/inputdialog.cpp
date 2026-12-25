@@ -223,9 +223,10 @@ void InputDialog::WriteDataToKeyValues( KeyValues *pKV, bool bOk )
 		return; // don't write any data on cancel
 
 	int nTextLength = m_pInput->GetTextLength() + 1;
-	char* txt = (char*)stackalloc( nTextLength * sizeof(char) );
-	m_pInput->GetText( txt, nTextLength );
-	pKV->SetString( "text", txt );
+	CUtlVector< char > txt;
+	txt.SetCount( nTextLength );
+	m_pInput->GetText( txt.Base(), nTextLength );
+	pKV->SetString( "text", txt.Base() );
 }
 
 

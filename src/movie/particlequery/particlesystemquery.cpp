@@ -218,8 +218,20 @@ mstudiohitboxset_t *GetHitboxSet( CDmeGameModel *pGameModel )
 
 	CStudioHdr hdr( pStudioHdr, g_pMDLCache );
 
+	if ( hdr.numhitboxsets() < 1 )
+		return NULL;
+
 	// TODO - use actual hitbox!
-	return hdr.pHitboxSet( 0 ); // pGameModel->GetHitboxSet() );
+	mstudiohitboxset_t *set = hdr.pHitboxSet( 0 ); // pGameModel->GetHitboxSet() );
+
+	// The callers have MAXSTUDIOBONES bone matrices
+	for ( int i = 0; i < set->numhitboxes; ++i )
+	{
+		int nBone = set->pHitbox( i )->bone;
+		if ( nBone < 0 || nBone >= MAXSTUDIOBONES )
+			return NULL;
+	}
+	return set;
 }
 
 
@@ -231,12 +243,13 @@ bool CacheBoneToWorldMatrices( CDmeGameModel *pGameModel, matrix3x4_t boneToWorl
 	matrix3x4_t modelToWorld;
 	pGameModel->GetLocalMatrix( modelToWorld ); // this fails to take into account grouping dag nodes about the pGameModel
 
-	int nBones = pGameModel->NumBones();
-	for ( int i = 0; i < nBones; ++i )
+	int nBones = MIN( (int)pGameModel->NumBones(), MAXSTUDIOBONES );
+	int i = 0;
+	for ( ; i < nBones; ++i )
 	{
 		CDmeTransform *pBone = pGameModel->GetBone( i );
 		if ( !pBone )
-			return false;
+			break;
 
 		matrix3x4_t boneMatrix;
 		pBone->GetTransform( boneMatrix );
@@ -257,7 +270,14 @@ bool CacheBoneToWorldMatrices( CDmeGameModel *pGameModel, matrix3x4_t boneToWorl
 		matrix3x4_t &parentMatrix = bFound ? boneToWorldMatrices[ iParent ] : modelToWorld;
 		ConcatTransforms( parentMatrix, boneMatrix, boneToWorldMatrices[ i ] );
 	}
-	return true;
+
+	// Hitboxes can be on bones that the game model doesn't have, those get the transform of the model
+	bool bAllBones = ( i == nBones );
+	for ( ; i < MAXSTUDIOBONES; ++i )
+	{
+		MatrixCopy( modelToWorld, boneToWorldMatrices[ i ] );
+	}
+	return bAllBones;
 }
 
 bool CDmeParticleSystemQuery::MovePointInsideControllingObject( CParticleCollection *pParticles,
@@ -657,12 +677,16 @@ static void SetBodygroup( studiohdr_t *pstudiohdr, int &body, int iGroup, int iV
 	if ( !pstudiohdr )
 		return;
 
-	if ( iGroup >= pstudiohdr->numbodyparts )
+	if ( iGroup < 0 || iGroup >= pstudiohdr->numbodyparts )
 		return;
 
 	mstudiobodyparts_t *pbodypart = pstudiohdr->pBodypart( iGroup );
 
 	if ( iValue >= pbodypart->nummodels )
+		return;
+
+	// An empty body part leaves a base of 0 in all the parts after it
+	if ( pbodypart->base <= 0 || pbodypart->nummodels <= 0 )
 		return;
 
 	int iCurrent = ( body / pbodypart->base ) % pbodypart->nummodels;

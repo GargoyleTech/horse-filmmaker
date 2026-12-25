@@ -268,5 +268,5 @@ bool SfmEnsureFrontendLoaded(void *engineFactory, void *engineTool) {
 }
 
 void SfmUnloadFrontend() {
-    // Keep Qt6/frontend modules resident once bound to avoid unsafe in-process DLL unload/reload.
+    // Keep frontend modules resident; in-process unload/reload is unsafe.
 }

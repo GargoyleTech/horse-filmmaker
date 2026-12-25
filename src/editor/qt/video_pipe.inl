@@ -44,7 +44,7 @@ class AsyncVideoPipe {
     std::string stderrTail;
 
     std::thread writerThread,stdoutThread,stderrThread;
-    std::vector<float> syncLinearPlanes;
+    std::vector<float> linearPlanes;
 
     static QString quoteWinArg(const QString &arg){
         if(!arg.isEmpty() && !arg.contains(' ') && !arg.contains('\t') &&
@@ -130,8 +130,6 @@ class AsyncVideoPipe {
     }
 
     void writerLoop(){
-        std::vector<float> linear;
-        if(hdr)linear.resize(size_t(width)*height*3);
         for(;;){
             Slot *slot=nullptr;
             {
@@ -147,8 +145,8 @@ class AsyncVideoPipe {
             bool ok=false;
             if(writerError.isEmpty()){
                 if(hdr){
-                    movieLinearPlanes(slot->rgb,size_t(width)*height,linear.data());
-                    ok=writeAll(hStdinWrite,reinterpret_cast<const char*>(linear.data()),frameBytes);
+                    movieLinearPlanes(slot->rgb,size_t(width)*height,linearPlanes.data());
+                    ok=writeAll(hStdinWrite,reinterpret_cast<const char*>(linearPlanes.data()),frameBytes);
                 }else{
                     ok=writeAll(hStdinWrite,reinterpret_cast<const char*>(slot->bgr),frameBytes);
                 }
@@ -176,7 +174,7 @@ class AsyncVideoPipe {
         slotPool.clear();
         freeSlots.clear();
         workQueue.clear();
-        syncLinearPlanes.clear();
+        linearPlanes=std::vector<float>();
         stopping=false;
         active=false;
     }
@@ -202,6 +200,15 @@ public:
         }
         writerError.clear();
         stopping=false;
+        if(hdr){
+            // Allocated here, with the conversion table: the writer thread cannot report a failure.
+            try{
+                linearPlanes.resize(size_t(w)*h*3);
+                movieLinearPlanes(nullptr,0,linearPlanes.data());
+            }catch(const std::bad_alloc &){
+                return QObject::tr("Not enough memory to convert HDR video frames.");
+            }
+        }
 
         SECURITY_ATTRIBUTES sa{};
         sa.nLength=sizeof(sa);
@@ -300,9 +307,8 @@ public:
         if(slotPool.empty()){
             bool ok=false;
             if(hdr){
-                syncLinearPlanes.resize(size_t(w)*h*3);
-                movieLinearPlanes(rgb,size_t(w)*h,syncLinearPlanes.data());
-                ok=writeAll(hStdinWrite,reinterpret_cast<const char*>(syncLinearPlanes.data()),frameBytes);
+                movieLinearPlanes(rgb,size_t(w)*h,linearPlanes.data());
+                ok=writeAll(hStdinWrite,reinterpret_cast<const char*>(linearPlanes.data()),frameBytes);
             }else{
                 ok=writeAll(hStdinWrite,reinterpret_cast<const char*>(bgr),frameBytes);
             }

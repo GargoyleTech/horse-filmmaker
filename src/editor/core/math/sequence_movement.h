@@ -1,5 +1,4 @@
-// Advance root movement in the order used by the retail sequence sampler.
-// The caller owns the clock and aligns these raw samples to the playhead.
+// Advance root movement for sequence sampling; caller owns clock alignment.
 static bool SequenceAdvanceRoot(CStudioHdr &hdr,const SequenceMix &mix,float *ctl,
                                 const float *cycles,SequenceRootState &state,BonePose &out){
     if(!ctl || !cycles || mix.index[0]<0 || mix.index[0]>=hdr.GetNumSeq() ||

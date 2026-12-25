@@ -434,9 +434,7 @@ public:
     std::function<bool(CameraPose,CameraPose,bool)> sceneEdit;
     // Writes the scene camera's focal distance as one "Set Camera Focal Distance" step.
     std::function<bool(float)> setFocalDistance;
-    // CViewPortArea::SetAutoFocusDepth 0x317100: trace up to 5000 units from
-    // the viewed camera through the click and focus it at the hit distance.
-    // A light view has no DmeCamera focal distance, so retail does nothing.
+    // Trace up to 5000 units from viewed camera to auto-focus it; no-op for lights.
     void autoFocusAt(QPoint pos){
         if(!available() || !lightId.isEmpty() || drafting())return;
         const auto view=projection();
@@ -766,11 +764,8 @@ protected:
         if(!available() || button!=Qt::NoButton || drag3d.active())return;
         if(e->button()!=Qt::LeftButton && e->button()!=Qt::MiddleButton && e->button()!=Qt::RightButton)return;
         setFocus();if(!monitorOnly && pressHandle(e))return;
-        // CQViewportArea::mousePressEvent states 0/5 (viewport_area_r7g):
-        // without Alt, a right press calls ShowContextMenu 0x1adf60 at once.
-        // A click on the manipulator opens the Manipulator Menu (0x1a94f0).
-        // Retail has no plain right-drag dolly. Plain middle-drag pan stays
-        // as an x64 extra (retail middle only plots while recording).
+        // Right press without Alt opens context menu (or Manipulator Menu on a handle).
+        // Middle-drag pans (no plain right-drag dolly).
         if(e->button()==Qt::RightButton && !e->modifiers().testFlag(Qt::AltModifier)){
             if(!monitorOnly && partAt(e->pos())>=0)emit manipulatorMenu(e->pos());
             else emit contextControls(e->pos());
@@ -1038,10 +1033,7 @@ protected:
         // or a projected light looked through).
         if(available() && showCameraFrustum && (useWork || !lightId.isEmpty()))paintCameraFrustum(p,projection());
         if(!monitorOnly){
-            // CQViewportArea::paintEvent (paintevent.cpp:75-130): the Shift
-            // preview (drag states 8/9) still paints the transform path and the
-            // manipulator. The handles reported with the shown preview frame
-            // describe that pose, so they are drawn for it.
+            // Shift preview (drag states 8/9) keeps drawing the transform path and manipulator.
             const int rendered=tools3d.frame;
             if(strip && strip->viewPreview>=0 && rendered>=0)tools3d.frame=s.frame;
             paintHandles(p);

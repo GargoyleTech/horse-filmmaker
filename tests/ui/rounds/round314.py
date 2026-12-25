@@ -5,12 +5,8 @@ os.chdir(d)
 root=d.parents[1]
 rt=root/'modules/x64_runtime'
 editor=root/'modules/x64_qt/editor'
-# Round 314 (64-final, not a 64/build/x64_qt6 port): Enter in the Console's
-# command line runs the command. The key goes through Windows (WM_KEYDOWN /
-# WM_CHAR / WM_KEYUP posted to the editor window), not straight into Qt, so the
-# engine's message pump and every application event filter see it as they would
-# a real keystroke. An application filter logs each receiver of the Return
-# press, so a failure names whatever swallowed it.
+# Round 314: Enter in the Console command line runs the command via posted Win32 key messages.
+# Logs every Return event receiver so a failure names whatever swallowed it.
 hook=r"""
     static int stage314=0;
     auto path314=qEnvironmentVariable("SFM_TEST314");

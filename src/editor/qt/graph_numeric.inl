@@ -1,11 +1,7 @@
-    // Qt graph fields edit native values, even in normalized display.
-    // ParseValueOp_bf4c0 recognizes four relative forms. A leading minus
-    // without '=' is an absolute negative number.
+    // Edit native values even in normalized display. Leading '-' without '=' is absolute.
     QString pendingGraphNumber;
     bool pendingGraphTime=false;
-    // 0xd7a60 (IGraphEditorEventListener slot 4, key selection changed)
-    // clears both pending texts, so Enter then reevaluates instead of
-    // repeating the last typed operation on a different key set.
+    // Clear pending texts on selection change so Enter re-evaluates on the new key set.
     SampleMasks pendingGraphSelection;
     SampleMasks graphNumberSelection()const{
         SampleMasks out;
@@ -72,9 +68,7 @@
                 if(!(state==block.styles.value(tick)))edit.styles[tick]=state;
             }
         }
-        // Generated samples stay attached to their enclosing interval.
-        // Unlike a drag, setting or multiplying gives each end its own
-        // delta. Keep one-tick cuts and the authored handle offsets intact.
+        // Keep generated samples inside their interval, leaving 1-tick cuts and handle offsets intact.
         for(const auto &r:block.runs){
             const double a=curve->keys.value(r.lo),b=curve->keys.value(r.hi);
             const double da=edit.values.value(r.lo)-a,db=edit.values.value(r.hi)-b;
@@ -107,8 +101,7 @@
 public:
     void clearGraphNumber(){pendingGraphNumber.clear();pendingGraphSelection.clear();}
     bool graphNumberEnabled()const{return mode==2 && curve && !drag && !box && selectedCount()>0;}
-    // Keep the move crosshair and both fields on the same projected key.
-    // Native ticks determine the retail multiple-time border (0xc4360).
+    // Keep crosshair and fields on the same key; native ticks determine the multiple-time border.
     struct GraphReadout {
         int local=INT_MAX,count=0;
         float value=0;
@@ -217,11 +210,7 @@ public:
         editGraphNumber(pendingGraphTime,text);
         return true;
     }
-    // AnimSetAttributeSliderPanel 1196-1232: with graph keys selected a
-    // preset drag calls BlendSelectedKeysForChannels (0x720560,
-    // OPERATION_BLEND_KEYS) instead of keying the head. Every selected key
-    // moves toward the preset value by the drag amount ("Blend Keys"). Each
-    // move rebuilds the one history step from the original keys.
+    // With graph keys selected, preset drags blend selected keys toward the preset value ("Blend Keys").
     struct KeyBlend {
         int gesture=0;
         QMap<QString,float> values,gains;

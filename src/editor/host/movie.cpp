@@ -32,8 +32,7 @@ static EditorRequest qtRequest{};
 #include "materialsystem/imaterialvar.h"
 #include "tier1/KeyValues.h"
 
-// Native implementation of the IFM blit proxy. The retail helper uses
-// Win32 vtable offsets. Resolve the same operations via SDK methods here.
+// Native IFM blit proxy backed by SDK methods.
 class MovieBlit final : public IMaterialProxy {
     IMaterial *material=nullptr;
     IMaterialVar *a=nullptr,*b=nullptr,*weights=nullptr;
@@ -162,8 +161,7 @@ struct MovieTool final : public IToolSystem {
     IMaterialSystem *materials=nullptr;
     const char *output=nullptr;
     int endFrame=0;
-    // -sfm_layoffshotlist renders only the listed shots (retail
-    // m_bRenderOnlySelectedClips). Sorted, merged [begin,end) frame spans.
+    // -sfm_layoffshotlist: sorted, merged [begin,end) frame spans.
     std::vector<std::pair<int,int>> layoffSpans;
     static void AutolayoffError(const char *message){
         // Every caller is the -sfm_autolayoff batch path, which runs
@@ -176,9 +174,8 @@ struct MovieTool final : public IToolSystem {
         for(const auto &span:layoffSpans)if(next<span.second)return next>span.first?next:span.first;
         return endFrame;
     }
-    // Retail shared/cmoviedoc/moviedoc_ctor.cpp:264-353: shot list, else shot
-    // range, else frame range, else the whole movie. Frames are zero based
-    // from the film start, like SfmMovieEvaluate; end frames are exclusive.
+    // Precedence: shot list > shot range > frame range > whole movie.
+    // Frames are zero-based from film start; end frames are exclusive.
     bool ResolveLayoffRange(int &first,int &stop){
         auto cmd=CommandLine();
         SfmMovieFrame head{};
@@ -265,7 +262,7 @@ struct MovieTool final : public IToolSystem {
     char map[MAX_PATH]{};
     std::string previousMap;
     const char *mapOperation="startup",*mapPhase="waiting for level init";
-    float mapRequestedAt=0;
+    float mapCheckedAt=0,mapIdle=0;
     bool mapWaiting=false;
     bool loaded=false, pending=false, active=false, fullscreen=false, gameInput=false,ready=false;
     const char* GetToolName() override {return "Source Filmmaker";}
@@ -321,8 +318,7 @@ struct MovieTool final : public IToolSystem {
         if (!SfmMovieEvaluate(frame,&sample)) { MovieWarning("[SFM startup] session '%s': frame %d could not be evaluated",path,frame);Shutdown();return false; }
         if(IsBlackMovieFrame(sample))sample.camera=nullptr;
 #ifdef SFM_QT_EDITOR
-        // The autolayoff path never reaches QtRender/QtSession. Resolve the
-        // session's render settings on load here too, as retail does.
+        // Autolayoff bypasses QtRender/QtSession, so resolve render settings on load here.
         if(output)ResolveRenderSettings(RenderSettings(sample.root));
 #endif
         Log("Opened %s map=%s frame=%d/%d fps=%g models=%d lights=%d",path,map,frame,sample.frameCount,sample.fps,sample.modelCount,sample.lightCount);
@@ -420,6 +416,11 @@ struct MovieTool final : public IToolSystem {
         ready=true;
 #ifdef SFM_QT_EDITOR
         if(qtActive)QtMapLoaded(true);
+        // A level can also arrive after the wait below gave up on it, or from
+        // the console after Unload Map. The session has to be drawn again.
+        if(qtMapless && !qtPath.empty()){
+            qtMapless=false;presented=revision=clipRevision=-1;
+        }
 #endif
         const char *actual=engine->GetCurrentMap();
         Log("Client map initialized: requested '%s', actual '%s'",map,actual?actual:"");
@@ -541,6 +542,23 @@ struct MovieTool final : public IToolSystem {
 #ifdef SFM_QT_EDITOR
     bool qtActive=false,qtClosing=false,qtMapless=false;
     int qtHomeFrame=-1;
+    int qtLostFrame=-1,qtLostFrames=0;
+    float qtLostAt=0;
+    // The level ended without the editor asking for it, such as a failed
+    // changelevel or 'disconnect'. A normal change of level only takes a
+    // few frames without a connection, so wait a little.
+    bool QtLevelLost(){
+        if(!qtActive || qtMapless || qtClosing || pending || mapWaiting ||
+           (demoPhase!=DemoIdle && demoPhase!=DemoRestoring) || engine->IsInGame() || qtDemoClient->IsConnected()){
+            qtLostFrames=0;
+            return false;
+        }
+        const int frame=engine->HostFrameCount();
+        if(frame==qtLostFrame)return false;
+        qtLostFrame=frame;
+        if(!qtLostFrames++)qtLostAt=engine->GetRealTime();
+        return qtLostFrames>30 && engine->GetRealTime()-qtLostAt>1.f;
+    }
     void InitQtFilmResolve(){
         materials=static_cast<IMaterialSystem*>(factory(MATERIAL_SYSTEM_INTERFACE_VERSION,nullptr));
         bool gpu=filmResolve.init(materials);
@@ -618,6 +636,7 @@ struct MovieTool final : public IToolSystem {
         int oldFrame=sample.frame;
         EndShutterGroup(false);
         ClearScene();prepared=nullptr;
+        sample={}; // opening a file frees the current document first
         movieConsole.sessionClosed();
         auto open=[&](const char *source,int frame,const char *fallbackMap)->std::string{
             if(!QtOpenEditable(source,newMap,sizeof(newMap),SfmMovieOpen))
@@ -648,9 +667,11 @@ struct MovieTool final : public IToolSystem {
                 operation,document,next.c_str(),target,level,error.c_str(),qtPath.c_str(),oldFrame,
                 restore.empty()?"restored":restore.c_str());
             if(!restore.empty()){
+                // The error box runs an event loop. No view of the closed
+                // document may exist while it is open.
+                CloseSession();
                 QtOpenError("Both sessions failed to load. Closing the editor.");
-                movieConsole.sessionClosed();
-                qtClosing=true;engine->Command("quit\\n");return;
+                qtClosing=true;engine->Command("quit\n");return;
             }
         }else qtPath=next;
         // A session opened after a disconnect needs a level load even when
@@ -1223,8 +1244,7 @@ struct MovieTool final : public IToolSystem {
         if(!qtRequest.exporting){segmentShown=0;replayNext=-1;}
         else if(qtRequest.exportSegment!=segmentShown && !StartSegment())return;
         int next=qtRequest.frame;
-        // Retail resimulates scrub approximations on the next non-scrubbing
-        // frame. Wait for the playhead to rest so a drag stays responsive.
+        // Rebuild scrub approximations once the playhead settles.
         if(next==presented && qtRequest.revision==revision && !qtRequest.scrubbing && !qtRequest.exporting &&
            !qtRequest.edgeClip && effects.coarse() && GetTickCount64()-scrubRendered>=300)
             presented=-1;
@@ -1453,24 +1473,35 @@ struct MovieTool final : public IToolSystem {
             previousMap=record.demoMap;mapOperation="restore after demo";
             demoPhase=DemoRestoring;ready=false;pending=true;
         }
+        if(QtLevelLost()){
+            MovieWarning("[SFM map] '%s' ended at frame %d; the editor continues without a level",map,sample.frame);
+            qtLostFrames=0;
+            EndShutterGroup(true);refinement.reset();presented=revision=clipRevision=-1;
+            if(qtRequest.exporting)QtRenderError("The map was closed during the export.");
+            // No frame hook runs without a level: keep the editor alive as after Unload Map.
+            qtMapless=true;qtHomeFrame=-1;
+            QtMapUnloaded();
+        }
 #endif
         if(pending){
-            pending=false;mapWaiting=true;mapRequestedAt=engine->GetRealTime();mapPhase="waiting for level init";
+            pending=false;mapWaiting=true;mapIdle=0;mapCheckedAt=engine->GetRealTime();mapPhase="waiting for level init";
             Log("[SFM map] %s: loading '%s' from '%s' at frame %d",mapOperation,map,previousMap.c_str(),sample.frame);
             engine->ChangeToMap(map);
         }
-        if(mapWaiting && engine->GetRealTime()-mapRequestedAt>=30.f){
+        // A level loads inside a few engine frames that block until they are done,
+        // for minutes on a cold disk. Only time spent in ordinary frames shows that
+        // nothing is loading any more.
+        if(mapWaiting){
+            const float now=engine->GetRealTime();
+            mapIdle+=MIN(now-mapCheckedAt,.5f);mapCheckedAt=now;
+        }
+        if(mapWaiting && mapIdle>=30.f){
             const char *actual=engine->GetCurrentMap();
-            MovieWarning("[SFM map] %s: '%s' from '%s' is still %s after 30 s (current '%s', frame %d)",
+            MovieWarning("[SFM map] %s: '%s' from '%s' is still %s after 30 idle s (current '%s', frame %d)",
                 mapOperation,map,previousMap.c_str(),mapPhase,actual?actual:"",sample.frame);
             mapWaiting=false;
 #ifdef SFM_QT_EDITOR
-            // The load failed and dropped to the menu: no frame hook runs
-            // without a level, so keep the editor alive as after Unload Map.
-            if(qtActive && !engine->IsInGame() && !qtDemoClient->IsConnected()){
-                qtMapless=true;qtHomeFrame=-1;
-                QtMapUnloaded();
-            }
+            // QtLevelLost() keeps the editor alive when the load failed
             HoldStartupScreen(false); // no editor is coming: let the engine show what it has
 #endif
         }

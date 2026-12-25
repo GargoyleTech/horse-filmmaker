@@ -360,8 +360,9 @@ int CCollisionEvent::ShouldCollide_2( IPhysicsObject *pObj0, IPhysicsObject *pOb
 	// entities with non-physical move parents or entities with MOVETYPE_PUSH
 	// are considered as "AI movers".  They are unchanged by collision; they exert
 	// physics forces on the rest of the system.
-	bool aiMove0 = (movetype0 == MOVETYPE_PUSH || movetype0 == MOVETYPE_NONE) ? true : false;
-	bool aiMove1 = (movetype1 == MOVETYPE_PUSH || movetype1 == MOVETYPE_NONE) ? true : false;
+	// SFM: bodies have MOVETYPE_NONE too, but physics moves them: as AI movers they would fall through the world.
+	bool aiMove0 = movetype0 == MOVETYPE_PUSH || ( movetype0 == MOVETYPE_NONE && !( gameFlags0 & FVPHYSICS_PART_OF_RAGDOLL ) );
+	bool aiMove1 = movetype1 == MOVETYPE_PUSH || ( movetype1 == MOVETYPE_NONE && !( gameFlags1 & FVPHYSICS_PART_OF_RAGDOLL ) );
 	// Anything with custom movement and a shadow controller is assumed to do its own world/AI collisions
 	if ( movetype0 == MOVETYPE_CUSTOM && pObj0->GetShadowController() )
 	{

@@ -24,6 +24,45 @@
 
 static const char OVERRIDE_PARENT[] = "overrideParent";
 
+
+// Guards override-parent walks against cycles and excessive chain depth.
+#define MAX_DAG_DEPTH 256	// the movie host doesn't draw deeper ones
+
+class CFollowOverrideParent
+{
+public:
+	CFollowOverrideParent( const CDmeDag *pDag ) : m_pDag( pDag ), m_pOuter( s_pInnermost )
+	{
+		s_pInnermost = this;
+	}
+
+	~CFollowOverrideParent()
+	{
+		s_pInnermost = m_pOuter;
+	}
+
+	static bool IsFollowing( const CDmeDag *pDag )
+	{
+		int nDepth = 0;
+		const CFollowOverrideParent *pOutermost = NULL;
+		for ( const CFollowOverrideParent *pFollow = s_pInnermost; pFollow; pFollow = pFollow->m_pOuter )
+		{
+			if ( pFollow->m_pDag == pDag || ++nDepth == MAX_DAG_DEPTH )
+				return true;
+			pOutermost = pFollow;
+		}
+		// The natural parents in between take stack as well
+		return pOutermost && (const char *)pOutermost - (const char *)&nDepth > 384 * 1024;
+	}
+
+private:
+	const CDmeDag *m_pDag;
+	const CFollowOverrideParent *m_pOuter;
+	static thread_local const CFollowOverrideParent *s_pInnermost;
+};
+
+thread_local const CFollowOverrideParent *CFollowOverrideParent::s_pInnermost = NULL;
+
 //-----------------------------------------------------------------------------
 // Expose this class to the scene database 
 //-----------------------------------------------------------------------------
@@ -55,8 +94,85 @@ void CDmeDag::OnDestruction()
 	g_pDataModel->DestroyElement( m_Transform.GetHandle() );
 }
 
+// Finds max ancestor depth (bounded against cycles in damaged files).
+static bool HasTooManyParents( CDmeDag *pDag, CUtlSymbolLarge symChildren )
+{
+	CUtlVector< CDmeDag * > level( 0, 32 ), above( 0, 32 );
+	level.AddToTail( pDag );
+	int nVisited = 0;
+	for ( int nDepth = 0; level.Count() > 0; ++nDepth )
+	{
+		if ( nDepth == MAX_DAG_DEPTH || nVisited > 100 * MAX_DAG_DEPTH )
+			return true;
+
+		above.RemoveAll();
+		for ( int i = 0; i < level.Count(); ++i )
+		{
+			for ( CAttributeReferenceIterator it( level[ i ] ); it; ++it )
+			{
+				CDmeDag *pParent = it.FilterReference< CDmeDag >( symChildren );
+				if ( pParent && above.Find( pParent ) == above.InvalidIndex() )
+				{
+					above.AddToTail( pParent );
+				}
+			}
+		}
+		nVisited += above.Count();
+		level.Swap( above );
+	}
+	return false;
+}
+
+
+// Breaks parent/child cycles and truncates chains deeper than MAX_DAG_DEPTH.
+void RemoveLoopingChildren( CDmeDag *pDag )
+{
+	if ( !g_pDataModel->IsUnserializing() || pDag->GetChildCount() == 0 )
+		return;
+
+	const static CUtlSymbolLarge symChildren = g_pDataModel->GetSymbol( "children" );
+	CUtlVector< CDmeDag * > ancestors( 0, 32 );
+	ancestors.AddToTail( pDag );
+	bool bCheckedDepth = false;
+	for ( int i = 0; i < ancestors.Count(); ++i )
+	{
+		if ( ancestors.Count() > MAX_DAG_DEPTH && !bCheckedDepth )
+		{
+			bCheckedDepth = true;
+			if ( HasTooManyParents( pDag, symChildren ) )
+			{
+				Warning( "\"%s\" has too many parents above it, removing its children\n", pDag->GetName() );
+				CDmrElementArray< CDmeDag >( pDag, "children" ).RemoveAll();
+				return;
+			}
+		}
+
+		for ( CAttributeReferenceIterator it( ancestors[ i ] ); it; ++it )
+		{
+			CDmeDag *pParent = it.FilterReference< CDmeDag >( symChildren );
+			if ( pParent && ancestors.Find( pParent ) == ancestors.InvalidIndex() )
+			{
+				ancestors.AddToTail( pParent );
+			}
+		}
+	}
+
+	CDmrElementArray< CDmeDag > children( pDag, "children" );
+	for ( int i = children.Count() - 1; i >= 0; --i )
+	{
+		CDmeDag *pChild = children[ i ];
+		if ( pChild && ancestors.Find( pChild ) != ancestors.InvalidIndex() )
+		{
+			Warning( "\"%s\" has \"%s\" as a child and as a parent, removing the child\n", pDag->GetName(), pChild->GetName() );
+			children.Remove( i );
+		}
+	}
+}
+
 void CDmeDag::Resolve()
 {
+	RemoveLoopingChildren( this );
+
 	// Since the overrideParent attribute is added dynamically we must update 
 	// its flags is it present when re-loaded since the flags are not stored.
 	CDmAttribute *pAttribute = GetAttribute( OVERRIDE_PARENT );
@@ -430,8 +546,9 @@ void CDmeDag::GetParentWorldMatrix( matrix3x4_t &mParentToWorld ) const
 {
 	CDmeDag *pParent = GetParent();
 
-	if ( HasOverrideParent() )
+	if ( HasOverrideParent() && !CFollowOverrideParent::IsFollowing( this ) )
 	{
+		CFollowOverrideParent follow( this );
 		bool bOverridePos = false;
 		bool bOverrideRot = false;
 		const CDmeDag *pOverrideParent = GetOverrideParent( bOverridePos, bOverrideRot );
@@ -535,8 +652,9 @@ void CDmeDag::GetTranslationParentWorldMatrix( matrix3x4_t &mParentToWorld )
 	bool bOverrideRot = false;
 	const CDmeDag *pOverrideParent = GetOverrideParent( bOverridePos, bOverrideRot );
 
-	if ( pOverrideParent && bOverridePos && !bOverrideRot )
+	if ( pOverrideParent && bOverridePos && !bOverrideRot && !CFollowOverrideParent::IsFollowing( this ) )
 	{
+		CFollowOverrideParent follow( this );
 		Vector overridePosition;
 		pOverrideParent->GetAbsPosition( overridePosition );
 		SetIdentityMatrix( mParentToWorld );
@@ -749,11 +867,7 @@ void CDmeDag::FindLocalOperators( CUtlVector< CDmeOperator* > &operatorList ) co
 			CDmeRigBaseConstraintOperator *pConstraint = pConstraintSlave->GetConstraint();
 			if ( pConstraint )
 			{
-				if ( operatorList.Find( pConstraint ) == operatorList.InvalidIndex() )
-				{
-					pConstraint->GatherInputOperators( operatorList );
-					operatorList.AddToTail( pConstraint );
-				}
+				GatherOperatorAndInputs( pConstraint, operatorList );
 			}
 		}
 	}
@@ -770,8 +884,9 @@ void CDmeDag::FindLocalOperators( CUtlVector< CDmeOperator* > &operatorList ) co
 void CDmeDag::FindRelevantOperators( CUtlVector< CDmeOperator * > &operatorList ) const
 {	
 	const CDmeDag *pOverrideParent = GetOverrideParent();
-	if ( pOverrideParent )
+	if ( pOverrideParent && !CFollowOverrideParent::IsFollowing( this ) )
 	{
+		CFollowOverrideParent follow( this );
 		pOverrideParent->FindRelevantOperators( operatorList );
 	}
 
@@ -1666,9 +1781,37 @@ const CDmeDag *CDmeDag::GetOverrideParent( bool &bPosition, bool &bRotation, boo
 }
 
 
+// True if this dag is reachable via natural or override parents (including disabled ones).
+static bool IsPlacedRelativeTo( const CDmeDag *pDag, const CDmeDag *pOther )
+{
+	CUtlVector< const CDmeDag * > visited( 0, 32 );
+	visited.AddToTail( pDag );
+	for ( int i = 0; i < visited.Count(); ++i )
+	{
+		const CDmeDag *pCurrent = visited[ i ];
+		if ( pCurrent == pOther )
+			return true;
+
+		const CDmeDag *pParent = pCurrent->GetParent();
+		if ( pParent && visited.Find( pParent ) == visited.InvalidIndex() )
+		{
+			visited.AddToTail( pParent );
+		}
+
+		const CDmeDag *pOverrideParent = pCurrent->GetOverrideParent( true );
+		if ( pOverrideParent && visited.Find( pOverrideParent ) == visited.InvalidIndex() )
+		{
+			visited.AddToTail( pOverrideParent );
+		}
+	}
+	return false;
+}
+
+
 //-----------------------------------------------------------------------------
 // Set the current override parent, if the parameter is NULL the overrider 
-// parent will be cleared.
+// parent will be cleared. Does nothing if this dag would end up being placed
+// relative to itself.
 //-----------------------------------------------------------------------------
 void CDmeDag::SetOverrideParent( const CDmeDag *pParentDag, bool bPosition, bool bRotation )
 {
@@ -1677,6 +1820,10 @@ void CDmeDag::SetOverrideParent( const CDmeDag *pParentDag, bool bPosition, bool
 		RemoveAttribute( OVERRIDE_PARENT );
 		RemoveAttribute( "overridePos" );
 		RemoveAttribute( "overrideRot" );
+	}
+	else if ( IsPlacedRelativeTo( pParentDag, this ) )
+	{
+		Warning( "Can't lock \"%s\" to \"%s\", which already depends on it\n", GetName(), pParentDag->GetName() );
 	}
 	else
 	{

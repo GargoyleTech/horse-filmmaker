@@ -2606,9 +2606,14 @@ void CBaseServerVehicle::ReloadScript()
 		string_t script = m_pDrivableVehicle->GetVehicleScriptName();
 		IPhysicsVehicleController *pController = GetVehicleController();
 		vehicleparams_t *pVehicleParams = pController ? &(pController->GetVehicleParamsForChange()) : NULL;
+		int nAxles = pVehicleParams ? pVehicleParams->axleCount : 0;
+		int nWheelsPerAxle = pVehicleParams ? pVehicleParams->wheelsPerAxle : 0;
 		PhysFindOrAddVehicleScript( script.ToCStr(), pVehicleParams, &m_vehicleSounds );
 		if ( pController )
 		{
+			// The wheels are built already
+			pVehicleParams->axleCount = nAxles;
+			pVehicleParams->wheelsPerAxle = nWheelsPerAxle;
 			pController->VehicleDataReload();
 		}
 	}
@@ -2725,6 +2730,13 @@ void CVehicleSoundsParser::ParseKeyValue( void *pData, const char *pKey, const c
 			if ( !strcmpi( pKey, "name" ) )
 			{
 				m_iCurrentState = SoundStateIndexFromName( pValue );
+				if ( m_iCurrentState < 0 )
+				{
+					// Skip the rest of this block, its "sound" key must not end up in an earlier crashsound either
+					Warning( "Vehicle script has a sound state with an unknown name: %s\n", pValue );
+					m_iCurrentCrashSound = -1;
+					return;
+				}
 				pSounds->iszStateSounds[m_iCurrentState] = NULL_STRING;
 				pSounds->minStateTime[m_iCurrentState] = 0.0f;
 				return;

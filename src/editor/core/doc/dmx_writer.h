@@ -22,7 +22,7 @@ class DmxWriter {
     std::map<std::string, int> m_symbols;
     std::vector<uint8_t> m_names;
     std::vector<uint8_t> m_headers;
-    int m_originalSymbols = 0;
+    int m_symbolCount = 0;
     std::map<int, std::map<int, int>> m_insertions;
     std::vector<Node> m_nodes;
 

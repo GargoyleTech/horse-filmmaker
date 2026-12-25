@@ -63,32 +63,12 @@ static void visit(QWidget *owner,const QString &url){
     if(!QDesktopServices::openUrl(QUrl(url)))
         QMessageBox::warning(owner,QObject::tr("Community"),QObject::tr("Could not open the Steam Community page."));
 }
-// Last published list read in this session, like the controller's m_Published
-// used by retail OnAboutToShowFileMenu for Update Published Item.
-static QJsonObject publishedCache;
-static QString publishedAccount;
-// Retail creates no workshop controller without a running Steam client and
-// then lists only "Run Steam To Access Steam Workshop". Steam records its
-// live pid under HKCU ActiveProcess; read it locally (no process or network).
-static bool steamClientRunning(){
-    const DWORD pid=QSettings("HKEY_CURRENT_USER\\Software\\Valve\\Steam\\ActiveProcess",QSettings::NativeFormat).value("pid").toUInt();
-    if(!pid)return false;
-    HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
-    if(!process)return GetLastError()==ERROR_ACCESS_DENIED;
-    DWORD code=0;
-    const bool alive=GetExitCodeProcess(process,&code) && code==STILL_ACTIVE;
-    CloseHandle(process);
-    return alive;
-}
-static QSettings *uploadSettings=nullptr;
 #include "workshop_install.inl"
-#include "workshop_upload.inl"
-#include "workshop_image.inl"
 #include "workshop_panel.inl"
 #include "workshop_dlc.inl"
-static void show(QWidget *owner,QSettings &prefs,bool library,bool discover=false,bool updating=false,bool fetchNow=false){
+static void show(QWidget *owner,QSettings &prefs,bool library,bool discover=false){
     auto tr=[](const char *text){return QCoreApplication::translate("WorkshopItems",text);};
-    QDialog dialog(owner);dialog.setWindowTitle(updating?tr("Update Published Item"):library?tr("Local Workshop Items"):tr("Workshop Items Used In This Session"));
+    QDialog dialog(owner);dialog.setWindowTitle(library?tr("Local Workshop Items"):tr("Workshop Items Used In This Session"));
     QVBoxLayout layout(&dialog);
     auto dir=QDir(s.modPath).absoluteFilePath("../workshop/metadata");
     dir=QDir::cleanPath(prefs.value("Workshop/metadata",QDir::cleanPath(dir)).toString());
@@ -98,7 +78,7 @@ static void show(QWidget *owner,QSettings &prefs,bool library,bool discover=fals
     QTabBar tabs;tabs.setExpanding(false);tabs.addTab(tr("Used Items"));tabs.addTab(tr("Local Items"));tabs.addTab(tr("Session Files"));
     tabs.addTab(tr("Subscribed"));tabs.addTab(tr("Published"));
     tabs.addTab(tr("Browse Workshop"));
-    tabs.setCurrentIndex(updating?4:discover?5:library?1:0);layout.addWidget(&tabs);
+    tabs.setCurrentIndex(discover?5:library?1:0);layout.addWidget(&tabs);
     QWidget explorer;QHBoxLayout queryBar(&explorer);queryBar.setContentsMargins(0,0,0,0);
     QLineEdit keywords;keywords.setObjectName("WorkshopKeywords");keywords.setMaxLength(256);
     keywords.setPlaceholderText(tr("Search Steam by title or item ID, or leave blank for top rated"));
@@ -119,7 +99,6 @@ static void show(QWidget *owner,QSettings &prefs,bool library,bool discover=fals
     fetch->setToolTip(tr("Read SFM subscriptions and published items from the signed-in Steam client. No files are downloaded or changed."));
     auto install=buttons.addButton(tr("Install / Update..."),QDialogButtonBox::ActionRole);
     install->setToolTip(tr("Download a subscribed item for review. No files are installed until you approve the file list."));
-    auto update=buttons.addButton(tr("Update Item..."),QDialogButtonBox::ActionRole);
     auto change=buttons.addButton(tr("Subscribe..."),QDialogButtonBox::ActionRole);
     for(auto button:buttons.buttons())if(auto b=qobject_cast<QPushButton*>(button))b->setAutoDefault(false);
     layout.addWidget(&buttons);
@@ -151,8 +130,6 @@ static void show(QWidget *owner,QSettings &prefs,bool library,bool discover=fals
         const auto selected=tree.selectedItems();copy->setEnabled(!selected.isEmpty());
         auto id=selected.size()==1?selected.first()->data(0,Qt::UserRole).toString():QString();
         bool subscribed=subscriptions.contains(id);
-        update->setVisible(tabs.currentIndex()==4);
-        update->setEnabled(online && !busy && published.value(id).toObject().value("eligible").toBool());
         install->setVisible(online && tabs.currentIndex()!=4 && tabs.currentIndex()!=2);
         install->setEnabled(!busy && !uncertain && subscribed && record(id).value("eligible").toBool());
         change->setVisible(online && tabs.currentIndex()!=4 && tabs.currentIndex()!=2);
@@ -309,7 +286,6 @@ static void show(QWidget *owner,QSettings &prefs,bool library,bool discover=fals
         account=root.value("account").toString();uncertain=false;
         subscriptions=root.value("subscribed").toObject();published=root.value("published").toObject();
         names=root.value("names").toObject();online=true;
-        publishedCache=published;publishedAccount=account;
         found=root.value("found").toObject();
         total=root.value("total").toInt();page=pendingPage;query=pendingQuery;
         if(page)search.clear();
@@ -362,11 +338,6 @@ static void show(QWidget *owner,QSettings &prefs,bool library,bool discover=fals
             refs=references();scan();
         }
     });
-    QObject::connect(update,&QPushButton::clicked,&dialog,[&]{
-        auto chosen=tree.selectedItems();if(!update->isEnabled()||chosen.size()!=1)return;
-        auto id=chosen.first()->data(0,Qt::UserRole).toString();auto row=published.value(id).toObject();
-        if(compose(&dialog,categoryOf(row),id,row,account))fetch->click();
-    });
     QObject::connect(change,&QPushButton::clicked,&dialog,[&]{
         auto chosen=tree.selectedItems();
         if(!change->isEnabled() || chosen.size()!=1)return;
@@ -405,60 +376,14 @@ static void show(QWidget *owner,QSettings &prefs,bool library,bool discover=fals
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     dialog.resize(780,490);dialog.restoreGeometry(prefs.value("Workshop/geometry").toByteArray());
     scan();if(discover)keywords.setFocus();else search.setFocus();
-    if(fetchNow)QTimer::singleShot(0,fetch,&QPushButton::click);
     dialog.exec();prefs.setValue("Workshop/geometry",dialog.saveGeometry());
     QObject::disconnect(&client,nullptr,&dialog,nullptr);
     if(client.state()!=QProcess::NotRunning){client.kill();client.waitForFinished(2000);}
 }
 static void install(QMenu *file,QWidget *owner,QSettings &prefs,std::function<void()> pause){
-    uploadSettings=&prefs;
     auto menu=file->addMenu(QObject::tr("Community"));
-    menu->setToolTipsVisible(true);
-    // createmenus_aa9f0.cpp ShareOnYouTube and SharePosterOnWorkshop. Retail's
-    // YouTube upload API is retired; images publish as Steam art (composeImage).
-    auto video=menu->addAction(QObject::tr("Publish Video to YouTube and Steam"));
-    video->setObjectName("ShareOnYouTube");video->setEnabled(false);
-    video->setToolTip(QObject::tr("Unavailable: the YouTube upload service used by retail SFM has been retired."));
-    auto poster=menu->addAction(QObject::tr("Publish Image to Steam"));
-    poster->setObjectName("SharePosterOnWorkshop");
-    QObject::connect(poster,&QAction::triggered,owner,[owner,pause]{pause();composeImage(owner);});
-    auto publish=menu->addMenu(QObject::tr("Publish to Steam Workshop"));
-    for(int i=0;i<categories.size();++i){
-        auto a=publish->addAction(categories[i].tag+"s",owner,[owner,i,pause]{pause();compose(owner,i);});
-        a->setObjectName("Share"+categories[i].tag+"OnWorkshop");
-    }
-    menu->addSeparator();
-    // mainwindow_filemenu_r20.cpp OnAboutToShowFileMenu rebuilds this list from
-    // the last published snapshot. Only eligible community items are listed.
-    auto updates=menu->addMenu(QObject::tr("Update Published Item"));
-    updates->setToolTipsVisible(true);
-    auto settings=&prefs;
-    QObject::connect(updates,&QMenu::aboutToShow,owner,[updates,owner,settings,pause]{
-        updates->clear();
-        // mainwindow_filemenu_r20.cpp:91-95. The retail "Refreshing Published
-        // Item List..." row has no x64 state: Refresh runs in a modal dialog.
-        if(!steamClientRunning()){
-            updates->addAction(QObject::tr("Run Steam To Access Steam Workshop"))->setEnabled(false);
-            return;
-        }
-        QVector<QPair<QString,QString>> rows;
-        for(auto it=publishedCache.constBegin();it!=publishedCache.constEnd();++it){
-            auto row=it.value().toObject();
-            if(row.value("eligible").toBool() && categoryOf(row)>=0)rows.append({row.value("title").toString(it.key()),it.key()});
-        }
-        std::sort(rows.begin(),rows.end(),[](const QPair<QString,QString> &a,const QPair<QString,QString> &b){return a.first.localeAwareCompare(b.first)<0;});
-        for(const auto &row:rows){
-            auto id=row.second;
-            auto a=updates->addAction(QString(row.first).replace('&',"&&"),owner,[owner,id,pause]{
-                pause();auto data=publishedCache.value(id).toObject();
-                if(!data.isEmpty())compose(owner,categoryOf(data),id,data,publishedAccount);
-            });
-            a->setToolTip(id);
-        }
-        if(!rows.isEmpty())updates->addSeparator();
-        updates->addAction(QObject::tr("Refresh Published Item List"),owner,[owner,settings,pause]{pause();show(owner,*settings,true,false,true,true);});
-    });
-    menu->addSeparator();
+    // Retail's publish and update entries are left out on purpose. Content made in
+    // this fork may not work in retail SFM, so Workshop uploads go through retail SFM.
     auto browse=[&](bool mine){
         auto sub=menu->addMenu(mine?QObject::tr("Browse To Your Published Items"):QObject::tr("Browse To All Published Items"));
         auto add=[&](QString label,QString path,QString key){

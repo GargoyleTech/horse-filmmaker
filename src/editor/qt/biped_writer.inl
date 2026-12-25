@@ -192,11 +192,8 @@ static QByteArray finishScene(SessionFile::DmxWriter &first,const dmx::Document 
         items+=writer.controls;items+=writer.channels;
         int object=doc.add("DmeRig","rig_biped_simple"),elements=doc.add("DmeRigAnimSetElements",label);
         doc.set(elements,"animationSet",1,word(set));doc.set(elements,"elementList",15,indexList(items));
-        // CDmeRig::m_HiddenGroups is a string array (AT_STRING_ARRAY), not an element list.
-        // The native rig leaves the list empty: the live tree hides the
-        // default groups (populateTransforms, Biped::hidesGroups), and the
-        // native removal path never restores group visible flags, so a
-        // listed name would let Rebuild Control Groups hide it for good.
+        // CDmeRig::m_HiddenGroups is AT_STRING_ARRAY. Leave empty because the
+        // live tree hides defaults and Rebuild Control Groups would stick them hidden.
         doc.set(elements,"hiddenGroups",19,word(0));doc.set(object,"animSetList",15,refs({elements}));
         rigs[shot]<<object;
     }

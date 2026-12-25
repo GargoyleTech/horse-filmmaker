@@ -80,6 +80,7 @@ void CPaintStreamManager::LevelInitPostEntity()
 void CPaintStreamManager::LevelShutdownPostEntity()
 {
 	m_PaintImpactParticles.RemoveAll();
+	m_BlobsToFree.RemoveAll();
 
 	if ( m_pBlobPool )
 	{
@@ -141,6 +142,14 @@ CPaintBlob* CPaintStreamManager::AllocatePaintBlob( bool bSilent /*= false*/ )
 	}
 #endif
 
+	if ( !m_pBlobPool )
+	{
+		// The map has no "maxblobcount" key, use the default size
+		AllocatePaintBlobPool( 0 );
+		if ( !m_pBlobPool )
+			return NULL;
+	}
+
 	return m_pBlobPool->Alloc();
 }
 
@@ -148,6 +157,23 @@ CPaintBlob* CPaintStreamManager::AllocatePaintBlob( bool bSilent /*= false*/ )
 void CPaintStreamManager::FreeBlob( CPaintBlob* pBlob )
 {
 	m_pBlobPool->Free( pBlob );
+}
+
+
+//-----------------------------------------------------------------------------------------------
+// Purpose: Kill blobs whose stream is going away. Tractor beams or an update in progress can
+//			still point at them, so they are freed at the start of the next update.
+//-----------------------------------------------------------------------------------------------
+void CPaintStreamManager::QueueBlobsForFree( const PaintBlobVector_t &blobs )
+{
+	if ( !m_pBlobPool )
+		return;
+
+	for ( int i = 0; i < blobs.Count(); ++i )
+	{
+		blobs[i]->SetDeletionFlag( true );
+	}
+	m_BlobsToFree.AddVectorToTail( blobs );
 }
 
 
@@ -237,6 +263,12 @@ void CPaintStreamManager::PaintStreamUpdate()
 
 	// remove dead blobs from beam list before we set dead blobs to NULL
 	CTrigger_TractorBeam_Shared::RemoveDeadBlobsFromBeams();
+
+	for ( int i = 0; i < m_BlobsToFree.Count(); ++i )
+	{
+		FreeBlob( m_BlobsToFree[i] );
+	}
+	m_BlobsToFree.RemoveAll();
 
 	// we want to update blob collision for all blobs at once
 	PaintBlobVector_t allBlobs;

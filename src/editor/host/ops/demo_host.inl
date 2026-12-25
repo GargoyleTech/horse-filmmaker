@@ -34,7 +34,7 @@ const char *QtCheckDemo(const char *path,GameRecordSettings &out){
         return "The demo is empty or unfinished.";
     if(!QtValidMap(header.mapname)){
         static char message[256];
-        sprintf_s(message,"Demo map '%s' must be installed before recording it.",header.mapname);
+        _snprintf_s(message,_TRUNCATE,"Demo map '%s' must be installed before recording it.",header.mapname);
         return message;
     }
     strcpy_s(out.demo,path);

@@ -2508,12 +2508,12 @@ inline void CParticleCollection::SwapPosAndPrevPos( void )
 FORCEINLINE CParticleControlPoint &CParticleCollection::ControlPoint( int nIdx ) const
 {
 	Assert( nIdx < m_nNumControlPointsAllocated );
-	return m_pCPInfo[MIN( nIdx, m_nNumControlPointsAllocated -1 )].m_ControlPoint;
+	return m_pCPInfo[MAX( 0, MIN( nIdx, m_nNumControlPointsAllocated -1 ) )].m_ControlPoint;
 }
 
 FORCEINLINE CModelHitBoxesInfo &CParticleCollection::ControlPointHitBox( int nIdx ) const
 {
-	return m_pCPInfo[MIN( nIdx, m_nNumControlPointsAllocated -1 )].m_CPHitBox;
+	return m_pCPInfo[MAX( 0, MIN( nIdx, m_nNumControlPointsAllocated -1 ) )].m_CPHitBox;
 }
 
 inline void CParticleCollection::LoanKillListTo( CParticleCollection *pBorrower ) const
@@ -2540,7 +2540,7 @@ inline void CParticleCollection::SetAttributeToConstant( int nAttribute, float f
 inline void CParticleCollection::SetControlPoint( int nWhichPoint, const Vector &v )
 {
 	Assert( ( nWhichPoint >= 0) && ( nWhichPoint < MAX_PARTICLE_CONTROL_POINTS ) );
-	if ( nWhichPoint < m_nNumControlPointsAllocated )
+	if ( nWhichPoint >= 0 && nWhichPoint < m_nNumControlPointsAllocated )
 	{
 		ControlPoint( nWhichPoint ).m_Position = v;
 		m_nHighestCP = MAX( m_nHighestCP, nWhichPoint );
@@ -2554,7 +2554,7 @@ inline void CParticleCollection::SetControlPoint( int nWhichPoint, const Vector 
 inline void CParticleCollection::SetControlPointObject( int nWhichPoint, void *pObject )
 {
 	Assert( ( nWhichPoint >= 0) && ( nWhichPoint < MAX_PARTICLE_CONTROL_POINTS ) );
-	if ( nWhichPoint < m_nNumControlPointsAllocated ) 
+	if ( nWhichPoint >= 0 && nWhichPoint < m_nNumControlPointsAllocated ) 
 	{
 		ControlPoint( nWhichPoint ).m_pObject = pObject;
 		m_nHighestCP = MAX( m_nHighestCP, nWhichPoint );
@@ -2575,7 +2575,7 @@ inline void CParticleCollection::SetControlPointOrientation( int nWhichPoint, co
 	Assert( fabs( DotProduct( forward, right ) ) <= 0.1f );
 	Assert( fabs( DotProduct( right, up ) ) <= 0.1f );
 
-	if ( nWhichPoint < m_nNumControlPointsAllocated ) 
+	if ( nWhichPoint >= 0 && nWhichPoint < m_nNumControlPointsAllocated ) 
 	{
 		ControlPoint( nWhichPoint ).m_ForwardVector = forward;
 		ControlPoint( nWhichPoint ).m_UpVector = up;
@@ -2616,7 +2616,7 @@ inline void CParticleCollection::SetControlPointOrientation( int nWhichPoint, co
 inline void CParticleCollection::SetControlPointForwardVector( int nWhichPoint, const Vector &v )
 {
 	Assert( ( nWhichPoint >= 0) && ( nWhichPoint < MAX_PARTICLE_CONTROL_POINTS ) );
-	if ( nWhichPoint < m_nNumControlPointsAllocated ) 
+	if ( nWhichPoint >= 0 && nWhichPoint < m_nNumControlPointsAllocated ) 
 	{
 		ControlPoint( nWhichPoint ).m_ForwardVector = v;
 		m_nHighestCP = MAX( m_nHighestCP, nWhichPoint );
@@ -2630,7 +2630,7 @@ inline void CParticleCollection::SetControlPointForwardVector( int nWhichPoint, 
 inline void CParticleCollection::SetControlPointUpVector( int nWhichPoint, const Vector &v )
 {
 	Assert( ( nWhichPoint >= 0) && ( nWhichPoint < MAX_PARTICLE_CONTROL_POINTS ) );
-	if ( nWhichPoint < m_nNumControlPointsAllocated ) 
+	if ( nWhichPoint >= 0 && nWhichPoint < m_nNumControlPointsAllocated ) 
 	{
 		ControlPoint( nWhichPoint ).m_UpVector = v;
 		m_nHighestCP = MAX( m_nHighestCP, nWhichPoint );
@@ -2644,7 +2644,7 @@ inline void CParticleCollection::SetControlPointUpVector( int nWhichPoint, const
 inline void CParticleCollection::SetControlPointRightVector( int nWhichPoint, const Vector &v)
 {
 	Assert( ( nWhichPoint >= 0) && ( nWhichPoint < MAX_PARTICLE_CONTROL_POINTS ) );
-	if ( nWhichPoint < m_nNumControlPointsAllocated )
+	if ( nWhichPoint >= 0 && nWhichPoint < m_nNumControlPointsAllocated )
 	{
 		ControlPoint( nWhichPoint ).m_RightVector = v;
 		m_nHighestCP = MAX( m_nHighestCP, nWhichPoint );
@@ -2658,7 +2658,7 @@ inline void CParticleCollection::SetControlPointRightVector( int nWhichPoint, co
 inline void CParticleCollection::SetControlPointParent( int nWhichPoint, int n )
 {
 	Assert( ( nWhichPoint >= 0) && ( nWhichPoint < MAX_PARTICLE_CONTROL_POINTS ) );
-	if ( nWhichPoint < m_nNumControlPointsAllocated )
+	if ( nWhichPoint >= 0 && nWhichPoint < m_nNumControlPointsAllocated )
 	{
 		ControlPoint( nWhichPoint ).m_nParent = n;
 		m_nHighestCP = MAX( m_nHighestCP, nWhichPoint );
@@ -2672,7 +2672,7 @@ inline void CParticleCollection::SetControlPointParent( int nWhichPoint, int n )
 inline void CParticleCollection::SetControlPointSnapshot( int nWhichPoint, CParticleSnapshot *pSnapshot )
 {
 	Assert( ( nWhichPoint >= 0 ) && ( nWhichPoint < MAX_PARTICLE_CONTROL_POINTS ) );
-	if ( nWhichPoint < m_nNumControlPointsAllocated )
+	if ( nWhichPoint >= 0 && nWhichPoint < m_nNumControlPointsAllocated )
 	{
 		ControlPoint( nWhichPoint ).m_pSnapshot = pSnapshot;
 	}

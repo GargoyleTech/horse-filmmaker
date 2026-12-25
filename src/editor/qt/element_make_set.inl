@@ -1,6 +1,4 @@
-    // CQSFMPropertyEditorDelegate::OnCreateAnimationSetForElement, 0x147480.
-    // Stop at the nearest film on each incoming path, just like
-    // FindAncestorsOfElement<CDmeFilmClip>(...,false).
+    // Stop at the nearest film on each incoming referrer path.
     QByteArray makeSetFilm(const QByteArray &id,bool &dag){
         FieldData element={};
         if(id.size()!=16 || !s.film || !inspectRead || !fieldAccess ||
@@ -39,11 +37,7 @@
     }
 
     struct ElementFloatRange {QByteArray name;float value,low=0,high=1;};
-    // CQtAttributeRangeInputDialog (0xe3790): title-only frame, a grid
-    // headed by an expanding spacer, "Min" and "Max", one label and two
-    // 80 pixel "%.2f" line edits per float, then OK/Cancel at fixed size.
-    // x64: the current value is the label's tooltip, the note and range
-    // check follow the grid, and long lists scroll instead of growing.
+    // Min/Max "%.2f" grid per float (scrolling past 16 rows); current value is in the tooltip.
     bool elementRangeDialog(QVector<ElementFloatRange> &ranges){
         QDialog dialog(this,Qt::Dialog|Qt::WindowTitleHint|Qt::CustomizeWindowHint);
         dialog.setWindowTitle(tr("Set Attribute Control Ranges"));

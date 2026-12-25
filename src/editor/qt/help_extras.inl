@@ -1,13 +1,7 @@
-// Help > Keyboard Shortcuts, Help > Screencast and the About actions, following the
-// retail CQSFMMainWindow Help menu (shell_qt/mainwindow_help_r18.cpp and
-// qtwidgets/cqsfmmainwindow/createmenus_aa9f0.cpp).
+// Help > Keyboard Shortcuts, Help > Screencast, and About actions.
 struct ScreencastTool : QObject {
-    // CQScreencast (dialogs_qt/screencast.h, ifm.dll 0x111560-0x1154d0).
-    // Retail creates the session folder on the first capture after a reset,
-    // names frames 000000001.png onward, grabs only the main window, and
-    // captures on F12 even when inactive. x64 differences: the capture flags
-    // are honored, token expansion works on copies, arguments keep quotes,
-    // encoding runs without blocking the editor and failures are reported.
+    // Screencast recorder: creates session folder on first capture, numbers frames 000000001.png+,
+    // captures on F12 even when inactive, and encodes asynchronously.
     static constexpr const char *LegacyArguments="-y -loglevel panic -sameq -f image2 -i %9d.png -vcodec mpeg4 -aspect 16:9 -s 1280x720 -r 23.976 -vb 8000000 <FULL_MOVIE_PATH>";
     static constexpr const char *DefaultArguments="-y -loglevel error -framerate 23.976 -f image2 -i %9d.png -c:v mpeg4 -q:v 2 -vf scale=1280:720,setdar=16/9 -r 23.976 <FULL_MOVIE_PATH>";
     bool active=false,captureKeyboard=true,captureMouseRelease=true,captureContextMenus=true;
@@ -41,7 +35,7 @@ struct ScreencastTool : QObject {
         moviePath=settings.value("fullMoviePath","<CURRENT_SCREENSHOT_DIRECTORY>/movie.mp4").toString();
         createCommand=settings.value("createMovieCommand","ffmpeg").toString();
         createArgs=settings.value("createMovieArguments",DefaultArguments).toString();
-        // Current FFmpeg rejects -sameq; only the untouched retail default is replaced.
+        // Current FFmpeg rejects -sameq; replace only the untouched default.
         if(createArgs==LegacyArguments)createArgs=DefaultArguments;
         afterCommand=settings.value("afterMovieCommand","C:/Program Files (x86)/Windows Media Player/wmplayer.exe").toString();
         afterArgs=settings.value("afterMovieArguments","<FULL_MOVIE_PATH>").toString();
@@ -81,8 +75,7 @@ struct ScreencastTool : QObject {
         if(active)activate();
         else deactivate();
     }
-    // ToggleActive 0x112af0. Retail's settings tab could later undo this toggle
-    // from its stale check box; x64 refreshes the Screencast tab instead.
+    // Refresh the Screencast tab so its check box stays in sync.
     std::function<void()> stateChanged;
     void toggleActive(QSettings &settings){
         setActive(!active);save(settings);
@@ -96,8 +89,7 @@ struct ScreencastTool : QObject {
     }
     bool openSession(){
         if(!needSession && !sessionDir.isEmpty() && QDir(sessionDir).exists())return true;
-        // Retail concatenates root and yyMMddhhmmss. A suffix keeps two resets
-        // within one second from overwriting the earlier frames.
+        // Suffix avoids colliding when two resets happen in the same second.
         QString base=QDir::cleanPath(root.isEmpty()?QDir::currentPath()+"/Screencast":root);
         QString stamp=QDateTime::currentDateTime().toString("yyMMddhhmmss"),dir=base+"/"+stamp;
         for(int n=2;QDir(dir).exists() && !QDir(dir).isEmpty();++n)dir=base+"/"+stamp+QString("_%1").arg(n);
@@ -114,8 +106,7 @@ struct ScreencastTool : QObject {
         if(pending->isActive())return;
         pending->start(qMax(0,mode==0?keyboardDelay:mode==1?mouseReleaseDelay:0));
     }
-    // ExecuteScreenshotDelayed 0x111c10. With Capture Context Menus, retail
-    // grabs the screen under the window so popups appear in the frame.
+    // Capture Context Menus grabs the screen region under the window so popups appear.
     void capture(){
         if(!target || !openSession())return;
         auto window=target->window();
@@ -203,10 +194,8 @@ struct ScreencastTool : QObject {
         return false;
     }
 };
-// Retail CQKeyboardShortcutItem (AddActionsTab 0x10f7d0) is an editable QStandardItem, so the
-// binding cell is a plain line edit holding PortableText that OnShortcutItemChanged (0x110690)
-// parses with QKeySequence::fromString. The trailing capture button is x64: it records the next
-// key press (Tab and Shift+Tab included) and commits it; Escape cancels the capture.
+// Binding cells hold PortableText parsed with QKeySequence::fromString.
+// The trailing capture button records the next press (including Tab/Shift+Tab); Escape cancels.
 struct ShortcutDelegate : QStyledItemDelegate {
     QWidget *createEditor(QWidget *parent,const QStyleOptionViewItem &,const QModelIndex &) const override {
         auto edit=new QLineEdit(parent);
@@ -427,9 +416,7 @@ void refreshBindings(){
         if(!table->rowCount()){delete table;continue;}
         connect(table,&QTableWidget::itemChanged,this,[this,table](QTableWidgetItem *changed){
             if(changed->column()!=1)return;
-            // itemChanged fires inside the delegate's commitData; a modal Duplicate Shortcuts box
-            // there would make the open editor commit, close and be deleted under the caller's
-            // closeEditor. Queue the check until the editor has closed.
+            // Queue duplicate check so a modal dialog does not delete the active editor inside commitData.
             const int row=changed->row();
             QTimer::singleShot(0,table,[this,table,row]{
             auto cell=table->item(row,1);if(!cell)return;
@@ -439,15 +426,13 @@ void refreshBindings(){
             const auto current=effectiveBinding(i);
             if(key==current)return;
             QStringList conflicts;
-            // Retail OnShortcutItemChanged (0x110690) message: name without the
-            // group prefix, settings id in parentheses, group as [Context: ...].
+            // Message format: name without group prefix, settings id, [Context: group].
             auto plainName=[](const ShortcutBinding &s){
                 const auto group=s.action->property("bindingGroup").toString();
                 auto text=group.isEmpty() || !s.name.startsWith(group+" / ")?s.name:s.name.mid(group.size()+3);
                 return text.remove('&');
             };
-            // Retail lists every command with the same sequence, whatever its panel; the
-            // context prefix on each line shows which editor tab it belongs to.
+            // List every command sharing the sequence across panels (context prefix distinguishes them).
             if(!key.isEmpty())for(int j=0;j<bindings.size();++j){
                 const auto &other=bindings.at(j);
                 if(other.action && other.action!=b.action && effectiveBinding(j)==key){
@@ -561,10 +546,7 @@ void applyKeyboardShortcuts(){
     // The Screencast tab is registered here too, before the saved layout is read.
     installScreencastPage();
 }
-// CQScreencastSettingsEditor (cqsfmcontroller/ctor.cpp:76, screencast_editors.cpp):
-// a "Screencast" tab in the tab environment, like Screencast Slides. Help >
-// Screencast shows it (sfm_controller_r1.cpp:89-92); it floats at 625x540 when
-// it has no window and can be docked, tabbed and saved in layouts.
+// Dockable "Screencast" settings tab (floats at 625x540 when undocked).
 std::function<void()> screencastRefresh;
 void installScreencastPage(){
     if(!screencast || workspace->pages.contains(PanelWorkspace::Screencast))return;
@@ -672,8 +654,7 @@ void installScreencastPage(){
     label("After Movie Arguments");
     grid->addWidget(afterArgsEdit,row++,1);
     separator(row++);
-    // The retail desktop is the virtual capture desktop; the x64 build uses the
-    // main editor window as its stand-in.
+    // Use the main editor window as the capture desktop stand-in.
     auto sizeCombo=new QComboBox;
     sizeCombo->addItem(tr("Current"),0);
     sizeCombo->addItem(tr("1080p"),1);
@@ -698,7 +679,7 @@ void installScreencastPage(){
         grid->addLayout(strip,row++,1);
     }
     connect(sizeCombo,QOverload<int>::of(&QComboBox::activated),this,[this,sizeCombo,widthEdit,heightEdit](int option){
-        // The tab is permanent now, so save the choice here rather than on a dialog close.
+        // Save immediately since the tab stays open.
         screencast->sizeOption=sizeCombo->itemData(option).toInt();
         screencast->save(settings);
         int w=widthEdit->text().toInt();

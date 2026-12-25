@@ -71,8 +71,7 @@
                 if(target.type>14)target.index=target.index<0?target.count:target.index+(edge>0);
                 auto after=SessionFile::dropValues(before,data.fields,clip.values,target,move,replace,focus);
                 if(after==before)return {};
-                // Retail DropOnto/DropList (propeditor_r10.cpp:315,355,419)
-                // label every value drop "Set Value".
+                // Value drops use "Set Value".
                 return commitArray(key,focus,tr("Set Value"),before,after);
             }
             const bool single=!data.whole && clip.roots.size()==1;
@@ -87,17 +86,14 @@
                 const auto live=ElementLinkCopy::populated(clip.roots);
                 if(!live.isEmpty())clip.bytes=ElementLinkCopy::captureMany(before,live,&clip.borrowed);
             }
-            // Retail ClassifyDrop kind 2 (elements into an element array)
-            // runs DropList136e80: "Copy Element(s)" for a copy, else "Set
-            // Element Value(s)". A single slot (kind 1, DropOnto132ec0)
-            // keeps "Set Value".
+            // Element array drops use "Copy Element(s)"/"Set Element Value(s)"; single slots use "Set Value".
             const bool intoArray=link.array && (!single || link.header() || edge!=0);
             const QString label=!intoArray?tr("Set Value"):copy?tr("Copy Element(s)"):tr("Set Element Value(s)");
             return changeLink(link,copy?LinkOp::Paste:LinkOp::Reference,label,clip,{},
                 move && single?&data.links.first():nullptr,edge,move && !single?data.links:QVector<LinkTarget>{});
         }catch(const std::exception &ex){return QString::fromLocal8Bit(ex.what());}
     }
-    // Retail Slot94_12fa50: an element other than the displayed root.
+    // Any element other than the displayed root.
     bool dropRootCandidate(const QByteArray &id){
         if(id.size()!=16 || id==elementDisplayed)return false;
         ElementPlace place;place.id=id;int handle=-1;

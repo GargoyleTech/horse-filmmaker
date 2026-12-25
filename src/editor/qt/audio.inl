@@ -368,14 +368,15 @@ struct PreviewMix {
         auto sample=[&](int i,int ch){return int(src[2*(reverse?n-1-i+int(extra):i)+ch]);};
         int count=0;
         if(rate>=8){
-            const int step=rate/8;
-            for(int i=0;i<n;i+=step){
-                int width=qMin(step,n-i);
+            // Film strip throws use rates between whole steps. Each output frame
+            // averages its own span, so n<=Frames*rate/8 always fits the buffer.
+            for(int i=0;i<n && count<Frames;){
+                const int width=qMin((count+1)*rate/8,n)-i;
                 for(int ch=0;ch<2;++ch){
                     int sum=0;for(int j=0;j<width;++j)sum+=sample(i+j,ch);
                     dst[count*2+ch]=short(sum/width);
                 }
-                ++count;
+                i+=width;++count;
             }
         }else{
             const int repeats=8/rate;
@@ -406,13 +407,8 @@ struct PreviewMix {
         scrubFailed=false;
         return pump();
     }
-    // CMovieDoc::SoundThink (0x2a05c0) restarts the sounds under the head
-    // whenever paused preview time moves (dt != 0 or scrubbing). Nothing
-    // pumps a paused mixer, so queue the whole slice through the session
-    // mix (mute, solo, gains, spatial) here, with short edge ramps so that
-    // back-to-back slices while dragging do not click. A slice still playing
-    // is cut by waveOutReset, so a short fade-out from where it stopped is
-    // queued ahead of the next slice.
+    // Paused mixer isn't pumped, so queue the mixed slice directly with edge
+    // ramps; prepend a short fade-out if waveOutReset cuts a playing slice.
     qint64 scrubStart=-1;
     bool scrub(int frame,qint64 count){
         if(count<=0)return true;

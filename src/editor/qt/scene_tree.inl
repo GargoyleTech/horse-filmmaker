@@ -32,12 +32,8 @@ static bool plainGroup(const dmx::Document &src,int i,const QVector<int> &counts
     for(int k=0;k<3;++k)if(src.number(*p,0,k)!=0 || src.number(*q,0,k)!=0)return false;
     return fabs(src.number(*q,0,3))==1;
 }
-// x64: retail CreateAnimationSetAndLight (0x223710) adds new lights to the
-// scene's FindOrAddChild("Lights"). Before the session is saved the tree and
-// writeLights must agree on that group's id, so Rename Dag, Group Selected
-// Dags and drops onto the row survive the save and a session restore. Derive
-// it from the scene DAG's id and skip any id the document already uses (a
-// renamed or moved earlier group).
+// Stable pending "Lights" group GUID derived from the scene DAG's id (skipping collisions),
+// so tree edits and writeLights agree on it before the session is saved.
 static QByteArray lightsGroupGuid(const dmx::Document &src,int scene){
     if(scene<0 || scene>=int(src.nodes.size()))return QUuid::createUuid().toRfc4122();
     QSet<QByteArray> used;
@@ -112,10 +108,7 @@ struct Graph {
         if(group>=0){lights=guid(src,group);return;}
         for(int child:src[scene].refs("children"))
             if(child>=0 && child<int(src.nodes.size()) && src[child].type=="DmeDag" && src[child].name=="Lights")return;
-        // Shots sharing one scene DAG share writeLights' group, but only one
-        // graph may create it on save (SceneTree::write): the first shot in
-        // document order owns the pending row; the others show their new
-        // lights at the root until the saved group exists.
+        // Only the first shot sharing a scene DAG owns the pending Lights row.
         for(int i=0;i<shot;++i)if(src[i].type=="DmeFilmClip" && src[i].ref("scene")==scene){
             const auto *other=src[i].find("scene");
             if(other && other->kind==1 && other->strings.empty())return;
@@ -129,9 +122,7 @@ struct Graph {
         nodes[id]=n;nodes[parent].children<<id;
         if(parent!=root)nodes[parent].visible=true;
     }
-    // The pending Lights group exists only once a light (or a saved
-    // hierarchy edit) needs it, as FindOrAddChild creates it on demand.
-    // It is identity and unsaved, so it counts as a created group.
+    // Materializes the pending Lights group on demand.
     bool ensureLights(){
         if(lights.isEmpty())return false;
         if(nodes.contains(lights))return nodes.value(lights).folder;
@@ -156,8 +147,7 @@ struct State {
     bool apply(const QString &shot,Graph &graph)const{
         auto &nodes=graph.nodes;
         for(const auto &op:ops)if(op.shot==shot){
-            // An edit of the pending Lights group outlives its lights (as
-            // the retail group does) and must validate before any exist.
+            // Edits to the pending Lights group outlive its lights and must validate first.
             if(!graph.lights.isEmpty() && (op.anchor==graph.lights || op.id==graph.lights))graph.ensureLights();
             if(op.anchor.isEmpty()){
                 // Dissolve an identity group in sibling order.
@@ -210,10 +200,7 @@ static void reset(){
             base[guid(src,i)].read(src,i,counts);
     }catch(const std::exception &){base.clear();}
 }
-// writeLights asks this for each new light. Its first group edit decides:
-// one made under the Lights group needs the light written there; one made
-// before this group existed in the tree (sessions stored by older builds)
-// expects the light as a direct scene child.
+// Decides from the first group edit whether a new light belongs under Lights or scene root.
 static bool lightLeavesGroup(const QString &shot,const QString &id){
     for(const auto &op:edits.ops)if(op.shot==shot && !op.anchor.isEmpty() && op.members.contains(id))
         return op.anchor!=base.value(shot).lights;
@@ -257,8 +244,7 @@ static int splitNameSuffix(const QString &name,QString &base){
     base=name.left(length);
     return length<name.size()?leadingNumber(name.mid(length)):0;
 }
-// GenerateUniqueNameIndex (0x35fc10): a case-insensitive prefix match
-// counts as 1 when exact, else as the number after it; return max+1.
+// Case-insensitive prefix match: exact=1, numeric suffix=N; returns max+1.
 static int uniqueNameIndex(const QString &base,const QStringList &names,int start){
     int index=start;
     for(const auto &name:names){

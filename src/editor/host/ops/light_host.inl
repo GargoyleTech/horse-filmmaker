@@ -12,7 +12,7 @@ static bool MakeLightChannels(CDmeProjectedLight *light,NewChannels &animation,c
     auto pass=clip->CreatePassThruConnection("color_channel",pack,"color",light,"color");
     if(!pass)return false;
     pass->SetMode(CM_PASS);
-    // Controls follow retail g_lightControlParams order (ambientIntensity second).
+    // Controls follow g_lightControlParams order (ambientIntensity second).
     for(int order=0;order<LightParamCount;++order){
         const int i=lightParamAt(order);
         float initial;
@@ -60,11 +60,8 @@ static void ReadLightProperties(CDmeFilmClip *shot,CDmeProjectedLight *light){
     state.shadows=light->GetValue<bool>("castsShadows");state.visible=light->IsVisible();
     QtLight(&shot->GetId(),&light->GetId(),int(light->GetHandle()),light->GetName(),state);
 }
-// CreateAnimationSetAndLight (0x223710) adds each new light to the scene's
-// FindOrAddChild("Lights"). Mirror writeLights so the live DAG matches the
-// saved file: the first "Lights" child is reused only while it is a visible,
-// undriven identity group; with no such child one is created; otherwise the
-// light stays a direct scene child. Light poses are scene relative.
+// Reuse the first visible, undriven identity "Lights" group child if present;
+// create one if absent; otherwise attach directly under the scene.
 static std::vector<DmElementHandle_t> liveLightGroups;
 static CDmeDag *LiveLightsParent(CDmeDag *scene){
     for(int i=0;i<scene->GetChildCount();++i){

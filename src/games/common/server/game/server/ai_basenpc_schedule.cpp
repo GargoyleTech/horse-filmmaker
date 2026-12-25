@@ -2231,6 +2231,11 @@ void CAI_BaseNPC::StartTask( const Task_t *pTask )
 	case TASK_GET_PATH_TO_PLAYER:
 		{
 			CBaseEntity *pPlayer = gEntList.FindEntityByName( NULL, "!player" );
+			if ( !pPlayer )
+			{
+				TaskFail( FAIL_NO_PLAYER );
+				return;
+			}
 
 			AI_NavGoal_t goal;
 
@@ -3720,7 +3725,7 @@ void CAI_BaseNPC::RunTask( const Task_t *pTask )
 							CBasePlayer *pPlayer = AI_GetSinglePlayer();
 							Vector vecGoal = pHint->GetAbsOrigin();
 
-							if( vecGoal.DistToSqr(GetAbsOrigin()) < vecGoal.DistToSqr(pPlayer->GetAbsOrigin()) )
+							if( pPlayer && vecGoal.DistToSqr(GetAbsOrigin()) < vecGoal.DistToSqr(pPlayer->GetAbsOrigin()) )
 							{
 								if( GetNavigator()->SetGoal(vecGoal) )
 								{

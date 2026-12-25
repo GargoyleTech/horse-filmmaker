@@ -243,7 +243,7 @@ CStudioHdr *C_BaseFlex::OnNewModel()
 			memset( m_CachedDelayedFlexWeights.Base(), 0, nFlexDescCount * sizeof(float) );
 		}
 
-		m_iv_flexWeight.SetMaxCount( gpGlobals->curtime, hdr->numflexcontrollers() );
+		m_iv_flexWeight.SetMaxCount( gpGlobals->curtime, GetNumFlexControllers() );
 		m_iMouthAttachment = LookupAttachment( "mouth" );
 
 		// NOTE: Eye updown/right left controllers are *local*
@@ -367,6 +367,9 @@ void C_BaseFlex::RunFlexRules( CStudioHdr *hdr, float *dest )
 		nFlexRulesToRun = atoi(pszExpression); // 0 will be returned if not a numeric string
 	}
 */
+
+	// The last slot is shared by the controllers that did not fit in the global table, keep them neutral
+	g_flexweight[ ARRAYSIZE( g_flexweight ) - 1 ] = 0.0f;
 
 	hdr->RunFlexRules( g_flexweight, dest );
 }
@@ -1056,10 +1059,10 @@ void C_BaseFlex::GetToolRecordingState( KeyValues *msg )
 		}
 	}
 
-	memset( g_flexweight, 0, g_numflexcontrollers * sizeof( float ) );
+	memset( g_flexweight, 0, sizeof( g_flexweight ) );
 
 	// blend weights from server
-	for (i = LocalFlexController_t(0); i < hdr->numflexcontrollers(); i++)
+	for (i = LocalFlexController_t(0); i < GetNumFlexControllers(); i++)
 	{
 		mstudioflexcontroller_t *pflex = hdr->pFlexcontroller( i );
 
@@ -1222,7 +1225,7 @@ void C_BaseFlex::BuildTransformations( CStudioHdr *pStudioHdr, Vector *pos, Quat
 //-----------------------------------------------------------------------------
 void C_BaseFlex::LinkToGlobalFlexControllers( CStudioHdr *hdr )
 {
-	if ( hdr && hdr->pFlexcontroller( LocalFlexController_t(0) )->localToGlobal == -1 )
+	if ( hdr && hdr->numflexcontrollers() > 0 && hdr->pFlexcontroller( LocalFlexController_t(0) )->localToGlobal == -1 )
 	{
 		for (LocalFlexController_t i = LocalFlexController_t(0); i < hdr->numflexcontrollers(); i++)
 		{
@@ -1292,10 +1295,10 @@ bool C_BaseFlex::SetupGlobalWeights( const matrix3x4_t *pBoneToWorld, int nFlexW
 
 	Assert( hdr->pFlexcontroller( LocalFlexController_t(0) )->localToGlobal != -1 );
 
-	memset( g_flexweight, 0, g_numflexcontrollers * sizeof(float) );
+	memset( g_flexweight, 0, sizeof( g_flexweight ) );
 
 	// get the networked flexweights and convert them from 0..1 to real dynamic range
-	for (i = LocalFlexController_t(0); i < hdr->numflexcontrollers(); i++)
+	for (i = LocalFlexController_t(0); i < GetNumFlexControllers(); i++)
 	{
 		mstudioflexcontroller_t *pflex = hdr->pFlexcontroller( i );
 
@@ -1435,13 +1438,20 @@ int C_BaseFlex::AddGlobalFlexController( char *szName )
 		}
 	}
 
-	if ( g_numflexcontrollers < MAXSTUDIOFLEXCTRL * 4 )
+	// The last slot never gets a name. All controllers that no longer fit share it,
+	// so that the returned index is always valid.
+	if ( g_numflexcontrollers < ARRAYSIZE( g_flexcontroller ) - 1 )
 	{
 		g_flexcontroller[g_numflexcontrollers++] = strdup( szName );
 	}
 	else
 	{
-		// FIXME: missing runtime error condition
+		static bool s_bWarned = false;
+		if ( !s_bWarned )
+		{
+			s_bWarned = true;
+			Warning( "Too many different flex controller names (max %d), \"%s\" and other new ones will not work\n", g_numflexcontrollers, szName );
+		}
 	}
 	return i;
 }

@@ -42,12 +42,12 @@ public:
 		return true;
 	}
 
-	virtual void OnBind( void *pvParticleMgr )
+	virtual void OnBind( void *pRenderable )
 	{
-		if( !pvParticleMgr )
+		if( !pRenderable )
 			return;
 
-		CParticleMgr *pMgr = (CParticleMgr*)pvParticleMgr;
+		CParticleMgr *pMgr = ParticleMgr();
 		CParticleLightInfo info;
 		pMgr->GetDirectionalLightInfo( info );
 

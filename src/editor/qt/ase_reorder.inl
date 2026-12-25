@@ -1,8 +1,5 @@
-    // CQAnimationSetControlTree 0x84110, top and bottom drop zones. In the
-    // flat list it calls ReorderAnimationSets_92d10 ("Reorder Animationsets"):
-    // the selected sets move as one block and keep their array order. In the
-    // scene hierarchy view it calls ReparentAnimationSets_92f20 with the
-    // parent and insert-before DAG that AnimationTree::reorderTarget chose.
+    // Flat list reorders selected sets as one block; scene hierarchy view
+    // reparents to the target parent and insert-before DAG.
     void dropSetOrder(const QString &target,bool below){
         QString error;
         if(sceneHierarchy->isChecked()){
@@ -24,17 +21,8 @@
         }
         return moving;
     }
-    // CQAnimationSetEditorController::ReparentAnimationSets (0x92f20). The
-    // new parent is explicit (a drop into a group), the parent of the
-    // insert-before DAG, the parent of the row the drop followed, or the
-    // scene. Each DAG that changes parent keeps its world transform at the
-    // playhead: SetDagTransforms (0x727d00) rebases the local transform,
-    // every position/orientation log layer key and the transform control
-    // values by inverse(new parent world) * old parent world. A model,
-    // camera, light or particle system is first wrapped in a new DmeDag
-    // named after its animation set and the wrapper takes the change.
-    // x64: a drop within the same parent only reorders and never wraps,
-    // unlike retail, which wraps non-DmeDag sets on every hierarchy drop.
+    // Reparents selected DAGs while preserving world transforms at the playhead
+    // (wrapping non-DmeDag sets in a new DmeDag). Same-parent drops only reorder.
     QString reparentSets(QString parent,const QString &beforeId,const QString &afterId){
         pause();
         if(movie || openRequested || take || inGame || scriptRunning || shown!=s.frame || s.shotId==-1 || !s.film)
@@ -133,10 +121,7 @@
                 for(int k=0;k<4 && q;++k)if(qAbs(src.number(*q,0,k)-ident[k])>1e-5)return false;
                 return src[id].ref("overrideParent")<0;
             };
-            // CDmeDag::GetParentAbsTransforms at the playhead.
-            // A group made by Group Selected Dags is only in the rendered
-            // session until the film reloads. Its transform is identity, so
-            // it has the world transform of its nearest loaded ancestor.
+            // Unloaded groups have identity transform, so use the nearest loaded ancestor.
             auto world=[&](int id){
                 float p[7];void *ptr=nullptr;const int asked=id;
                 for(int depth=0;id>=0 && depth<256;++depth){

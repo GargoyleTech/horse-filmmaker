@@ -186,43 +186,17 @@ private:
 	// ctor stores, names unknown:
 	//   +0x1b0 RB tree with int index (lessfunc, memory, root=-1, count, firstfree=-1, lastalloc=-1, pElements); the ctor installs
 	//          caseless string less 0x1006b890 when none is set
-	// SFM: +0x1b0 is a CUtlDict (default caseless ctor; dtor 0x109b8ba0 calls CUtlDict::Purge 0x109b6f20, which frees each key,
-	// then ~CUtlRBTree 0x109b6ec0). Elements are 40 bytes (node stride 0x3c) and start with a rect that 0x109b6f70 outlines
-	// with DrawOutlinedRect (stock 0x9b8ba0)
-	struct SFMUnknownDictEntry_t
-	{
-		int x0, y0, x1, y1;
-		int m_nSFMUnknown[6];
-	};
-	CUtlDict< SFMUnknownDictEntry_t, int > m_SFMUnknownDict1B0;
-	// SFM: +0x1d4 and +0x1e8 are CUtlVectors: the dtor calls ~CUtlVector 0x105e9db0 (RemoveAll 0x101e58d0 destroys 24-byte
-	// elements holding a CUtlVector at +4) and the int/pointer ~CUtlVector 0x10a38ec0 (stock 0x9b8ba0)
-	struct SFMUnknownVecEntry_t
-	{
-		int m_nSFMUnknown;
-		CUtlVector< int > m_SFMUnknownList;
-	};
-	CUtlVector< SFMUnknownVecEntry_t > m_SFMUnknownVec1D4;
-	// SFM: +0x1e8..+0x203 is one object (vector, dword, bool): the ctor 0x109b88f0 schedules its CUtlString lea ahead of all
-	// seven stores, which only happens when they come from one inlined constructor (stock 0x9b88f0)
-	struct SFMUnknownState1E8_t
-	{
-		SFMUnknownState1E8_t() : m_nSFMUnknown( 0 ), m_bSFMUnknown( false ) {}
-		CUtlVector< int > m_SFMUnknownList;
-		int m_nSFMUnknown;
-		bool m_bSFMUnknown;
-	};
-	SFMUnknownState1E8_t m_SFMUnknown1E8;
+	CUtlMap< const char *, int, int > m_SFMUnknownMap1B0;
+	//   +0x1d4..+0x1ff eleven dwords zeroed by the ctor, +0x200 byte zeroed
+	int m_nSFMUnknown1D4[11];
+	bool m_bSFMUnknown200;
 	//   +0x204, +0x214 CUtlString (ctor calls CUtlString::CUtlString 0x1097a940 on both)
 	CUtlString m_SFMUnknownString204;
 	CUtlString m_SFMUnknownString214;
 	//   +0x224 bool set by vtable slot 256 0x109b37b0
 	bool m_bSFMUnknown224;
-	//   +0x228 RB tree with 16-bit index (lessfunc=0, memory, root=-1, count=0, firstfree=-1, lastalloc=-1, pElements)
-	// SFM: index type is signed short: the ctor stores root/firstfree/lastalloc from the same register as the int -1 of the
-	// dict above, which the compiler only shares for (short)-1, never for (unsigned short)0xffff; the less func is
-	// SetDefLessFunc'd at the end of the ctor (stock 0x9b88f0)
-	CUtlRBTree< int, short > m_SFMUnknownTree228;
+	//   +0x228 RB tree with unsigned short index (lessfunc=0, memory, root=0xffff, count=0, firstfree=0xffff, lastalloc=0xffff, pElements)
+	CUtlRBTree< int, unsigned short > m_SFMUnknownTree228;
 };
 
 } // namespace vgui

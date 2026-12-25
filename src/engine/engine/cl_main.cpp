@@ -60,7 +60,6 @@
 #include "vgui/isystem.h"
 #include "pure_server.h"
 #include "soundemittersystem/isoundemittersystembase.h"
-#include "loadscreenupdate.h"
 #include "tier0/systeminformation.h"
 #include "steam/steam_api.h"
 #include "sourceappinfo.h"
@@ -618,6 +617,9 @@ void CL_ReadPackets ( bool bFinalTick )
 //-----------------------------------------------------------------------------
 void CL_ClearState ( void )
 {
+	// Queued rendering reads the level that is freed below: finish it, and queue nothing more until the next level is loaded
+	Host_AllowQueuedMaterialSystem( false );
+
 	// clear out the current whitelist
 	CL_HandlePureServerWhitelist( NULL );
 
@@ -733,12 +735,7 @@ void CL_SndShow( const char *pName, const SoundInfo_t &pSound )
 	}
 }
 
-//-----------------------------------------------------------------------------
-// Diagnostics for -sfm_trace_hooks (tests/game_mode_hooks.py): how the client started the sounds
-// the server sent. Soundentries travel as their 32-bit name hash (SND_IS_SCRIPTHANDLE), so an
-// entry past the old 13-bit index limit (MAX_SOUNDS) starts as a soundentry with its operator
-// stacks instead of falling back to one of its waves.
-//-----------------------------------------------------------------------------
+// Counters for -sfm_trace_hooks: server-sent soundentries (32-bit hash, past MAX_SOUNDS).
 int g_nSfmServerSoundEntries;			// soundentries the server sent, resolved by this client
 int g_nSfmServerSoundEntriesHigh;		// ... of those, emitter index >= MAX_SOUNDS
 int g_nSfmServerSoundEntriesUnresolved;	// soundentry hashes this client's emitter does not know
@@ -1339,7 +1336,6 @@ void CL_FullyConnected( void )
 
 	// allow normal screen updates
 	SCR_EndLoadingPlaque();
-	EndLoadingUpdates();
 
 
 	// background maps are for main menu UI, QMS not needed or used, easier context
@@ -2271,10 +2267,7 @@ void CL_Move(float accumulated_extra_samples, bool bFinalTick )
 	}
 
 	// don't send packets if update time not reached or chnnel still sending
-	// in loopback mode don't send only if host_limitlocal is enabled.
-	// SFM's offline network system connects the listen-server host over
-	// 127.0.0.1 rather than NA_LOOPBACK: treat it as loopback so usercmds are
-	// not batched at cl_cmdrate (two ticks of movement per packet).
+	// SFM connects the listen host over 127.0.0.1 instead of NA_LOOPBACK; treat it as loopback.
 	const bool bInProcess = cl.m_NetChannel->IsLoopback() || cl.m_NetChannel->GetRemoteAddress().IsLocalhost();
 	if ( ( !bInProcess || host_limitlocal.GetInt() ) &&
 		 ( ( g_pNetworkSystem->GetNetTime() < cl.m_flNextCmdTime ) || !cl.m_NetChannel->CanPacket()  || !bFinalTick ) )

@@ -1,7 +1,5 @@
-// Editing keeps native 1/10000-second ticks, including sub-frame keys.
-// Commands own value snapshots. CDmeTypedLogLayer owns the playback data.
-// Keep interpolation with the sample through history, previews and retiming.
-// Linear logs have no words. Zero on a curved log is an authored default.
+// Keeps native 1/10000-s ticks and per-sample interpolation.
+// Linear logs have no words; zero on a curved log is an authored default.
 struct Keys:QMap<int,float> {
     QMap<int,int> words;
     int remove(int t){words.remove(t);return QMap<int,float>::remove(t);}
@@ -60,10 +58,8 @@ struct MaskEdit {
     SampleMask before,after;
     MaskEdit(const QString &id,const SampleMask *mask):before(generatedTicks.value(id)),after(mask?*mask:before){}
 };
-// Return only exposed lower-layer breakpoints. Include the tick just
-// outside either end of the top span. A layer cut is discontinuous.
-// Range edits extending the top beyond one end may also cover a gap
-// between the old and new spans. Retain the motion in that gap.
+// Exposed lower-layer breakpoints, including ticks just outside the top span
+// and any gap covered when extending the top layer.
 static QVector<int> exposedTicks(const QtLog &log,int lo,int hi,int first,int last,bool bridge=false){
     QVector<int> result;
     if(!log.lowerTicks || lo>hi)return result;

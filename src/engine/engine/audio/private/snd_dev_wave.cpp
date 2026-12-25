@@ -353,6 +353,10 @@ void CAudioDeviceWave::PaintEnd( void )
 	int			wResult;
 	int			cblocks;
 
+	// the device stays in use after a failed write below has closed it
+	if ( !ValidWaveOut() || !m_pWaveHdr )
+		return;
+
 	//
 	// find which sound blocks have completed
 	//

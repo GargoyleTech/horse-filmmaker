@@ -110,6 +110,10 @@ public:
 
 	~CPropCrane( void )
 	{
+		if ( m_hCraneMagnet )
+		{
+			m_hCraneMagnet->SetConstraintGroup( NULL );
+		}
 		physenv->DestroyConstraintGroup( m_pConstraintGroup );
 	}
 
@@ -151,7 +155,7 @@ public:
 	float			GetTurnRate( void ) { return m_flTurn; }
 	float			GetMaxTurnRate( void ) { return m_flMaxTurnSpeed; }
 	CPhysMagnet		*GetMagnet( void ) { return m_hCraneMagnet; }
-	float			GetTotalMassOnCrane( void ) { return m_hCraneMagnet->GetTotalMassAttachedObjects(); }
+	float			GetTotalMassOnCrane( void ) { return m_hCraneMagnet ? m_hCraneMagnet->GetTotalMassAttachedObjects() : 0; }
 	bool			IsDropping( void ) { return m_bDropping; }
 
 	// Inputs

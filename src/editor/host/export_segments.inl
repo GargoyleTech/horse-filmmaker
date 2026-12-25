@@ -129,10 +129,8 @@ void PlanExport(){
     Log("[SFM export] planned %d frames in %.0f ms",qtRequest.exportPlanCount,1000.*(ended.QuadPart-began.QuadPart)/rate.QuadPart);
 }
 
-// Segments begin at a cut. Decals of the shots before it are still on the
-// level in a movie that is rendered in order, so their events are replayed.
-// Console commands run on the next engine frame, and one like r_cleardecals
-// must not see what comes after it. Returns false to continue on that frame.
+// Replay decals from prior shots at a cut. Console commands execute on the
+// next engine frame; return false to defer until then.
 bool StartSegment(){
     const int first=qtRequest.frame;
     if(replayNext<0){

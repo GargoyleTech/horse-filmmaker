@@ -863,7 +863,7 @@ void CNPC_Vortigaunt::HandleAnimEvent( animevent_t *pEvent )
 		// Suppress our aiming until we're done with the animation
 		m_flAimDelay = gpGlobals->curtime + 0.75f;
 
-		if ( m_bExtractingBugbait )
+		if ( m_bExtractingBugbait && GetTarget() )
 		{
 			// Spawn bugbait!
 			CBaseCombatWeapon *pWeapon = Weapon_Create( "weapon_bugbait" );
@@ -2086,24 +2086,21 @@ void CNPC_Vortigaunt::ZapBeam( int nHand )
 
 	trace_t tr;
 
-	if ( m_bExtractingBugbait == true )
+	CRagdollProp *pTest = m_bExtractingBugbait ? dynamic_cast< CRagdollProp *>( GetTarget() ) : NULL;
+
+	if ( pTest )
 	{
-		CRagdollProp *pTest = dynamic_cast< CRagdollProp *>( GetTarget() );
+		ragdoll_t *pRagdoll = pTest->GetRagdoll();
 
-		if ( pTest )
+		Vector vOrigin = pTest->GetAbsOrigin();
+		if ( pRagdoll->list[0].pObject )
 		{
-			ragdoll_t *m_ragdoll = pTest->GetRagdoll();
-
-			if ( m_ragdoll )
-			{
-				Vector vOrigin;
-				m_ragdoll->list[0].pObject->GetPosition( &vOrigin, 0 );
-
-				AI_TraceLine( vecSrc, vOrigin, MASK_SHOT, this, COLLISION_GROUP_NONE, &tr);
-			}
-
-			CRagdollBoogie::Create( pTest, 200, gpGlobals->curtime, 1.0f );
+			pRagdoll->list[0].pObject->GetPosition( &vOrigin, 0 );
 		}
+
+		AI_TraceLine( vecSrc, vOrigin, MASK_SHOT, this, COLLISION_GROUP_NONE, &tr);
+
+		CRagdollBoogie::Create( pTest, 200, gpGlobals->curtime, 1.0f );
 	}
 	else
 	{

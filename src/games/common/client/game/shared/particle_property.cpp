@@ -238,6 +238,13 @@ void CParticleProperty::AddControlPoint( int iEffectIndex, int iPoint, C_BaseEnt
 	ParticleEffectList_t *pEffect = &m_ParticleEffects[iEffectIndex];
 	Assert( pEffect->pControlPoints.Count() < MAX_PARTICLE_CONTROL_POINTS );
 
+	// Model keyvalues and animation events can ask for any number
+	if ( iPoint < 0 || iPoint >= MAX_PARTICLE_CONTROL_POINTS )
+	{
+		Warning( "Invalid control point %d for particle effect '%s'\n", iPoint, pEffect->pParticleEffect->GetEffectName() );
+		return;
+	}
+
 	int iIndex = pEffect->pControlPoints.AddToTail();
 	ParticleControlPoint_t *pNewPoint = &pEffect->pControlPoints[iIndex];
 	pNewPoint->iControlPoint = iPoint;

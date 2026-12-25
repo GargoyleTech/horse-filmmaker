@@ -150,9 +150,8 @@ ID3D11RenderTargetView *Image::rtv(UINT index, bool srgb) {
 }
 
 ID3D11DepthStencilView *Image::dsv(UINT index, UINT width, UINT height, D3DMULTISAMPLE_TYPE ms) {
-    // Source reuses the full-size default depth surface for reduced-size
-    // passes. D3D11 requires identical attachment dimensions. Keep a matching
-    // surface per size for those passes, including their clears and stencil.
+    // D3D11 requires matching attachment sizes; keep a per-size depth/stencil
+    // surface for reduced-size passes that reuse the default depth in Source.
     const auto own=describe(index);
     if (width!=own.Width || height!=own.Height || ms!=own.MultiSampleType) {
         UINT64 key=UINT64(width)<<32 | UINT64(height)<<8 | ms;
@@ -246,8 +245,7 @@ HRESULT Image::lock(UINT index, D3DLOCKED_BOX *data, const D3DBOX *area, DWORD f
         UINT seen;
         while ((seen = completed.load(std::memory_order_acquire)) != requested) {
             if (flags & D3DLOCK_DONOTWAIT) { stream.ask(); return D3DERR_WASSTILLDRAWING; }
-            // Without this the render thread sleeps between two looks at the
-            // GPU, and the shortest sleep can take a 15.6 ms timer tick.
+            // Avoid a 15.6 ms sleep tick while waiting on the GPU.
             awaited = true;
             stream.ask();
             WaitOnAddress(&completed,&seen,sizeof(seen),1);

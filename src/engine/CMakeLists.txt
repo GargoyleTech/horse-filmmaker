@@ -15,7 +15,6 @@ set(LN "${CMAKE_CURRENT_SOURCE_DIR}/launcher_dll")
 add_library(launcher SHARED
     "${LN}/launcher.cpp"
     "${LN}/reslistgenerator.cpp"
-    "${LN}/debug_dll_check.cpp"
     "${LN}/appsystemgroup.cpp"
     "${LN}/winapp.cpp"
     "${LN}/trace.cpp"
@@ -23,7 +22,7 @@ add_library(launcher SHARED
 )
 sfm_configure_source_target(launcher)
 sfm_enable_memoverride(launcher launcher)
-target_include_directories(launcher PRIVATE "${LN}/private" "${LN}" "${LN}/appframework")
+target_include_directories(launcher PRIVATE "${LN}")
 target_compile_definitions(launcher PRIVATE
     _USRDLL _WINDOWS LAUNCHERONLY TIER1_STATIC_LIB
 )
@@ -86,7 +85,6 @@ add_library(datacache SHARED
     "${DC}/resourceaccesscontrol.cpp"
     "${CMAKE_SOURCE_DIR}/src/core/public_src/studio.cpp"
     "${CMAKE_SOURCE_DIR}/src/core/public_src/studio_virtualmodel.cpp"
-    "${CMAKE_SOURCE_DIR}/src/core/common/studiobyteswap.cpp"
     "${CMAKE_SOURCE_DIR}/src/core/common/datalinker.cpp"
     $<TARGET_OBJECTS:sfm_interfaces>
 )
@@ -329,13 +327,13 @@ set(ENG_UNITS
     gl_matsysiface gl_rlight gl_rmain gl_rmisc gl_rsurf gl_screen gl_shader gl_warp
     hltvclient hltvclientstate hltvdemo hltvserver hltvtest host host_cmd host_listmaps
     host_phonehome host_saverestore host_state imagepacker info initmathlib ipc_console
-    keys l_studio lightcache loadscreenupdate localnetworkbackdoor mapreslistgenerator
+    keys l_studio lightcache localnetworkbackdoor mapreslistgenerator
     materialproxyfactory matsys_interface mem mem_fgets mod_vis modelinfo modelloader
     net_steamsocketmgr net_synctags netconsole
     networkstringtable networkstringtableclient networkstringtableitem
     networkstringtableserver occlusionsystem overlay packed_entity perfuipanel pr_edict
     precache pure_server quakedef r_areaportal r_decal r_efx r_linefile randomstream
-    render_pch replay replayclient replaydemo replayhistorymanager replayserver
+    render_pch
     rpt_engine saverestore_filesystem saverestore_filesystem_passthrough server_pch
     servermsghandler shadowmgr singleplayersharedmemory snd_io sound_shared
     spatialpartition staticpropmgr sv_client sv_ents_write sv_filter sv_framesnapshot

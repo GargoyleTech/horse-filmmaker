@@ -89,8 +89,7 @@ unsigned QtSequencePoseMask(SequenceModel *model,int sequence){
     }
     return mask;
 }
-// The retail sampler projects local root velocity onto each movement axis
-// measured at the positive endpoint of the matching pose parameter.
+// Projects local root velocity onto each pose parameter's positive endpoint axis.
 bool QtSequenceDrivePose(SequenceModel *model,SequenceMix &mix,float x,float y){
     if(!model || mix.index[0]<0 || mix.index[0]>=model->hdr.GetNumSeq() ||
        !IsFinite(x) || !IsFinite(y))return false;
@@ -182,8 +181,7 @@ bool QtSequenceSample(SequenceModel *model,const SequenceMix &mix,float cycle,fl
     }
     IBoneSetup setup(&hdr,BONE_USED_BY_ANYTHING,ctl);
     setup.InitPose(pos,rot);
-    // 0x1d91f0 reads the shot channels after InitPose, before any blending.
-    // Unbound components retain the studio pose.
+    // Shot channels apply after InitPose before blending; unbound components keep studio pose.
     if(input)for(int i=0;i<count;++i){
         const auto &a=input[i];
         if(a.mask&1)pos[i].Init(a.pos[0],a.pos[1],a.pos[2]);

@@ -568,48 +568,6 @@ CBaseEntity *CEntitySphereQuery::GetCurrentEntity()
 }
 
 //-----------------------------------------------------------------------------
-// Purpose: Slightly modified strtok. Does not modify the input string. Does
-//			not skip over more than one separator at a time. This allows parsing
-//			strings where tokens between separators may or may not be present:
-//
-//			Door01,,,0 would be parsed as "Door01"  ""  ""  "0"
-//			Door01,Open,,0 would be parsed as "Door01"  "Open"  ""  "0"
-//
-// Input  : token - Returns with a token, or zero length if the token was missing.
-//			str - String to parse.
-//			sep - Character to use as separator. UNDONE: allow multiple separator chars
-// Output : Returns a pointer to the next token to be parsed.
-//-----------------------------------------------------------------------------
-const char *nexttoken(char *token, const char *str, char sep)
-{
-	if ((str == NULL) || (*str == '\0'))
-	{
-		*token = '\0';
-		return(NULL);
-	}
-
-	//
-	// Copy everything up to the first separator into the return buffer.
-	// Do not include separators in the return buffer.
-	//
-	while ((*str != sep) && (*str != '\0'))
-	{
-		*token++ = *str++;
-	}
-	*token = '\0';
-
-	//
-	// Advance the pointer unless we hit the end of the input string.
-	//
-	if (*str == '\0')
-	{
-		return(str);
-	}
-
-	return(++str);
-}
-
-//-----------------------------------------------------------------------------
 // Purpose: 
 // Input  : font - 
 //			*str - 
@@ -706,6 +664,16 @@ const char * UTIL_SafeName( const char *oldName )
 
 
 //-----------------------------------------------------------------------------
+// Purpose: Appends to a string of length pos, truncating at the end of the buffer.
+// Output : the new length
+//-----------------------------------------------------------------------------
+static int AppendWithinBuffer( wchar_t *outbuf, int outbufsizebytes, int pos, const wchar_t *text )
+{
+	Q_wcsncpy( outbuf + pos, text, outbufsizebytes - pos * sizeof( wchar_t ) );
+	return pos + wcslen( outbuf + pos );
+}
+
+//-----------------------------------------------------------------------------
 // Purpose: Looks up key bindings for commands and replaces them in string.
 //			%<commandname>% will get replaced with its bound control, e.g. %attack2%
 //			Input buffer sizes are in bytes rather than unicode character count
@@ -724,25 +692,31 @@ void UTIL_ReplaceKeyBindings( const wchar_t *inbuf, int inbufsizebytes, wchar_t 
 	// copy to a new buf if there are vars
 	outbuf[0]=0;
 	int pos = 0;
+	const int outmax = outbufsizebytes / sizeof( wchar_t ) - 1;	// leave room for the terminator
 	const wchar_t *inbufend = NULL;
 	if ( inbufsizebytes > 0 )
 	{
 		inbufend = inbuf + ( inbufsizebytes / 2 );
 	}
 
-	while( inbuf != inbufend && *inbuf != 0 )
+	while( inbuf != inbufend && *inbuf != 0 && pos < outmax )
 	{
 		// check for variables
 		if ( *inbuf == '%' )
 		{
 			++inbuf;
+			if ( inbuf == inbufend || *inbuf == 0 )
+				break;
 
 			const wchar_t *end = wcschr( inbuf, '%' );
+			if ( end && inbufend && end >= inbufend )
+				end = NULL;
 			if ( end && ( end != inbuf ) ) // make sure we handle %% in the string, which should be treated in the output as %
 			{
 				wchar_t token[64];
-				wcsncpy( token, inbuf, end - inbuf );
-				token[end - inbuf] = 0;
+				int tokenlen = MIN( (int)( end - inbuf ), (int)ARRAYSIZE( token ) - 1 );
+				wcsncpy( token, inbuf, tokenlen );
+				token[tokenlen] = 0;
 
 				inbuf += end - inbuf;
 
@@ -782,24 +756,18 @@ void UTIL_ReplaceKeyBindings( const wchar_t *inbuf, int inbufsizebytes, wchar_t 
 				{
 					g_pVGuiLocalize->ConvertANSIToUnicode( friendlyName, token, sizeof(token) );
 
-					outbuf[pos] = '\0';
-					wcscat( outbuf, token );
-					pos += wcslen(token);
+					pos = AppendWithinBuffer( outbuf, outbufsizebytes, pos, token );
 				}
 				else
 				{
-					outbuf[pos] = '\0';
 					if ( bAddBrackets )
 					{
-						wcscat( outbuf, L"[" );
-						pos += 1;
+						pos = AppendWithinBuffer( outbuf, outbufsizebytes, pos, L"[" );
 					}
-					wcscat( outbuf, locName );
-					pos += wcslen(locName);
+					pos = AppendWithinBuffer( outbuf, outbufsizebytes, pos, locName );
 					if ( bAddBrackets )
 					{
-						wcscat( outbuf, L"]" );
-						pos += 1;
+						pos = AppendWithinBuffer( outbuf, outbufsizebytes, pos, L"]" );
 					}
 				}
 			}
@@ -833,6 +801,7 @@ void UTIL_SetControlStringWithKeybindings( vgui::EditablePanel *panel, const cha
 	if ( unicodeStr )
 	{
 		wchar_t buf[512];
+		buf[0] = 0;		// left untouched for an empty string
 		UTIL_ReplaceKeyBindings( unicodeStr, 0, buf, sizeof( buf ) );
 		panel->SetControlString( controlName, buf );
 	}

@@ -1,8 +1,5 @@
-// Retail notices that need engine state: CIFMTool::Init (init.cpp:245),
-// SetupSceneImageProcessing (0x2bdfa0), OnToolActivate (ontoolactivate.cpp:84-170)
-// and ClientLevelInitPostEntity (r3_hdrcheck.cpp). Each one runs once per process.
-// Automated exports (SFM_QT_MOVIE, SFM_QT_SILENT) and HDR export workers write
-// them to the log and console instead of opening a modal box.
+// One-time engine-state notices. Automated runs (SFM_QT_MOVIE, SFM_QT_SILENT,
+// HDR export workers) log them instead of opening a modal box.
 bool QtRenderHardware(int &dxLevel,int &hdrType,int &width,int &height);
 int QtMissingMods(char *skipped,int capacity,void *ctx,void (*add)(void*,const char*));
 namespace EngineNotices {
@@ -25,8 +22,7 @@ static void warn(const char *area,const QString &title,const QString &text){
     if(quiet()){editorWarning(area,title+": "+text);return;}
     QMessageBox::warning(editorFrame,title,text);
 }
-// CIFMTool::Init: DX support level 95 is Shader Model 3.0. The retail
-// -sfm_resolution choice (720, 1080 or 2160 lines) sizes the layoff target.
+// DX support level 95 is SM 3.0; -sfm_resolution (720/1080/2160) sets the layoff target.
 static void hardware(){
     int dxLevel=-1,hdrType=-1,width=0,height=0;
     if(!QtRenderHardware(dxLevel,hdrType,width,height))return;
@@ -116,9 +112,7 @@ static void levelReady(){
     });
 }
 }
-// sfm_flushsoundsamplecache. Retail empties the clip preview sample dictionary and
-// refills it on demand. Qt playback shares these samples, so drop the entries no
-// clip uses and decode the rest again. A failed decode keeps the previous samples.
+// Drop unused sound sample entries and re-decode the rest; failed decodes keep prior samples.
 void QtFlushSoundSampleCache(){
     if(!window){waves.clear();return;}
     if(window->movie){

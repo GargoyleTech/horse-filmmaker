@@ -167,7 +167,8 @@ static void ShowPortalLeaderboard( float flTime, bool bEndOfLevel )
 	//
 	// Tells the client to display leaderboard for specified amount of time
 	//
-	if ( UTIL_GetLocalPlayerOrListenServerHost()->GetBonusChallenge() > 0 )
+	CBasePlayer *pPlayer = UTIL_GetLocalPlayerOrListenServerHost();
+	if ( pPlayer && pPlayer->GetBonusChallenge() > 0 )
 	{
 		char szCommand[32];
 		if ( IsPC() )
@@ -212,7 +213,8 @@ void CPortalStatsController::LevelEnd( float flDisplayTime )
 	float flTime = flDisplayTime;
 	
 	// If we're in challenge mode
-	if( UTIL_GetLocalPlayerOrListenServerHost()->GetBonusChallenge() > 0 )
+	CBasePlayer *pPlayer = UTIL_GetLocalPlayerOrListenServerHost();
+	if( pPlayer && pPlayer->GetBonusChallenge() > 0 )
 	{
 		// Retail checked the match session's "game/sv_cheats" and uploaded the run to the
 		// Steam leaderboard through the match framework. Without a session it always showed the
@@ -231,7 +233,8 @@ void CPortalStatsController::LevelEnd( float flDisplayTime )
 
 void CPortalStatsController::OnLevelStart( inputdata_t &inputdata )
 {
-	if (  UTIL_GetLocalPlayerOrListenServerHost()->GetBonusChallenge() > 0 )
+	CBasePlayer *pPlayer = UTIL_GetLocalPlayerOrListenServerHost();
+	if ( pPlayer && pPlayer->GetBonusChallenge() > 0 )
 	{
 		CBaseEntity *pEntity = gEntList.FindEntityByName( NULL, "@transition_script" );
 		if ( pEntity )

@@ -116,12 +116,12 @@ bool CHLTVClient::ProcessVoiceData(CLC_VoiceData *msg)
 
 void CHLTVClient::ConnectionClosing(const char *reason)
 {
-	Disconnect ( (reason!=NULL)?reason:"Connection closing" );	
+	Disconnect ( "%s", (reason!=NULL)?reason:"Connection closing" );	
 }
 
 void CHLTVClient::ConnectionCrashed(const char *reason)
 {
-	Disconnect ( (reason!=NULL)?reason:"Connection lost" );	
+	Disconnect ( "%s", (reason!=NULL)?reason:"Connection lost" );	
 }
 
 void CHLTVClient::PacketStart(int incoming_sequence, int outgoing_acknowledged)

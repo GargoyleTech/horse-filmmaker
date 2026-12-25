@@ -148,17 +148,19 @@ void CAddPresetDialog::OnCommand( const char *command )
 	if ( !Q_stricmp( command, "OK" ) )
 	{
 		int nTextLength = m_pPresetName->GetTextLength() + 1;
-		char* txt = (char*)_alloca( nTextLength * sizeof(char) );
-		m_pPresetName->GetText( txt, nTextLength );
+		CUtlVector< char > presetName;
+		presetName.SetCount( nTextLength );
+		m_pPresetName->GetText( presetName.Base(), nTextLength );
 
 		nTextLength = m_pPresetGroup->GetTextLength() + 1;
-		char* pPresetGroupName = (char*)_alloca( nTextLength * sizeof(char) );
-		m_pPresetGroup->GetText( pPresetGroupName, nTextLength );
+		CUtlVector< char > presetGroupName;
+		presetGroupName.SetCount( nTextLength );
+		m_pPresetGroup->GetText( presetGroupName.Base(), nTextLength );
 
 		bool bAnimated = m_pAnimated->IsSelected();
 
-		KeyValues *kv = new KeyValues( "PresetNameSelected", "text", txt );
-		kv->SetString( "presetGroupName", pPresetGroupName );
+		KeyValues *kv = new KeyValues( "PresetNameSelected", "text", presetName.Base() );
+		kv->SetString( "presetGroupName", presetGroupName.Base() );
 		kv->SetBool( "animated", bAnimated );
 
 		if ( m_pContextKeyValues )
@@ -529,18 +531,22 @@ void CPresetSlider::OnRenameCompleted( const char *pText, KeyValues *pContextKey
 	m_pName->SetText( pText );
 	m_pName->ResizeImageToContent();
 
-	m_presetName = g_pDataModel->GetSymbol( pText );
-
 	CAnimSetGroupAnimSetTraversal traversal( m_pPresetFaderPanel->GetController()->GetAnimationSetClip() );
 	while ( CDmeAnimationSet *pAnimSet = traversal.Next() )
 	{
 		CDmePresetGroup *pPresetGroup = pAnimSet->FindPresetGroup( GetPresetGroupName() );
-		Assert( pPresetGroup );
+		if ( !pPresetGroup )
+			continue;
+
 		CDmePreset *pPreset = pPresetGroup->FindPreset( GetPresetName() );
-		Assert( pPreset );
+		if ( !pPreset )
+			continue;
 
 		pPreset->SetName( pText );
 	}
+
+	// The loop above looks the presets up by their old name
+	m_presetName = g_pDataModel->GetSymbol( pText );
 }
 
 void CPresetSlider::OnInputCompleted( KeyValues *pParams )

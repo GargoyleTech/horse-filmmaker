@@ -208,4 +208,8 @@ bool isVguiAppReady() {
     return g_vguiApp.initialized;
 }
 
+void onWorkspaceDeleted(VguiWorkspace *workspace) {
+    if (g_vguiApp.workspace == workspace) g_vguiApp.workspace = nullptr;
+}
+
 } // namespace sfm_vgui

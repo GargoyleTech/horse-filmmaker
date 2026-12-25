@@ -86,7 +86,6 @@ void CHardwareConfig::ForceCapsToDXLevel( HardwareCaps_t *pCaps, int nDxLevel, c
 		pCaps->m_SupportsShaderModel_3_0 = false;
 		pCaps->m_MaxNumLights = 2;
 		pCaps->m_nMaxViewports = 1;
-		pCaps->m_NumPixelShaderConstants = 32;
 		pCaps->m_nMaxVertexTextureDimension = 0;
 		pCaps->m_bDX10Card = false;
 		pCaps->m_bDX10Blending = false;
@@ -123,7 +122,6 @@ void CHardwareConfig::ForceCapsToDXLevel( HardwareCaps_t *pCaps, int nDxLevel, c
 		}
 
 		pCaps->m_nMaxViewports = 1;
-		pCaps->m_NumPixelShaderConstants = 32;
 		pCaps->m_nMaxVertexTextureDimension = 0;
 		pCaps->m_bDX10Card = false;
 		pCaps->m_bDX10Blending = false;

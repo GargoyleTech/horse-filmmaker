@@ -1,8 +1,5 @@
-// "Create Animation Sets for Map Entities". The BSP entity lump is the source
-// of truth: it holds every authored entity at its spawn transform (world space,
-// also for parented ones), including template entities the server removes. The
-// running server only supplies what the game code decides: the model of
-// entities without a "model" key, and whether an entity is currently hidden.
+// BSP entity lump supplies spawn transforms (including templates); running server
+// supplies only dynamic models (when "model" key is absent) and hidden state.
 #include "engine/ivmodelinfo.h"
 #include "toolframework/itoolentity.h"
 #include "iserverentity.h"

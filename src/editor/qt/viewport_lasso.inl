@@ -78,10 +78,8 @@
         int mode=pickMode(e->modifiers());
         clearLasso();emit pickedGroup(ids,mode);
     }
-    // Clip Editor pick states 5 and 6 (paintevent.cpp, recording state off):
-    // every visible game model gets a faint point and label, and the model
-    // PickElement 0x1a8df0 would inspect is drawn in full white. DrawDagLabel
-    // 0x1a60c0 names the model file unless it is empty or starts with '*'.
+    // Clip Editor pick overlay: faint labels on visible models, bright on pick target.
+    // Skip empty or '*'-prefixed model names.
     mutable int labelledModel=-1;
     mutable bool labelPoll=false;
     bool labellingModels()const{

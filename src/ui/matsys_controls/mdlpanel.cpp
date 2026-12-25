@@ -442,6 +442,9 @@ void CMDLPanel::OnPaint3D()
 
 		// Get the merge studio header.
 		CStudioHdr mergeHdr( g_pMDLCache->GetStudioHdr( m_aMergeMDLs[iMerge].m_MDL.GetMDL() ), g_pMDLCache );
+		if ( !mergeHdr.IsValid() )
+			continue;
+
 		m_aMergeMDLs[iMerge].m_MDL.SetupBonesWithBoneMerge( &mergeHdr, pMergeBoneToWorld, &studioHdr, rdBoneToWorld.Base(), m_RootMDL.m_MDLToWorld );		
 		m_aMergeMDLs[iMerge].m_MDL.Draw( m_aMergeMDLs[iMerge].m_MDLToWorld, pMergeBoneToWorld, STUDIORENDER_DRAW_NO_SHADOWS );
 	}
@@ -571,6 +574,10 @@ void CMDLPanel::SetMergeMDL( MDLHandle_t handle, void *pProxyData )
 {
 	// Verify that we have a root model to merge to.
 	if ( m_RootMDL.m_MDL.GetMDL() == MDLHANDLE_INVALID )
+		return;
+
+	// Nothing to merge if the model is missing.
+	if ( handle == MDLHANDLE_INVALID )
 		return;
 
 	int iIndex = m_aMergeMDLs.AddToTail();

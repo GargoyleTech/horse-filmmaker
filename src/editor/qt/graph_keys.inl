@@ -13,9 +13,8 @@
         return validLensSample(curve,curve->attribute,v);
     }
     void selectOne(int t){handleSelection.clear();if(multi()){chosenRows.clear();chosenRows[curve->id].insert(t);}picked.clear();picked.insert(t);key=t;selectedMark.clear();}
-    // Preview in the native evaluator without publishing intermediate values
-    // to the adjustment file or polluting the undo stack. Re-resolve on
-    // cancellation because an undo may already have detached the layer.
+    // Preview in the native evaluator without polluting undo/adjustment history.
+    // Re-resolve on cancel since undo may have detached the layer.
     QString previewLayer;
     Samples singlePreview;
     void restoreLayer(){
@@ -120,9 +119,7 @@
         return qBound(qMin(0.,first-begin),frames,qMax(0.,last-end));
     }
     enum KeyOperation { SlideKeys,PasteKeys,ReverseKeys,ScaleKeys,SnapKeys };
-    // Time reversal swaps the two sides and mirrors a directional
-    // easing function. Early and Late are opposite Kochanek biases.
-    // Quaternions treat both bias codes as ordinary slerp.
+    // Time reversal swaps sides and mirrors directional easing; quaternions treat bias as slerp.
     static int reversedSide(int code,int kind){
         if(code==2 || code==3)return 5-code;
         if(kind!=2 && (code==8 || code==9))return 17-code;
@@ -142,9 +139,7 @@
             for(const auto &e:run.data)if(e.pose.curve)return false;
         return true;
     }
-    // Retail FixupKeyList (0x73b130) orders every handle on this
-    // component by its requested time. Each tie advances by one DmeTime
-    // tick, including a chain of stationary keys downstream of the edit.
+    // Order handles by requested time, breaking ties by advancing 1 DmeTime tick.
     bool separateKeyTimes(QMap<int,int> &target,const SampleMask &hidden,SampleMask &displaced)const{
         SampleMask requested;
         bool collision=false;
@@ -207,8 +202,7 @@
         double connectOffset=0;
         float anchorValue=0;
         if(paste && pasteConnect){
-            // Retail paste connect offsets the pasted values so the first
-            // key lands on the curve at the paste start.
+            // Connect mode offsets pasted values so the first key meets the curve at paste start.
             const int start=target.value(b.data.first().tick);
             // Use the same unwrapped angle branch as the displayed curve.
             anchorValue=evaluatedGraphValue(curve,start);
@@ -232,9 +226,7 @@
                 if(shift<0 || shift>=INT_MAX)return false;
                 if(shift){
                     auto old=graphTangentState.value(curve->id);
-                    // Traverse backwards so a shifted key can reuse the
-                    // original time of a later key without inheriting its
-                    // tangent settings, interpolation or sample status.
+                    // Walk backwards so a shifted key can reuse a later key's tick cleanly.
                     auto it=curve->keys.constEnd();
                     while(it!=curve->keys.constBegin()){
                         --it;
@@ -254,7 +246,7 @@
                     }
                 }
             }else{
-                // Retail PASTE_OVERWRITE removes the keys inside the span.
+                // PASTE_OVERWRITE removes existing keys inside the span.
                 for(auto it=edit.values.lowerBound(lo);it!=edit.values.constEnd() && it.key()<=hi;)it=edit.values.erase(it);
                 for(auto it=edit.generated.begin();it!=edit.generated.end();)
                     if(*it>=lo && *it<=hi)it=edit.generated.erase(it);
@@ -325,10 +317,7 @@
             int x=target.value(run.lo,run.lo),y=target.value(run.hi,run.hi);
             if(paste && x==y)continue;
             if(y<=x && !(reversing && start && end))return false;
-            // A straight position segment may contain playback samples
-            // solely because a sibling has a key there. Carrying them to
-            // rounded ticks introduces bends on repeated drags. Let the
-            // layer merge resample the line at the sibling's exact times.
+            // Drop playback samples on straight segments so layer merge resamples at exact sibling ticks.
             if(!paste && b.kind==1 && !nativeInterpolation(curve) && (x!=run.lo || y!=run.hi)){
                 double a=curve->keys.value(run.lo),b=curve->keys.value(run.hi);
                 bool linear=true;
@@ -338,9 +327,7 @@
                 }
                 if(linear)continue;
             }
-            // Always reserve the endpoints for the handles. Keep every
-            // baked sample in order when there is space. If the interval
-            // shrinks to one tick there is no intermediate playback time.
+            // Reserve endpoints for handles; drop interior samples if the interval shrinks to 1 tick.
             int sign=y>x?1:-1;
             qint64 span=qAbs(qint64(y)-x),previous=0;
             int count=int(qMin(qint64(run.data.size()),span-1));
@@ -394,9 +381,7 @@
         if(prepare(edit,block,op,time,delta))applyKeys(edit);
         else graphNotice(tr("Cannot fit these keys within the shot, time order or control range."));
     }
-    // Retail 0xd48d0/0xd4920 use 0xc2df0 when the selection is empty.
-    // Resolve each displayed component in its own clock before replacing
-    // the clipboard. Never copy a hidden axis or a full source quaternion.
+    // Fall back to displayed curves when selection is empty; never copy hidden axes or full source quaternions.
     bool sampleGraphHead(GraphCopy &copy)const{
         for(const auto &id:multi()?rows:QStringList{curve->id}){
             auto c=multi()?rowCurve(id):curve;
@@ -451,10 +436,7 @@
 #include "graph_insert.inl"
 #include "graph_spin.inl"
 #include "graph_numeric.inl"
-    // Retail records graph selection steps: CQGraphEditorView 0xd3250
-    // ("Select Keys"), CQGraphEditorManipulation 0xbf8f0 ("Select Tangents")
-    // and 0xbf950 ("Select curves"), 0xc4b90 for the select commands.
-    // A step only restores while the same curves are displayed.
+    // Selection undo steps apply only while the same curves are displayed.
     struct GraphPick {
         QString curveId;
         QStringList rows;
@@ -470,16 +452,10 @@
         GraphPick before,after;
     public:
         GraphPickCommand(Timestrip *v,const QString &text,const GraphPick &a,const GraphPick &b):view(v),before(a),after(b){setText(text);}
-        // A step for curves no longer displayed cannot apply. Marking it
-        // obsolete makes QUndoStack drop it instead of keeping a no-op.
-        // A restored step moves an adjacent clean point across itself, so
-        // undoing back to the saved selection still reads clean.
+        // Mark steps for other curves obsolete so QUndoStack drops them.
         void undo()override{if(!view->restorePick(before))drop(view->history->index()-1);else followClean(view->history,-1);}
         void redo()override{if(!view->restorePick(after))drop(view->history->index());else followClean(view->history,1);}
-        // The step sits at index at. A selection step leaves the session
-        // unchanged, so when the clean point is just after it, deleting it
-        // (QUndoStack then calls resetClean) must move that point to at
-        // instead of leaving the session modified for good.
+        // If the clean point is just after this no-op step, move it to `at` before deleting.
         void drop(int at){
             setObsolete(true);
             QUndoStack *stack=view->history;
@@ -503,12 +479,7 @@
         syncSelection();update();
         return true;
     }
-    // CQGraphEditorWindow::Slot4_6d6c60: every key selection change clears
-    // the bookmark selection (CQBookmarkManager::ClearSelection 0xb19c0)
-    // unless the keys came from bookmarks (m_b298). Paint compares the
-    // selection with the last painted one, so Paste, Add Key, Clear
-    // Selection, outliner picks and key stepping all clear it. A bookmark
-    // selection made in the same step wins, like the m_b298 guard.
+    // Key selection changes clear bookmark selection unless driven by bookmarks in the same step.
     GraphPick shownPick;
     QSet<QByteArray> shownMarks;
     bool shownPickValid=false;
@@ -525,10 +496,7 @@
         const auto now=currentPick();
         if(mode!=2 || !curve || now==pickBefore || now.curveId!=pickBefore.curveId || now.rows!=pickBefore.rows){pickBefore=now;return;}
         const QString text=tier==1?tr("Select Tangents"):tier==2?tr("Select curves"):tr("Select Keys");
-        // A selection step does not modify the session: keep a saved
-        // session clean (no '*', save prompt or autosave). Like retail,
-        // the step still discards any redo steps. Undoing it back to the
-        // save point stays clean (followClean).
+        // Selection steps do not dirty the session, though they still drop redo steps.
         const bool clean=history->isClean();
         history->push(new GraphPickCommand(this,text,pickBefore,now));
         if(clean)history->setClean();
@@ -663,9 +631,7 @@
             return graphBindings.caption(G::Command(command),text);
         };
         QMenu menu(this);
-        // BuildContextMenu 0xd49f0: title, Show Outliner, Preview Edit Time,
-        // Paste Connect Mode, Paste Mode (Overwrite, Insert, Merge), New Key
-        // Mode. The toolbar and grid toggles are x64 extras after them.
+        // Toolbar and grid toggles follow the standard graph menu items.
         menu.addAction(tr("Graph Editor"))->setEnabled(false);
         menu.addSeparator();
         auto options=[&]{
@@ -704,8 +670,7 @@
             connect(previewItem,&QAction::triggered,this,[this](bool on){editPreview=on;});
             connect(connectItem,&QAction::triggered,this,[this](bool on){setPasteConnect(on);});
         };
-        // Retail shows only these items. Keep them first with or without a
-        // curve; the x64 key commands follow below them.
+        // Keep standard items first with or without a curve; extra key commands follow.
         options();
         if(!curve){menu.exec(global);return;}
         menu.addSeparator();
@@ -832,11 +797,8 @@
             if(dlg.exec())changeKeys(SlideKeys,frames.value(),float(dv.value()));
         }
     }
-    // CQTimestripWidget::OnCustomContextMenuRequested (0x19c6e0, hit 5/6)
-    // titles the row menu "Keys" outside bookmark mode, and
-    // AddBookmarkItems_b25e0 swaps the bookmark clipboard items for the
-    // owner's key actions. With copied bookmarks Paste keys the curves at
-    // their times (Paste_d7630); the keyboard Paste still pastes bookmarks.
+    // Row menu uses "Keys" outside bookmark mode; menu Paste keys curves at bookmark times
+    // when only bookmarks are copied (keyboard Paste still pastes bookmarks).
     void keyRowMenu(const QPoint &global){
         using G=GraphBindings;
         if(!curve)return;
@@ -957,7 +919,7 @@
             bool seekHere=!hit && !moved && !toggleBox && !selectedCount() && !(event->modifiers()&Qt::AltModifier);
             stopKeys();recordPick();if(seekHere)emit seek(at(press.x()));return;
         }
-        // The selection step precedes the edit, as in retail.
+        // Push selection step before the edit.
         if(tangentSide){recordPick(1);finishTangent();return;}
         if(multi()){recordPick();finishRows();return;}
         bool apply=moved && validMove && curve->keys==initial;

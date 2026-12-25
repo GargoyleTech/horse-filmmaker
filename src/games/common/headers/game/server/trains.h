@@ -81,7 +81,7 @@ public:
 	void NearestPath( void );
 	void DeadEnd( void );
 
-	void SetTrack( CPathTrack *track ) { m_ppath = track->Nearest(GetLocalOrigin()); }
+	void SetTrack( CPathTrack *track ) { m_ppath = track ? track->Nearest(GetLocalOrigin()) : NULL; }
 	void SetControls( CBaseEntity *pControls );
 	bool OnControls( CBaseEntity *pControls );
 
@@ -136,7 +136,7 @@ private:
 public:
 
 	// UNDONE: Add accessors?
-	CPathTrack	*m_ppath;
+	CHandle<CPathTrack>	m_ppath;
 	float		m_length;
 	
 private:

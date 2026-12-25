@@ -200,7 +200,7 @@ void CGameScore::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE us
 		return;
 
 	// Only players can use this
-	if ( pActivator->IsPlayer() )
+	if ( pActivator && pActivator->IsPlayer() )
 	{
 		if ( AwardToTeam() )
 		{
@@ -690,7 +690,8 @@ bool CGamePlayerEquip::KeyValue( const char *szKeyName, const char *szValue )
 			{
 				char tmp[128];
 
-				UTIL_StripToken( szKeyName, tmp );
+				Q_strncpy( tmp, szKeyName, sizeof( tmp ) );
+				UTIL_StripToken( tmp, tmp );
 
 				m_weaponNames[i] = AllocPooledString(tmp);
 				m_weaponCount[i] = atoi(szValue);
@@ -719,7 +720,7 @@ void CGamePlayerEquip::EquipPlayer( CBaseEntity *pEntity )
 {
 	CBasePlayer *pPlayer = NULL;
 
-	if ( pEntity->IsPlayer() )
+	if ( pEntity && pEntity->IsPlayer() )
 	{
 		pPlayer = (CBasePlayer *)pEntity;
 	}
@@ -793,7 +794,7 @@ void CGamePlayerTeam::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TY
 	if ( !CanFireForActivator( pActivator ) )
 		return;
 
-	if ( pActivator->IsPlayer() )
+	if ( pActivator && pActivator->IsPlayer() )
 	{
 		const char *pszTargetTeam = TargetTeamName( STRING(m_target), pActivator );
 		if ( pszTargetTeam )

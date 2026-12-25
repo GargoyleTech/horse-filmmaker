@@ -1173,7 +1173,7 @@ int CBasePlayer::OnTakeDamage( const CTakeDamageInfo &inputInfo )
 #endif
 	{
 		char dmgtype[64];
-		CTakeDamageInfo::DebugGetDamageTypeString( info.GetDamageType(), dmgtype, 512 );
+		CTakeDamageInfo::DebugGetDamageTypeString( info.GetDamageType(), dmgtype, sizeof( dmgtype ) );
 		char outputString[256];
 		Q_snprintf( outputString, 256, "%f: Player %s at [%0.2f %0.2f %0.2f] took %f damage from %s, type %s\n", gpGlobals->curtime, GetDebugName(),
 			GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z, info.GetDamage(), info.GetInflictor()->GetDebugName(), dmgtype );
@@ -1186,7 +1186,7 @@ int CBasePlayer::OnTakeDamage( const CTakeDamageInfo &inputInfo )
 		if ( player_debug_print_damage.GetBool() ) // if we're not in here just for the debug history
 #endif
 		{
-			Msg(outputString);
+			Msg( "%s", outputString );
 		}
 	}
 
@@ -3638,7 +3638,7 @@ void CBasePlayer::HandleFuncTrain(void)
 	
 	if ( !pTrain )
 	{
-		if ( GetActiveWeapon()->ObjectCaps() & FCAP_DIRECTIONAL_USE )
+		if ( GetActiveWeapon() && ( GetActiveWeapon()->ObjectCaps() & FCAP_DIRECTIONAL_USE ) )
 		{
 			m_iTrain = TRAIN_ACTIVE | TRAIN_NEW;
 
@@ -4452,11 +4452,15 @@ void CBasePlayer::PostThink()
 					) )
 				{  
 #if defined ( PORTAL2 )
-					CPlayerPickupController *pPickup = (CPlayerPickupController*)m_hUseEntity.Get();
-					Assert( pPickup );
+					CPlayerPickupController *pPickup = dynamic_cast< CPlayerPickupController * >( m_hUseEntity.Get() );
 					if ( pPickup )
 					{
 						pPickup->UsePickupController( this, this, USE_SET, 2 );	// try fire the gun
+					}
+					else
+					{
+						// a func_tank can be the use entity too
+						m_hUseEntity->Use( this, this, USE_SET, 2 );
 					}
 #else
 					m_hUseEntity->Use( this, this, USE_SET, 2 );	// try fire the gun

@@ -374,7 +374,8 @@ void CTimeLinePanel::AttachClipToPanel( CDmeClip *pClip )
 	CDmeSoundClip *pSoundClip = CastElement< CDmeSoundClip >( pClip );
 	if ( pSoundClip )
 	{
-		GetTooltip()->SetText( pSoundClip->m_Sound->m_SoundName );
+		CDmeSound *pSound = pSoundClip->m_Sound;
+		GetTooltip()->SetText( pSound ? pSound->m_SoundName.Get() : "" );
 		GetTooltip()->SetTooltipFormatToSingleLine();
 	}
 
@@ -752,15 +753,10 @@ void CTimeLinePanel::UpdateClipLabels( const char *pName )
 	}
 	else
 	{
-		int nLen = Q_strlen( m_hClip->GetClipText() ) + 1;
-		char *pClipText = (char*)_alloca( nLen );
-		Q_strncpy( pClipText, m_hClip->GetClipText(), nLen );
-		char *pCr = strchr( pClipText, '\n' );
-		if ( pCr )
-		{
-			*pCr = 0;
-		}
-		m_pClipTextTextImage->SetText( pClipText );
+		const char *pClipText = m_hClip->GetClipText();
+		CUtlString firstLine;
+		firstLine.SetDirect( pClipText, (int)strcspn( pClipText, "\n" ) );
+		m_pClipTextTextImage->SetText( firstLine.Get() );
 	}
 
 	UpdateInfoLabel();

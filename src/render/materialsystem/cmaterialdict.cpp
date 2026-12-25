@@ -134,7 +134,17 @@ void CMaterialDict::RemoveAllMaterialsFromMaterialList()
 void CMaterialDict::RemoveAllMaterials()
 {
 	// First remove all the subrect materials, because they'll point at their material pages.
+	// A page can be a subrect too, so all of them have to let go of their pages before that.
 	MaterialHandle_t i, iNext;
+	for (i = FirstMaterial(); i != InvalidMaterial(); i = NextMaterial(i) )
+	{
+		IMaterialInternal *pMaterial = GetMaterialInternal( i );
+		if ( pMaterial->InMaterialPage() )
+		{
+			IMaterialInternal::ReleaseMaterialSubRectPages( pMaterial );
+		}
+	}
+
 	for (i = FirstMaterial(); i != InvalidMaterial(); i = iNext )
 	{
 		iNext = NextMaterial(i);

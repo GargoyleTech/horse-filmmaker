@@ -116,10 +116,7 @@ class Timestrip : public QWidget {
     Q_OBJECT
     friend class Editor;
     int left=0,span=1,restoredClipFrame=-1;
-    // Retail Qt 0xd73a0/0xd74d0: the upper and lower strips span the full
-    // width and the outliner is a fixed column between them, so the Graph
-    // view starts at its right edge. gutter is that column plus the x64
-    // value axis; outlinerInset is nonzero only in Graph with the outliner.
+    // gutter = outliner column + value axis; outlinerInset is nonzero only in Graph with outliner.
     enum { valueGutter=86 };
     int gutter=valueGutter,outlinerInset=0;
     std::function<void()> geometryChanged;
@@ -534,12 +531,8 @@ public:
         }
         return {s.playIn,s.playEnd};
     }
-    // CMovieDoc::Pause (0x2b4790 +0x143, moviedoc.cpp:5500-5522): with Snap To
-    // Frame on, an off-frame playback time is snapped to a frame, and unless
-    // the clip editor head is locked (AS_PLAYBACK && IsHeadLocked_a05e0) the
-    // snapped head is kept inside the visible strip. The Qt head is always on
-    // a frame, so the caller applies this only where retail time is off-frame:
-    // stopping free-running (not fixed FPS) playback.
+    // When Snap To Frame is on after free-running playback, snap to a frame and
+    // keep the head visible unless locked in the Clip Editor.
     int pausedHead(int frame)const{
         if(!snapToFrame || headLocked() || span<=0 || s.count<=0)return frame;
         const int a=left,b=left+span-1;
@@ -1038,11 +1031,8 @@ public:
         }
         update();
     }
-    // ScaleAboutTime_1657d0 clamps only seconds per pixel (0.00001..10) and
-    // never binds the offset to the movie. The Qt view is frame based, so one
-    // frame is the narrowest span; the widest is 10 s/px (at least 2000 px,
-    // capped at 40000 s to keep tick math in range), and the offset may run
-    // one widest span past either movie end.
+    // Span bounds: 1 frame min; max 10 s/px (min 2000 px, capped at 40000 s for tick range).
+    // Offset may extend one widest span past either movie end.
     int maxTimeSpan()const{
         const double fps=s.fps>0 && qIsFinite(s.fps)?s.fps:24.;
         return int(qBound(1.,fps*qMin(10.*qMax(timeWidth(),2000),40000.),1.e7));
@@ -1069,11 +1059,7 @@ public:
     int fitLeft=INT_MIN,fitSpan=0;
     bool movieFitted()const{return left==fitLeft && span==fitSpan;}
     void fitMovie(){setTimeRange(0,qMax(1,s.count),30);fitLeft=left;fitSpan=span;update();}
-    // EnsureTimeVisible_1658a0: a head within margin pixels of either edge,
-    // or outside the view, is pulled margin pixels inside; the far edge holds.
-    // x64: a fitted view holds for heads inside the movie, the whole-frame
-    // rounding of setTimeRange is allowed as slack, and a head outside the
-    // view pans it (span kept) instead of re-ranging, so one click never zooms.
+    // Scroll head into view (margin px inside edges), keeping current span when panning.
     void ensureFrameVisible(int frame,int margin){
         const int w=timeWidth();
         if(w-2*margin<=0 || span<=0)return;
@@ -1176,10 +1162,7 @@ protected:
         if(!scrubbing)headPressFrame=s.frame;
         if(e->button()==Qt::RightButton && headAction && e->y()>=height()-19 && qAbs(e->x()-x(s.frame))<=10){
             QMenu menu;menu.addSection(tr("Head"));menu.addAction(headAction);
-            // SlotTs13_3637e0: Lock Head is disabled while the record state
-            // overrides the head lock (Motion/Graph Editor, AS_RECORD and
-            // AS_CURVEEDIT), and its text follows IsHeadLocked_a05e0, which is
-            // false under that override. The shared action is restored after.
+            // Lock Head is disabled and reads unlocked while record/curve-edit overrides it.
             const bool overridden=mode!=0;
             headAction->setEnabled(!overridden);
             headAction->setText(locked && !overridden?tr("Unlock Head"):tr("Lock Head"));
@@ -1572,16 +1555,9 @@ protected:
         if(scrubReleased)ensureFrameVisible(s.frame,30);
         headPressFrame=-1;
     }
-    // BeginHeadTimeOp_19b580 (beginmovekeysop_19b6c0.cpp:40-52) wraps a head
-    // drag in "Modify Head Time". CMoveHeadTimelineOperation::Slot9
-    // (hittomode_c7.cpp:77-83) keeps it only in the Motion and Graph
-    // Editors, Slot10 drops a step that left the head in place, and
-    // Undo/Redo JumpToTime under SetHeadLockOverwrite (lines 105-131).
+    // Wrap head drag in "Modify Head Time" (Motion/Graph only); drop no-op drags.
     int headPressFrame=-1;
-    // A step that leaves the session unchanged sits at index at, with the
-    // clean point on one side of it. Once QUndoStack has crossed the step
-    // (undo: step -1, redo: +1), move the clean point to the other side
-    // so undoing or redoing back to the saved state still reads clean.
+    // Shift the QUndoStack clean index across a no-op step so saved state stays clean.
     static void followClean(QUndoStack *stack,int step){
         const int from=stack->index(),to=from+step;
         if(stack->cleanIndex()!=from)return;

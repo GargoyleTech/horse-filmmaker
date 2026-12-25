@@ -65,7 +65,6 @@ typedef void (*OutputRowFunc_t)( CUtlBuffer& buf, TGAHeader_t const& header, uns
 //-----------------------------------------------------------------------------
 
 #define TGA_MAX_COLORMAP_SIZE ( 256 * 4 )
-#define TGA_MAX_ROW_LENGTH_IN_PIXELS IMAGE_MAX_DIM
 
 
 //-----------------------------------------------------------------------------
@@ -76,6 +75,7 @@ static unsigned char g_ColorMap[TGA_MAX_COLORMAP_SIZE];
 // run-length state from row to row for RLE images
 static bool g_IsRunLengthPacket;
 static int g_PixelsLeftInPacket;
+static unsigned char g_RepeatedPixel[4];
 
 static unsigned char g_SrcGammaTable[256];
 static unsigned char g_DstGammaTable[256];
@@ -608,7 +608,6 @@ static void DecompressRow( CUtlBuffer& buf, TGAHeader_t const& header, unsigned 
 	unsigned char *pLast = pDst + header.width * bytesPerPixel;
 #endif
 
-	unsigned char repeat[4];
 	do
 	{
 		if( !g_PixelsLeftInPacket )
@@ -623,7 +622,7 @@ static void DecompressRow( CUtlBuffer& buf, TGAHeader_t const& header, unsigned 
 				// Read what I'm supposed to repeat
 				for (int i = 0; i < bytesPerPixel; ++i)
 				{
-					repeat[i] = buf.GetUnsignedChar();
+					g_RepeatedPixel[i] = buf.GetUnsignedChar();
 				}
 			}
 			else
@@ -644,7 +643,7 @@ static void DecompressRow( CUtlBuffer& buf, TGAHeader_t const& header, unsigned 
 			{
 				for (int j = 0; j < bytesPerPixel; ++j )
 				{
-					pDst[j] = repeat[j];
+					pDst[j] = g_RepeatedPixel[j];
 				}
 			}
 		}
@@ -669,11 +668,11 @@ static void DecompressRow( CUtlBuffer& buf, TGAHeader_t const& header, unsigned 
 void ReadRow8BitCompressedWithColormap( CUtlBuffer& buf, 
 		TGAHeader_t const& header, unsigned char* pDst )
 {
-	unsigned char rowI_8[TGA_MAX_ROW_LENGTH_IN_PIXELS];
+	CUtlMemory<unsigned char> rowI_8( 0, header.width );
 
-	DecompressRow( buf, header, rowI_8 );
+	DecompressRow( buf, header, rowI_8.Base() );
 
-	CUtlBuffer uncompressedBuf( rowI_8, TGA_MAX_ROW_LENGTH_IN_PIXELS, CUtlBuffer::READ_ONLY );
+	CUtlBuffer uncompressedBuf( rowI_8.Base(), header.width, CUtlBuffer::READ_ONLY );
 	ReadRow8BitUncompressedWithColormap( uncompressedBuf, header, pDst );
 }
 
@@ -684,11 +683,11 @@ void ReadRow8BitCompressedWithColormap( CUtlBuffer& buf,
 void ReadRow8BitCompressedWithoutColormap( CUtlBuffer& buf, 
 		TGAHeader_t const& header, unsigned char* pDst )
 {
-	unsigned char rowI_8[TGA_MAX_ROW_LENGTH_IN_PIXELS];
+	CUtlMemory<unsigned char> rowI_8( 0, header.width );
 
-	DecompressRow( buf, header, rowI_8 );
+	DecompressRow( buf, header, rowI_8.Base() );
 
-	CUtlBuffer uncompressedBuf( rowI_8, TGA_MAX_ROW_LENGTH_IN_PIXELS, CUtlBuffer::READ_ONLY );
+	CUtlBuffer uncompressedBuf( rowI_8.Base(), header.width, CUtlBuffer::READ_ONLY );
 	ReadRow8BitUncompressedWithoutColormap( uncompressedBuf, header, pDst );
 }
 
@@ -699,11 +698,11 @@ void ReadRow8BitCompressedWithoutColormap( CUtlBuffer& buf,
 void ReadRow24BitCompressedWithoutColormap( CUtlBuffer& buf, 
 		TGAHeader_t const& header, unsigned char* pDst )
 {
-	unsigned char rowBGR_888[TGA_MAX_ROW_LENGTH_IN_PIXELS * 3];
+	CUtlMemory<unsigned char> rowBGR_888( 0, header.width * 3 );
 
-	DecompressRow( buf, header, rowBGR_888 );
+	DecompressRow( buf, header, rowBGR_888.Base() );
 
-	CUtlBuffer uncompressedBuf( rowBGR_888, TGA_MAX_ROW_LENGTH_IN_PIXELS * 3, CUtlBuffer::READ_ONLY );
+	CUtlBuffer uncompressedBuf( rowBGR_888.Base(), header.width * 3, CUtlBuffer::READ_ONLY );
 	ReadRow24BitUncompressedWithoutColormap( uncompressedBuf, header, pDst );
 }
 
@@ -714,11 +713,11 @@ void ReadRow24BitCompressedWithoutColormap( CUtlBuffer& buf,
 void ReadRow32BitCompressedWithoutColormap( CUtlBuffer& buf, 
 		TGAHeader_t const& header, unsigned char* pDst )
 {
-	unsigned char rowBGRA_8888[TGA_MAX_ROW_LENGTH_IN_PIXELS << 2];
+	CUtlMemory<unsigned char> rowBGRA_8888( 0, header.width * 4 );
 
-	DecompressRow( buf, header, rowBGRA_8888 );
+	DecompressRow( buf, header, rowBGRA_8888.Base() );
 
-	CUtlBuffer uncompressedBuf( rowBGRA_8888, TGA_MAX_ROW_LENGTH_IN_PIXELS << 2, CUtlBuffer::READ_ONLY );
+	CUtlBuffer uncompressedBuf( rowBGRA_8888.Base(), header.width * 4, CUtlBuffer::READ_ONLY );
 	ReadRow32BitUncompressedWithoutColormap( uncompressedBuf, header, pDst );
 }
 
@@ -741,6 +740,10 @@ static ReadRowFunc_t GetReadRowFunc( TGAHeader_t const& header )
 			return &ReadRow8BitUncompressedWithoutColormap;
 		}
 	case 9: // 8 bit compressed TGA image
+		if( header.pixel_size != 8 )
+		{
+			return 0;
+		}
 		if( header.colormap_length )
 		{
 			return &ReadRow8BitCompressedWithColormap;
@@ -821,6 +824,10 @@ static bool ReadSourceImage( CUtlBuffer& buf, TGAHeader_t& header, CTempImage& i
 	// Figure out our reading and riting
 	ReadRowFunc_t ReadRowFunc = GetReadRowFunc( header );
 	if( !ReadRowFunc )
+		return false;
+
+	// Image size has to fit in an int
+	if( (int64)header.width * header.height * ImageLoader::SizeInBytes(IMAGE_FORMAT_RGBA8888) > INT_MAX )
 		return false;
 
 	// HACK: Fixme: We really shouldn't be using globals here

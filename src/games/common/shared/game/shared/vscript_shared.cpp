@@ -199,7 +199,7 @@ CON_COMMAND( script, "Run the text as a script" )
 	{
 		pszScript++;
 		const char *pszEndQuote = pszScript;
-		while ( *pszEndQuote !=  '\"' )
+		while ( *pszEndQuote && *pszEndQuote !=  '\"' )
 		{
 			pszEndQuote++;
 		}

@@ -110,6 +110,18 @@ void CTriggerAreaCapture::Spawn( void )
 }
 
 //-----------------------------------------------------------------------------
+// Purpose: The team number is part of the key's name, so a map can supply any value
+//-----------------------------------------------------------------------------
+static bool IsTeamKeyValid( CTriggerAreaCapture *pArea, const char *szKeyName, int iTeam, int iNumTeams )
+{
+	if ( iTeam >= 0 && iTeam < iNumTeams )
+		return true;
+
+	Warning( "%s '%s' has key '%s' with a bad team number.\n", pArea->GetClassname(), pArea->GetDebugName(), szKeyName );
+	return false;
+}
+
+//-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
 bool CTriggerAreaCapture::KeyValue( const char *szKeyName, const char *szValue )
@@ -117,21 +129,24 @@ bool CTriggerAreaCapture::KeyValue( const char *szKeyName, const char *szValue )
 	if ( !Q_strncmp( szKeyName, "team_numcap_", 12 ) )
 	{
 		int iTeam = atoi(szKeyName+12);
-		Assert( iTeam >= 0 && iTeam < m_TeamData.Count() );
+		if ( !IsTeamKeyValid( this, szKeyName, iTeam, m_TeamData.Count() ) )
+			return true;
 
 		m_TeamData[iTeam].iNumRequiredToCap = atoi(szValue);
 	}
 	else if ( !Q_strncmp( szKeyName, "team_cancap_", 12 ) )
 	{
 		int iTeam = atoi(szKeyName+12);
-		Assert( iTeam >= 0 && iTeam < m_TeamData.Count() );
+		if ( !IsTeamKeyValid( this, szKeyName, iTeam, m_TeamData.Count() ) )
+			return true;
 
 		m_TeamData[iTeam].bCanCap = (atoi(szValue) != 0);
 	}
 	else if ( !Q_strncmp( szKeyName, "team_spawn_", 11 ) )
 	{
 		int iTeam = atoi(szKeyName+11);
-		Assert( iTeam >= 0 && iTeam < m_TeamData.Count() );
+		if ( !IsTeamKeyValid( this, szKeyName, iTeam, m_TeamData.Count() ) )
+			return true;
 
 		m_TeamData[iTeam].iSpawnAdjust = atoi(szValue);
 	}
@@ -293,6 +308,13 @@ ConVar mp_simulatemultiplecappers( "mp_simulatemultiplecappers", "1", FCVAR_CHEA
 void CTriggerAreaCapture::CaptureThink( void )
 {
 	SetNextThink( gpGlobals->curtime + AREA_THINK_TIME );
+
+	// The map can name a control point that doesn't exist, or that gets removed
+	if ( !m_hPoint )
+	{
+		BreakCapture( false );
+		return;
+	}
 
 	// make sure this point is in the round being played (if we're playing one)
 	CTeamControlPointMaster *pMaster = g_hControlPointMasters.Count() ? g_hControlPointMasters[0] : NULL;
@@ -641,10 +663,9 @@ void CTriggerAreaCapture::SetCapTimeRemaining( float flTime )
 		}
 	}
 
-	ObjectiveResource()->SetCPCapPercentage( m_hPoint->GetPointIndex(), flCapPercentage );
-
 	if ( m_hPoint )
 	{
+		ObjectiveResource()->SetCPCapPercentage( m_hPoint->GetPointIndex(), flCapPercentage );
 		m_hPoint->UpdateCapPercentage();
 	}
 }
@@ -1028,7 +1049,7 @@ void CTriggerAreaCapture::InputSetControlPoint( inputdata_t &inputdata )
 	char parseString[255];
 	Q_strncpy(parseString, inputdata.value.String(), sizeof(parseString));
 
-	m_iszCapPointName = MAKE_STRING( parseString );
+	m_iszCapPointName = AllocPooledString( parseString );
 	m_hPoint = NULL;	// force a reset of this
 	InputRoundSpawn( inputdata );
 
@@ -1083,7 +1104,7 @@ bool CTriggerAreaCapture::CheckIfDeathCausesBlock( CBaseMultiplayerPlayer *pVict
 		bBreakCap = ( m_TeamData[m_nCapturingTeam].iBlockedTouching - 1 < m_TeamData[m_nCapturingTeam].iNumRequiredToCap );
 	}
 
-	if ( bBreakCap )
+	if ( bBreakCap && m_hPoint )
 	{
 		m_hPoint->CaptureBlocked( pKiller );
 		//BreakCapture( true );

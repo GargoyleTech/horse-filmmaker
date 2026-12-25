@@ -543,6 +543,29 @@ bool CParticleSystemDefinition::IsPrecached() const
 }
 
 //-----------------------------------------------------------------------------
+// Operators index the attribute tables with their particle field settings, so
+// settings that name no attribute are replaced with the default of the setting
+//-----------------------------------------------------------------------------
+static void ValidateParticleFields( const char *pSystemName, const char *pOpName, CParticleOperatorInstance *pOperator, const DmxElementUnpackStructure_t *pUnpack )
+{
+	for ( ; pUnpack->m_AttributeType != AT_UNKNOWN; ++pUnpack )
+	{
+		if ( pUnpack->m_AttributeType != AT_INT || !pUnpack->m_pUserData ||
+			 !StringHasPrefix( (const char *)pUnpack->m_pUserData, "intchoice particlefield" ) )
+			continue;
+
+		int *pField = (int *)( (char *)pOperator + pUnpack->m_nOffset );
+		int nDefault = atoi( pUnpack->m_pDefaultString );	// can be -1, which means no field
+		if ( ( *pField >= 0 && *pField < MAX_PARTICLE_ATTRIBUTES ) || *pField == nDefault )
+			continue;
+
+		Warning( "Particle system \"%s\", operator \"%s\": there is no particle field %d for \"%s\", using %d instead\n",
+			pSystemName, pOpName, *pField, pUnpack->m_pAttributeName, nDefault );
+		*pField = nDefault;
+	}
+}
+
+//-----------------------------------------------------------------------------
 // Helper methods to help with unserialization
 //-----------------------------------------------------------------------------
 void CParticleSystemDefinition::ParseOperators(
@@ -583,6 +606,7 @@ void CParticleSystemDefinition::ParseOperators(
 			if ( pUnpack )
 			{
 				ops[i]->UnpackIntoStructure( pNewRef, pUnpack );
+				ValidateParticleFields( GetName(), pOpName, pNewRef, pUnpack );
 			}
 			pNewRef->InitParams( this );
 			pNewRef->CheckForFastPath();
@@ -2571,9 +2595,10 @@ void CParticleCollection::Simulate( float dt )
 					if ( m_nNumParticlesToKill )
 					{
 						ApplyKillList();
-						if ( ! m_nActiveParticles )
-							break;								// don't run any more operators
 					}
+					// Checked without a kill list too, StopEmission can remove all of the particles directly
+					if ( ! m_nActiveParticles )
+						break;								// don't run any more operators
 					m_nOperatorRandomSampleOffset += 17;
 				}
 			}
@@ -4150,16 +4175,26 @@ void CParticleSystemMgr::AddParticleSystem( CDmxElement *pParticleSystem )
 
 CParticleSystemDefinition* CParticleSystemMgr::FindParticleSystem( const char *pName )
 {
+	// The dictionary is already gone if we're called while the process exits
+	if ( !m_pParticleSystemDictionary )
+		return NULL;
+
 	return m_pParticleSystemDictionary->FindParticleSystem( pName );
 }
 
 CParticleSystemDefinition* CParticleSystemMgr::FindParticleSystem( const DmObjectId_t& id )
 {
+	if ( !m_pParticleSystemDictionary )
+		return NULL;
+
 	return m_pParticleSystemDictionary->FindParticleSystem( id );
 }
 
 CParticleSystemDefinition* CParticleSystemMgr::FindParticleSystem( ParticleSystemHandle_t hParticleSystem )
 {
+	if ( !m_pParticleSystemDictionary )
+		return NULL;
+
 	return m_pParticleSystemDictionary->FindParticleSystem( hParticleSystem );
 }
 
@@ -4925,18 +4960,8 @@ void GetParticleManifest( CUtlVector<CUtlString>& list, const char *pFile )
 	manifest->deleteThis();
 }
 
-//-----------------------------------------------------------------------------
-// Every particles_manifest.txt on the GAME path, not just the first. SFM mounts
-// several games at once (its own tf_movies/tf/hl2 rows and the Portal 2 or HL2
-// retail rows, which come first in the portal2 and hl2 mods), so the first manifest
-// is only one game's and the other mounted games' effects (SFM's TF and tf_movies
-// ones under Portal 2 or HL2) would never load. Manifests are read from the
-// lowest-priority one up: a later .pcf replaces same-named systems, so a name
-// several games define still resolves to the highest search path's copy, as
-// when only the first manifest loaded. (Matches from the pak01-scan VPKs come
-// last from FindFileAbsoluteList and so rank lowest here, although those VPKs are
-// searched first for files; this only matters for a name two manifests define.)
-//-----------------------------------------------------------------------------
+// Load every particles_manifest.txt on GAME from lowest priority up, so later .pcfs
+// override same-named systems. (FindFileAbsoluteList lists pak01 VPKs last.)
 void GetAllParticleManifests( CUtlVector<CUtlString>& list )
 {
 	const char *pFile = "particles/particles_manifest.txt";

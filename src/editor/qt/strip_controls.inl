@@ -12,9 +12,7 @@ public:
     StripControls(){setFixedHeight(40);setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);}
     void arrange(){
         if(!ready)return;
-        // Positions below are CQTimestripEditor coordinates. Retail's toolbar
-        // spans the editor from x=0 (0x19dad0 moves it to 0,0 at full width),
-        // while this row sits inside the page's side margins: shift by them.
+        // Shift CQTimestripEditor x-coordinates by the page's side margins.
         const int ox=QWidget::x(),w=width()+2*ox;
         // 0x19dad0, QRect::right() being left+width-1: 40 px gear at w-42,
         // Mute w-80, Repeat w-118, Snap Frame w-168, Snap w-206. nLeft is the
@@ -29,10 +27,8 @@ public:
         place(mute,w-80,transport);place(repeat,w-118,transport);
         place(frameSnap,w-168,transport);place(snap,w-206,transport);
         const int limit=transport?right:w-48;
-        // Bookmarks at 130 (right() 169), then state 3/0: Add Track Group at
-        // 175, Up at its right()+18 = 232, head lock at nRight-32 once it
-        // clears Up's right()+6. State 2: Timeselection Mode at 175 and the
-        // 100 px write mode button at 212.
+        // Bookmarks at 130; state 3/0: Add Track Group 175, Up 232, head lock right-32.
+        // State 2: Timeselection Mode 175, write mode (100 px) 212.
         place(marker,130,limit>169);
         place(groups,175,!mode && limit>263);
         place(up,232,!mode && limit>263);
@@ -99,9 +95,8 @@ struct PreviewPosition {
     }
 };
 
-// Controller actions 0x9b8a0..0x9b900 forward to the movie document.
-// Retail stores a signed speed, doubling or halving the current magnitude
-// and returning to 1x on a direction change. Eighths keep fixed FPS exact.
+// Signed playback speed: double/halve magnitude, reset to 1x on direction flip.
+// Eighths keep fixed FPS exact.
 struct Shuttle {
     int rate=8;
     int remainder=0;

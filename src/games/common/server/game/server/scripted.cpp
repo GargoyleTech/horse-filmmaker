@@ -1934,7 +1934,7 @@ private:
 	float	m_flVolume;
 	bool	m_active;
 	string_t m_iszListener;	// name of entity to look at while talking
-	CBaseEntity *m_pActivator;
+	EHANDLE	m_pActivator;
 
 	COutputEvent m_OnBeginSentence;
 	COutputEvent m_OnEndSentence;

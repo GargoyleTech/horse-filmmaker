@@ -56,9 +56,8 @@ public:
 		int g, 
 		int b, 
 		int a, 
-		char *fmt, 
-		int messageID,
-		... );
+		const char *text, 
+		int messageID );
 
 	// Determine text side and height
 	virtual void		GetTextExtents( vgui::HFont hCustomFont, int *wide, int *tall, const char *string );
@@ -194,8 +193,7 @@ CMessageCharsPanel::message_t *CMessageCharsPanel::AllocMessage( void )
 // Purpose: Allocate message and fill in data
 // Input  : x - 
 //			y - 
-//			*fmt - 
-//			... - 
+//			*text - already formatted, not a format string
 // Output : int
 //-----------------------------------------------------------------------------
 int CMessageCharsPanel::AddText( 
@@ -207,20 +205,9 @@ int CMessageCharsPanel::AddText(
 	int g, 
 	int b, 
 	int a, 
-	char *fmt, 
-	int messageID,
-	... )
+	const char *text, 
+	int messageID )
 {
-	va_list argptr;
-	char data[ MAX_MESSAGECHARSPANEL_LEN ];
-	int len;
-
-	va_start(argptr, fmt);
-	len = Q_vsnprintf(data, sizeof( data ), fmt, argptr);
-	va_end(argptr);
-
-	data[ MAX_MESSAGECHARSPANEL_LEN - 1 ] = 0;
-
 	CMessageCharsPanel::message_t *msg = AllocMessage();
 	if ( !msg )
 		return x;
@@ -235,9 +222,10 @@ int CMessageCharsPanel::AddText(
 
 	Assert( !msg->text );
 
-	msg->text = new char[ Q_strlen( data ) + 1 ];
+	int textSize = Q_strlen( text ) + 1;
+	msg->text = new char[ textSize ];
 	Assert( msg->text );
-	Q_strncpy( msg->text, data, sizeof( msg->text ) );
+	Q_strncpy( msg->text, text, textSize );
 
 	if ( flTime )
 		msg->fTTL = gpGlobals->curtime + flTime;
@@ -251,7 +239,7 @@ int CMessageCharsPanel::AddText(
 		msg->hCustomFont = m_hFont;
 
 	// Return new cursor position
-	return x + g_pMatSystemSurface->DrawTextLen( msg->hCustomFont, data );
+	return x + g_pMatSystemSurface->DrawTextLen( msg->hCustomFont, "%s", text );
 }
 
 //-----------------------------------------------------------------------------
@@ -271,7 +259,7 @@ void CMessageCharsPanel::GetTextExtents( vgui::HFont hCustomFont, int *wide, int
 
 	Assert( hCustomFont );
 
-	*wide = g_pMatSystemSurface->DrawTextLen( hCustomFont, (char *)string );
+	*wide = g_pMatSystemSurface->DrawTextLen( hCustomFont, "%s", string );
 	*tall = vgui::surface()->GetFontTall( hCustomFont );
 }
 
@@ -305,7 +293,7 @@ void CMessageCharsPanel::Paint()
 	CMessageCharsPanel::message_t *msg = m_pActive;
 	while ( msg )
 	{
-		g_pMatSystemSurface->DrawColoredText( msg->hCustomFont, msg->x, msg->y, msg->r, msg->g, msg->b, msg->a, msg->text );
+		g_pMatSystemSurface->DrawColoredText( msg->hCustomFont, msg->x, msg->y, msg->r, msg->g, msg->b, msg->a, "%s", msg->text );
 		msg = msg->next;
 	}
 

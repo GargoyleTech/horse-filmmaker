@@ -382,8 +382,21 @@ inline CUtlSymbolLarge CUtlSymbolTableLargeBase<TreeType, CASEINSENSITIVE, POOL_
 	// Passing this special invalid symbol makes the comparison function
 	// use the string passed in the context
 	int len = Q_strlen( pString ) + 1;
+	int nEntrySize = len + sizeof( LargeSymbolTableHashDecoration_t );
 
-	CUtlSymbolTableLargeBaseTreeEntry_t *search = (CUtlSymbolTableLargeBaseTreeEntry_t *)_alloca( len + sizeof( LargeSymbolTableHashDecoration_t ) );
+	// Strings read from files can be larger than the stack, only copy short ones there
+	const int nMaxStackEntrySize = 4096;
+	CUtlMemory< char > heapEntry;
+	CUtlSymbolTableLargeBaseTreeEntry_t *search;
+	if ( nEntrySize <= nMaxStackEntrySize )
+	{
+		search = (CUtlSymbolTableLargeBaseTreeEntry_t *)_alloca( nEntrySize );
+	}
+	else
+	{
+		heapEntry.EnsureCapacity( nEntrySize );
+		search = (CUtlSymbolTableLargeBaseTreeEntry_t *)heapEntry.Base();
+	}
 	search->m_Hash = CUtlSymbolLarge_Hash( CASEINSENSITIVE, pString, len );
 	Q_memcpy( (char *)&search->m_String[ 0 ], pString, len );
 

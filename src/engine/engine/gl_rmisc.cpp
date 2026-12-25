@@ -281,7 +281,7 @@ void R_LevelInit( void )
 	if ( host_state.worldmodel->brush.pShared->numworldlights == 0 && Q_stricmp( gamedir, "infested" ) )
 	{
 		ConDMsg( "Level unlit, setting 'mat_fullbright 1'\n" );
-		mat_fullbright.SetValue( 1 );
+		SetUnlitMapFullbright();
 	}
 
 	UpdateMaterialSystemConfig();

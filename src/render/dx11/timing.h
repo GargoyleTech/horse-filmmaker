@@ -4,9 +4,8 @@
 #include <string>
 
 namespace dx11 {
-// Optional GPU timing by pass (environment variable SFM_DX11_TIMING). A mark
-// ends the span before it. One block of marks in eight is measured, because
-// waiting for the results stalls the GPU.
+// Optional GPU pass timing (SFM_DX11_TIMING); a mark ends the prior span.
+// Measures 1 in 8 blocks to limit GPU stalls.
 class Timing {
     static constexpr UINT Block = 4096, Every = 8;
     struct Total { double seconds = 0; UINT64 spans = 0; };

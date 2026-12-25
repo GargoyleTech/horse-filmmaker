@@ -134,12 +134,12 @@ private:
 	// A dictionary for the cached data
 	struct CacheDict_t
 	{
-		unsigned short	m_FirstIndex;
-		unsigned short	m_IndexCount;
+		int				m_FirstIndex;
+		int				m_IndexCount;
 		unsigned short	m_Tag;
 		unsigned short	m_FlexTag;
 
-		CacheDict_t() : m_Tag(0), m_FlexTag(0) {}
+		CacheDict_t() : m_FirstIndex(0), m_IndexCount(0), m_Tag(0), m_FlexTag(0) {}
 	};
 
 	typedef CUtlVector< CacheDict_t >		CacheMeshDict_t;
@@ -162,10 +162,11 @@ private:
 	CachedPosNorm_t	m_pWorldVerts[MAXSTUDIOVERTS+1];
 
 	// Maps actual mesh vertices into flex cache + world cache indices
+	// These grow as needed, all meshes of a model together can have more than MAXSTUDIOVERTS vertices
 	int				m_IndexCount;
-	CacheIndex_t	m_pFlexIndex[MAXSTUDIOVERTS+1];
-	CacheIndex_t	m_pThinFlexIndex[MAXSTUDIOVERTS+1];
-	CacheIndex_t	m_pWorldIndex[MAXSTUDIOVERTS+1];
+	CUtlVector< CacheIndex_t >	m_pFlexIndex;
+	CUtlVector< CacheIndex_t >	m_pThinFlexIndex;
+	CUtlVector< CacheIndex_t >	m_pWorldIndex;
 
 	CacheBodyPartDict_t m_CacheDict;
 
@@ -251,7 +252,10 @@ inline void CCachedRenderData::SetBodyModelMesh( int body, int model, int mesh)
 	m_Model = model;
 	m_Mesh = mesh;
 
-	// At this point, we should have all 3 defined.
+	// Decals also get here for models that never went through SetBodyPart, SetModel and SetMesh
+	m_CacheDict.EnsureCount( m_Body + 1 );
+	m_CacheDict[m_Body].EnsureCount( m_Model + 1 );
+	m_CacheDict[m_Body][m_Model].EnsureCount( m_Mesh + 1 );
 	CacheDict_t& dict = m_CacheDict[m_Body][m_Model][m_Mesh];
 
 	if (dict.m_Tag == m_CurrentTag)
@@ -312,8 +316,8 @@ void CCachedRenderData::ComputeFlexedVertex_StreamOffset( studiohdr_t *pStudioHd
 		{
 			// Add a new flexed vert to the flexed vertex list
 			pFlexedVertex = CreateThinFlexVertex(n);
-
-			Assert( pFlexedVertex != NULL);
+			if ( !pFlexedVertex )
+				continue;
 
 			pFlexedVertex->m_Position.InitZero();
 			pFlexedVertex->m_Normal.InitZero();

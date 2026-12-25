@@ -172,7 +172,7 @@ void CDebugHistory::DumpDebugHistory( int iCategory )
 			if ( szMsgBuffer[0] != '\0' )
 			{
 				// Found a full line, so print it
-				Msg( szMsgBuffer );
+				Msg( "%s", szMsgBuffer );
 			}
 
 			// Clear the buffer

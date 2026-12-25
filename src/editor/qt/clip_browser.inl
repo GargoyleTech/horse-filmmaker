@@ -1,14 +1,5 @@
-// Clip browser: x64 port of the retail clip editor page.
-// src/tools/ifm/clippages/clipbrowserpage.cpp (CClipBrowserPage: the Add.../Edit.../Delete
-// page buttons, the right-click menu and the "Delete Clips" undo scope) and
-// clipbrowserclientarea.cpp (CClipBrowserClientArea and CClipImagePanel: a card per clip
-// with thumbnail, name, camera and duration, plus click / Ctrl / Shift selection).
-// Retail lists bin clips with pre-rendered TGA thumbnails; the x64 build lists the
-// session's film-track shots (lane 0; sound clips stay out like the retail bin) in a
-// horizontal strip docked above the timeline rows, visible in Clip mode only.
-// MOD/dmeclips stills take priority over temporary live viewport previews.
-// The retail right-click menu shipped as placeholder items ("item1"/"item2"/"item3");
-// this one reuses the timeline clip menu's shot operations instead.
+// Clip browser: horizontal strip of lane-0 film shots docked above timeline
+// rows (Clip mode only). MOD/dmeclips stills take priority over live previews.
 class ClipBrowser;
 QWidget *browserContainer=nullptr;
 ClipBrowser *browser=nullptr;
@@ -727,9 +718,7 @@ void browserAddShot(){
     for(int i=0;i<s.clips.size();++i)
         if(!s.clips[i].lane && (last<0 || s.clips[i].state.start>s.clips[last].state.start))last=i;
     if(last<0){statusBar()->showMessage(tr("The session has no shots to extend."),5000);return;}
-    // The existing "Insert Shot After" flow: duration dialog with a five second
-    // default, then insertShot names the clip "shotN" with a unique suffix.
-    // The undo step keeps the retail AddNewFilmClipToSequence name.
+    // "Insert Shot After": 5s default dialog, unique "shotN" name.
     structureLabel=tr("Add New Film Clip To Sequence");
     editTimeline(last,5,0,s.frame);
     structureLabel.clear();
@@ -738,8 +727,7 @@ void browserEditClip(){
     if(!browser)return;
     const QList<QString> selected=browser->selectedIds();
     if(selected.isEmpty())return;
-    // Cards are returned in timeline order, but retail edits the first item
-    // in selection order. Keep that distinction when Ctrl-selecting shots.
+    // Edit uses selection order, though cards are returned in timeline order.
     for(const auto &id:timeline->clipIds){
         if(!selected.contains(id))continue;
         int i=timeline->clipIndexOf(id);

@@ -35,7 +35,7 @@ CRR_Response::CRR_Response() : m_fMatchScore(0)
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-CRR_Response::CRR_Response( const CRR_Response &from ) : m_fMatchScore(0)
+CRR_Response::CRR_Response( const CRR_Response &from ) : m_fMatchScore(0), m_szContext(NULL)
 {
 	// Assert( (void*)(&m_Type) == (void*)this );
 	Invalidate();

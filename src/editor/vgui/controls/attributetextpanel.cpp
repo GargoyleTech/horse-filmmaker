@@ -89,9 +89,9 @@ void CAttributeTextPanel::Refresh()
 	if ( IsArrayType( GetAttributeType() ) )
 	{
 		int count = GetAttributeArrayCount();
-		if ( m_bShowMemoryUsage )
+		CDmAttribute *pAttr = GetAttribute();
+		if ( m_bShowMemoryUsage && pAttr )
 		{
-			CDmAttribute *pAttr = GetPanelElement()->GetAttribute( GetAttributeName() );
 			Q_snprintf( buf, sizeof( buf ), "%d %s (%.3fMB)", count, (count == 1) ? "item" : "items", pAttr->EstimateMemoryUsage( TD_DEEP )  / float( 1 << 20 ) );
 		}
 		else

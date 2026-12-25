@@ -440,6 +440,7 @@ public:
 	void BeginTranslucentDetailRendering( );
 
 	DetailPropLightstylesLump_t& DetailLighting( int i ) { return m_DetailLighting[i]; }
+	int DetailLightingCount() const { return m_DetailLighting.Count(); }
 	DetailPropSpriteDict_t& DetailSpriteDict( int i ) { return m_DetailSpriteDict[i]; }
 
 	void RenderFastSprites( const DistanceFadeInfo_t &info, const Vector &viewOrigin, const Vector &viewForward, const Vector &viewRight, const Vector &viewUp, int nLeafCount, LeafIndex_t const * pLeafList );
@@ -478,13 +479,14 @@ private:
 	void UnserializeFastSprite( FastSpriteX4_t *pSpritex4, int nSubField, DetailObjectLump_t const &lump, bool bFlipped, Vector const &posOffset );
 
 	// Unserialization
-	void ScanForCounts( CUtlBuffer& buf, int *pNumOldStyleObjects, 
+	bool IsValidDetailObject( DetailObjectLump_t const & lump ) const;
+	bool ScanForCounts( CUtlBuffer& buf, int *pNumOldStyleObjects, 
 						int *pNumFastSpritesToAllocate, int *nMaxOldInLeaf,
 						int *nMaxFastInLeaf ) const;
 
-	void UnserializeModelDict( CUtlBuffer& buf );
-	void UnserializeDetailSprites( CUtlBuffer& buf );
-	void UnserializeModels( CUtlBuffer& buf );
+	bool UnserializeModelDict( CUtlBuffer& buf );
+	bool UnserializeDetailSprites( CUtlBuffer& buf );
+	bool UnserializeModels( CUtlBuffer& buf );
 	void UnserializeModelLighting( CUtlBuffer& buf );
 
 	Vector GetSpriteMiddleBottomPosition( DetailObjectLump_t const &lump ) const;
@@ -570,8 +572,13 @@ static int s_pQuadCount[4] =
 {
 	0, //DETAIL_PROP_TYPE_MODEL
 	1, //DETAIL_PROP_TYPE_SPRITE
+#ifdef USE_DETAIL_SHAPES
 	4, //DETAIL_PROP_TYPE_SHAPE_CROSS
 	3, //DETAIL_PROP_TYPE_SHAPE_TRI
+#else
+	0, //DETAIL_PROP_TYPE_SHAPE_CROSS, not drawn by CDetailModel::DrawSprite
+	0, //DETAIL_PROP_TYPE_SHAPE_TRI, not drawn by CDetailModel::DrawSprite
+#endif
 };
 
 inline int CDetailModel::QuadsToDraw() const
@@ -717,6 +724,12 @@ bool CDetailModel::SetupBones( matrix3x4a_t *pBoneToWorldOut, int nMaxBones, int
 
 void	CDetailModel::SetupWeights( const matrix3x4_t *pBoneToWorld, int nFlexWeightCount, float *pFlexWeights, float *pFlexDelayedWeights )
 {
+	// The memory for the weights is not cleared
+	memset( pFlexWeights, 0, nFlexWeightCount * sizeof( float ) );
+	if ( pFlexDelayedWeights )
+	{
+		memset( pFlexDelayedWeights, 0, nFlexWeightCount * sizeof( float ) );
+	}
 }
 
 void	CDetailModel::DoAnimationEvents( void )
@@ -944,6 +957,8 @@ void CDetailModel::GetColorModulation( float *color )
 		{
 			int nLightStyles = gm_LightStylesMap[iInfo].m_LightStyleCount;
 			int iLightStyle = gm_LightStylesMap[iInfo].m_LightStyle;
+			// The lighting lump of some maps is missing or older than the detail props
+			nLightStyles = MIN( nLightStyles, s_DetailObjectSystem.DetailLightingCount() - iLightStyle );
 			for (int i = 0; i < nLightStyles; ++i)
 			{
 				DetailPropLightstylesLump_t& lighting = s_DetailObjectSystem.DetailLighting( iLightStyle + i );
@@ -1511,14 +1526,18 @@ void CDetailObjectSystem::LevelInitPreEntity()
 	if (engine->LoadGameLump( GAMELUMP_DETAIL_PROPS, fileMemory.Base(), size ))
 	{
 		CUtlBuffer buf( fileMemory.Base(), size, CUtlBuffer::READ_ONLY );
-		UnserializeModelDict( buf );
+		bool bValid = UnserializeModelDict( buf );
 
 		switch (engine->GameLumpVersion( GAMELUMP_DETAIL_PROPS ) )
 		{
 		case 4:
-			UnserializeDetailSprites( buf );
-			UnserializeModels( buf );
+			bValid = bValid && UnserializeDetailSprites( buf ) && UnserializeModels( buf );
 			break;
+		}
+
+		if ( !bValid )
+		{
+			Warning( "Map has an invalid detail prop lump.. ignoring detail props\n" );
 		}
 	}
 
@@ -1660,14 +1679,25 @@ int CDetailObjectSystem::GetDetailModelCount() const
 //-----------------------------------------------------------------------------
 // Unserialization
 //-----------------------------------------------------------------------------
-void CDetailObjectSystem::UnserializeModelDict( CUtlBuffer& buf )
+
+// Reads the number of records in a lump, fails if the lump is too short for them
+static bool GetRecordCount( CUtlBuffer& buf, int nRecordSize, int &count )
 {
-	int count = buf.GetInt();
+	count = buf.GetInt();
+	return buf.IsValid() && count >= 0 && count <= buf.GetBytesRemaining() / nRecordSize;
+}
+
+bool CDetailObjectSystem::UnserializeModelDict( CUtlBuffer& buf )
+{
+	int count;
+	if ( !GetRecordCount( buf, sizeof(DetailObjectDictLump_t), count ) )
+		return false;
 	m_DetailObjectDict.EnsureCapacity( count );
 	while ( --count >= 0 )
 	{
 		DetailObjectDictLump_t lump;
 		buf.Get( &lump, sizeof(DetailObjectDictLump_t) );
+		lump.m_Name[sizeof( lump.m_Name ) - 1] = 0;
 		
 		DetailModelDict_t dict;
 		dict.m_pModel = (model_t *)engine->LoadModel( lump.m_Name, true );
@@ -1681,11 +1711,14 @@ void CDetailObjectSystem::UnserializeModelDict( CUtlBuffer& buf )
 
 		m_DetailObjectDict.AddToTail( dict );
 	}
+	return true;
 }
 
-void CDetailObjectSystem::UnserializeDetailSprites( CUtlBuffer& buf )
+bool CDetailObjectSystem::UnserializeDetailSprites( CUtlBuffer& buf )
 {
-	int count = buf.GetInt();
+	int count;
+	if ( !GetRecordCount( buf, sizeof(DetailSpriteDictLump_t), count ) )
+		return false;
 	m_DetailSpriteDict.EnsureCapacity( count );
 	m_DetailSpriteDictFlipped.EnsureCapacity( count );
 	while ( --count >= 0 )
@@ -1696,12 +1729,18 @@ void CDetailObjectSystem::UnserializeDetailSprites( CUtlBuffer& buf )
 		m_DetailSpriteDictFlipped[flipi] = m_DetailSpriteDict[i];
 		V_swap( m_DetailSpriteDictFlipped[flipi].m_TexUL.x, m_DetailSpriteDictFlipped[flipi].m_TexLR.x );
 	}
+	return true;
 }
 
 
 void CDetailObjectSystem::UnserializeModelLighting( CUtlBuffer& buf )
 {
-	int count = buf.GetInt();
+	int count;
+	if ( !GetRecordCount( buf, sizeof(DetailPropLightstylesLump_t), count ) )
+	{
+		Warning( "Map has an invalid detail prop lighting lump\n" );
+		return;
+	}
 	m_DetailLighting.EnsureCapacity( count );
 	while ( --count >= 0 )
 	{
@@ -1730,7 +1769,15 @@ static bool DetailObjectIsFastSprite( DetailObjectLump_t const & lump )
 }
 
 
-void CDetailObjectSystem::ScanForCounts( CUtlBuffer& buf,
+// Does the detail object refer to a leaf and to a model or sprite that exist?
+bool CDetailObjectSystem::IsValidDetailObject( DetailObjectLump_t const & lump ) const
+{
+	int nDictCount = ( lump.m_Type == DETAIL_PROP_TYPE_MODEL ) ? m_DetailObjectDict.Count() : m_DetailSpriteDict.Count();
+	return lump.m_Leaf < engine->LevelLeafCount() && lump.m_DetailModel < nDictCount;
+}
+
+
+bool CDetailObjectSystem::ScanForCounts( CUtlBuffer& buf,
 										 int *pNumOldStyleObjects,
 										 int *pNumFastSpritesToAllocate,
 										 int *nMaxNumOldSpritesInLeaf,
@@ -1738,7 +1785,9 @@ void CDetailObjectSystem::ScanForCounts( CUtlBuffer& buf,
 										 ) const
 {
 	int oldpos = buf.TellGet();								// we need to seek back
-	int count = buf.GetInt();
+	int count;
+	if ( !GetRecordCount( buf, sizeof(DetailObjectLump_t), count ) )
+		return false;
 
 	int nOld = 0;
 	int nFast = 0;
@@ -1752,6 +1801,8 @@ void CDetailObjectSystem::ScanForCounts( CUtlBuffer& buf,
 	{
 		DetailObjectLump_t lump;
 		buf.Get( &lump, sizeof(DetailObjectLump_t) );
+		if ( !IsValidDetailObject( lump ) )
+			continue;
 		
 		// We rely on the fact that details objects are sorted by leaf in the
 		// bsp file for this
@@ -1790,13 +1841,13 @@ void CDetailObjectSystem::ScanForCounts( CUtlBuffer& buf,
 	nMaxFast = ( 3 + nMaxFast ) & ~3;
 	*nMaxNumOldSpritesInLeaf = nMaxOld;
 	*nMaxNumFastSpritesInLeaf = nMaxFast;
-	
+	return true;
 }
 
 //-----------------------------------------------------------------------------
 // Unserialize all models
 //-----------------------------------------------------------------------------
-void CDetailObjectSystem::UnserializeModels( CUtlBuffer& buf )
+bool CDetailObjectSystem::UnserializeModels( CUtlBuffer& buf )
 {
 	int firstDetailObject = 0;
 	int detailObjectCount = 0;
@@ -1806,7 +1857,8 @@ void CDetailObjectSystem::UnserializeModels( CUtlBuffer& buf )
 	int nNumFastSpritesToAllocate;
 	int nMaxOldInLeaf;
 	int nMaxFastInLeaf;
-	ScanForCounts( buf, &nNumOldStyleObjects, &nNumFastSpritesToAllocate, &nMaxOldInLeaf, &nMaxFastInLeaf );
+	if ( !ScanForCounts( buf, &nNumOldStyleObjects, &nNumFastSpritesToAllocate, &nMaxOldInLeaf, &nMaxFastInLeaf ) )
+		return false;
 
 	FreeSortBuffers();
 
@@ -1860,6 +1912,8 @@ void CDetailObjectSystem::UnserializeModels( CUtlBuffer& buf )
 		bFlipped = !bFlipped;
 		DetailObjectLump_t lump;
 		buf.Get( &lump, sizeof(DetailObjectLump_t) );
+		if ( !IsValidDetailObject( lump ) )
+			continue;
 		
 		// We rely on the fact that details objects are sorted by leaf in the
 		// bsp file for this
@@ -1968,7 +2022,7 @@ void CDetailObjectSystem::UnserializeModels( CUtlBuffer& buf )
 													firstDetailObject, detailObjectCount );
 	}
 	engine->RecalculateBSPLeafFlags();
-
+	return true;
 }
 
 

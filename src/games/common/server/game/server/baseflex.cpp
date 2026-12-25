@@ -579,11 +579,11 @@ bool CBaseFlex::HandleStartGestureSceneEvent( CSceneEventInfo *info, CChoreoScen
 		{
 			if (!stricmp( pkvFaceposer->GetName(), "startloop" ))
 			{
-				strcpy( szStartLoop, pkvFaceposer->GetString() );
+				Q_strncpy( szStartLoop, pkvFaceposer->GetString(), sizeof( szStartLoop ) );
 			}
 			else if (!stricmp( pkvFaceposer->GetName(), "endloop" ))
 			{
-				strcpy( szEndLoop, pkvFaceposer->GetString() );
+				Q_strncpy( szEndLoop, pkvFaceposer->GetString(), sizeof( szEndLoop ) );
 			}
 		}
 
@@ -1056,7 +1056,7 @@ public:
 	{
 		char szFilename[MAX_PATH];
 		Assert( V_strlen( filename ) < MAX_PATH );
-		V_strcpy( szFilename, filename );
+		V_strncpy( szFilename, filename, sizeof( szFilename ) );
 		
 		Q_FixSlashes( szFilename );
 
@@ -1200,11 +1200,11 @@ const void *CBaseFlex::FindSceneFile( const char *filename )
 	static char szExtendedPath[MAX_PATH];
 	if ( StringHasPrefix( STRING( GetModelName() ), "models" ) )
 	{
-		strcpy( szExtendedPath, StringAfterPrefix( STRING( GetModelName() ), "models" ) + 1 );
+		V_strncpy( szExtendedPath, StringAfterPrefix( STRING( GetModelName() ), "models" ) + 1, sizeof( szExtendedPath ) );
 	}
 	else
 	{
-		strcpy( szExtendedPath, STRING( GetModelName() ) );
+		V_strncpy( szExtendedPath, STRING( GetModelName() ), sizeof( szExtendedPath ) );
 	}
 	V_StripExtension( szExtendedPath, szExtendedPath, sizeof( szExtendedPath ) );
 	V_FixupPathName( szExtendedPath, sizeof( szExtendedPath ), szExtendedPath );
@@ -2475,11 +2475,13 @@ void CFlexCycler::SetFlexTarget( LocalFlexController_t flexnum )
 	// HACK, for now, consider then linked is named "right_" or "left_"
 	if (strncmp( "right_", GetFlexControllerName( flexnum ), 6 ) == 0)
 	{
-		m_flextarget[flexnum+1] = m_flextarget[flexnum];
+		if (flexnum + 1 < GetNumFlexControllers())
+			m_flextarget[flexnum+1] = m_flextarget[flexnum];
 	}
 	else if (strncmp( "left_", GetFlexControllerName( flexnum ), 5 ) == 0)
 	{
-		m_flextarget[flexnum-1] = m_flextarget[flexnum];
+		if (flexnum > 0)
+			m_flextarget[flexnum-1] = m_flextarget[flexnum];
 	}
 }
 
@@ -2523,16 +2525,22 @@ void CFlexCycler::Think( void )
 		if (pszExpression && pszExpression[0] == '+' && pszExpression[1] != '\0')
 		{
 			int i;
-			int j = atoi( &pszExpression[1] );
+			int j = clamp( atoi( &pszExpression[1] ), 0, (int)ARRAYSIZE( predef_flexcontroller_values ) - 1 );
 			for ( i = 0; i < GetNumFlexControllers(); i++)
 			{
-				m_flextarget[m_flexnum] = 0;
+				if (m_flexnum != -1)
+				{
+					m_flextarget[m_flexnum] = 0;
+				}
 			}
 
 			for (i = 0; i < 35 && predef_flexcontroller_names[i]; i++)
 			{
 				m_flexnum = LookupFlex( predef_flexcontroller_names[i] );
-				m_flextarget[m_flexnum] = predef_flexcontroller_values[j][i];
+				if (m_flexnum != -1)
+				{
+					m_flextarget[m_flexnum] = predef_flexcontroller_values[j][i];
+				}
 				// Msg( "%s %.3f\n", predef_flexcontroller_names[i], predef_flexcontroller_values[j][i] );
 			}
 		}

@@ -24,7 +24,8 @@
 
 #if !defined( PORTAL2 )
 // HACK, Should come from game specific enum...
-#define WEAPON_MAX 32   
+// Must be larger than every weapon id a game's GetWeaponID() returns (TF2 goes up to 55).
+#define WEAPON_MAX 128
 #else
 #include "weapons_portal.h"
 #endif

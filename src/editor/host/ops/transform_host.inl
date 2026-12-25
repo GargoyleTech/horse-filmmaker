@@ -64,8 +64,7 @@ static void ReadTransforms(CDmeFilmClip *shot){
             if(auto t=root->GetTransform())dagOwners[t]=int(root->GetHandle());
         }else continue;
         auto &controls=set->GetControls();
-        // GetControlDrawInfo 0x2e37b0. Resolve names within this set even
-        // when several characters in the same shot use the same rig.
+        // Resolve names within this set even when multiple characters share a rig.
         struct DisplayLink {const char *pole,*joint;};
         static constexpr DisplayLink links[]={
             {"rig_knee_R","bip_knee_R"},{"rig_knee_L","bip_knee_L"},
@@ -380,8 +379,7 @@ void QtWriteCurveKeys(const QtLog &b,bool rotation,int n,const PoseKey *keys){
     else WriteCurved<Vector>(b,n,keys);
 }
 
-// A retail animation set can omit every channel for live helper bones.
-// Attach just those missing pairs, preserving the original transform IDs.
+// Attach channels for live helper bones missing from the set, preserving transform IDs.
 bool QtProcedureTracks(LiveChannels &channels,int n,const TransformRef *refs,LiveTransform *parts){
     CDisableUndoScopeGuard scope;
     auto shot=static_cast<CDmeFilmClip*>(channels.clock.shot);

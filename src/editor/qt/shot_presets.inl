@@ -173,10 +173,8 @@ struct ShotPresets {
         if(index<0){index=list.size();list.append(FacePose{label,{}});}
         return list[index];
     }
-    // Recorded game models (projectiles) enter and leave the shot on many
-    // frames, and each change rebuilds the scene tree. Reuse each model's
-    // library across those rebuilds instead of reparsing its mounted .pre
-    // files. Any other kind of tree rebuild bumps the epoch and reloads.
+    // Reuse each model's preset library across projectile scene-tree rebuilds;
+    // other rebuilds bump the epoch.
     static int &epoch(){static int value=0;return value;}
     struct BookCache {
         int shot=-1,version=-1,clipRevision=-1,treeRevision=-1,epoch=-1;
@@ -270,11 +268,7 @@ struct PresetBlend {
             if(!channel.bindSelection(id,bounds,false) || !QtLensActive(channel.log,bounds[0]) ||
                !QtLensActive(channel.log,bounds[3]) ||
                !channel.prepare(Procedural::Default,0,false,{}, {},cfg,budget))return false;
-            // The falloff weight and source animation can both change
-            // between keys. Keep original sub-frame samples as well as
-            // the frame samples of their product on either ramp.
-            // A masked orientation must also preserve the other Euler
-            // components at the exact frame ticks inside the hold.
+            // Preserve sub-frame samples and masked Euler components across ramps.
             for(int edge=0;edge<3;++edge){
                 if(edge==1 && (channel.width!=4 || !channel.partial()))continue;
                 for(int f=bounds[edge]+1;f<bounds[edge+1];++f){
@@ -465,9 +459,8 @@ struct PresetBlend {
         if(changed || modified){history.push(new Edit(gesture,name,base,next));modified=true;}
     }
 };
-// Declared in shot_insert.inl, which is included before viewport.h. Retail
-// new film clips copy the work camera only when one exists. Without an
-// active Qt work camera keep the map's template pose.
+// Declared in shot_insert.inl (before viewport.h).
+// Keeps the map template pose when no Qt work camera is active.
 static bool shotWorkCamera(CameraPose &pose){
     if(!hasWork)return false;
     for(float v:{workPose.x,workPose.y,workPose.z,workPose.pitch,workPose.yaw,workPose.roll})

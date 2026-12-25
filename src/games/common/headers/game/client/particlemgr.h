@@ -723,6 +723,10 @@ public:
 	void RenderParticleSystems( bool bEnable );
 	bool ShouldRenderParticleSystems() const;
 
+	// False while the editor hides game particles. An effect that is not simulated
+	// is never found finished, so it has to be flagged for removal instead.
+	bool ShouldSimulateParticleSystems() const;
+
 	void RemoveOldParticleEffects( float flTime );   // Removes all particles created more than flTime in the past immediately
 	int GetNumParticles() const { return m_nCurrentParticlesAllocated; }
 

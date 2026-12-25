@@ -16,6 +16,7 @@
 #include "render.h"
 #include "r_decal.h"
 #include "fmtstr.h"
+#include "host.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -37,7 +38,7 @@ static ConVar r_overlayfademax( "r_overlayfademax", "2000" );
 //-----------------------------------------------------------------------------
 // Structures used to represent the overlay
 //-----------------------------------------------------------------------------
-typedef unsigned short OverlayFragmentList_t;
+typedef int OverlayFragmentList_t;
 
 enum
 {
@@ -236,8 +237,8 @@ private:
 	{
 		OverlayFragmentHandle_t m_hFirstFragment;
 		unsigned short m_nNextRenderQueue;	// Index of next queue that has stuff to render
-		unsigned short m_nVertexCount;
-		unsigned short m_nIndexCount;
+		int m_nVertexCount;
+		int m_nIndexCount;
 	};
 
 	struct RenderQueueHead_t
@@ -247,7 +248,7 @@ private:
 
 		RenderQueueInfo_t m_Queue[MAX_MAT_SORT_GROUPS];
 
-		unsigned short m_nRefCount;
+		int m_nRefCount;
 	};
 
 	// First render queue to render
@@ -260,10 +261,10 @@ private:
 	CUtlVector<moverlay_t> m_aOverlays;
 
 	// List of all overlay fragments. prev/next links point to the next fragment on a *surface*
-	CUtlLinkedList< moverlayfragment_t, unsigned short, true > m_aFragments;
+	CUtlLinkedList< moverlayfragment_t, OverlayFragmentHandle_t, true > m_aFragments;
 
 	// Used to find all fragments associated with a particular overlay
-	CUtlLinkedList< OverlayFragmentHandle_t, unsigned short, true > m_OverlayFragments;
+	CUtlLinkedList< OverlayFragmentHandle_t, OverlayFragmentList_t, true > m_OverlayFragments;
 
 	// Fade parameters.
 	float m_flFadeMin2;
@@ -591,7 +592,7 @@ void COverlayMgr::AddFragmentListToRenderList( int nSortGroup, OverlayFragmentHa
 		pFragment->m_hNextRender = info.m_hFirstFragment;
 		info.m_hFirstFragment = i;
 
-		Assert( info.m_nVertexCount + nVertexCount < 65535 );
+		// The full queue can span multiple 16-bit mesh batches.
 		info.m_nVertexCount += nVertexCount;
 		info.m_nIndexCount += 3 * (nVertexCount - 2);
 	}
@@ -699,13 +700,15 @@ void COverlayMgr::RenderOverlays( int nSortGroup )
 						continue;
 
 					int nVertCount = pFragment->m_aPrimVerts.Count();
+					if ( nVertCount < 3 || nVertCount > nMaxVertices || 3 * ( nVertCount - 2 ) > nMaxIndices )
+						continue;
 					int nIndexCount = 3 * ( nVertCount - 2 );
 
 					if ( pMesh )
 					{					  
 						// Would this cause an overflow? Flush!
-						if ( ( ( nCurrVertexCount + nVertCount ) > nMaxVertices ) ||
-							 ( ( nCurrIndexCount + nIndexCount ) > nMaxIndices ) )
+						if ( ( ( nCurrVertexCount + nVertCount ) > MIN( renderQueue.m_nVertexCount, nMaxVertices ) ) ||
+							 ( ( nCurrIndexCount + nIndexCount ) > MIN( renderQueue.m_nIndexCount, nMaxIndices ) ) )
 						{
 							CIndexBuilder &indexBuilder = meshBuilder;
 							indexBuilder.FastPolygonList( 0, polyList.Base(), polyList.Count() );
@@ -794,9 +797,11 @@ void COverlayMgr::RenderOverlays( int nSortGroup )
 
 void COverlayMgr::SetOverlayBindProxy( int iOverlayID, void *pBindProxy )
 {
-	moverlay_t *pOverlay = GetOverlay( iOverlayID );
-	if ( pOverlay )
-		pOverlay->m_pBindProxy = pBindProxy;
+	// The caller can outlive the overlays of its map
+	if ( !m_aOverlays.IsValidIndex( iOverlayID ) )
+		return;
+
+	GetOverlay( iOverlayID )->m_pBindProxy = pBindProxy;
 }
 
 //-----------------------------------------------------------------------------
@@ -843,6 +848,9 @@ void COverlayMgr::Surf_PostClipFragment( moverlay_t *pOverlay, moverlayfragment_
 
 	// Create fragment.
 	OverlayFragmentHandle_t hFragment = AddFragmentToFragmentList( nVertCount );
+	if ( hFragment == OVERLAY_FRAGMENT_INVALID )
+		return;
+
 	moverlayfragment_t *pFragment = GetOverlayFragment( hFragment );
 
 	// Get surface context.
@@ -911,6 +919,12 @@ void COverlayMgr::Surf_PostClipFragment( moverlay_t *pOverlay, moverlayfragment_
 	// Add to list of fragments for this overlay
 	MEM_ALLOC_CREDIT();
 	OverlayFragmentList_t i = m_OverlayFragments.Alloc( true );
+	if ( i == m_OverlayFragments.InvalidIndex() )
+	{
+		m_aFragments.Free( hFragment );
+		return;
+	}
+
 	m_OverlayFragments[i] = hFragment;
 	m_OverlayFragments.LinkBefore( pOverlay->m_hFirstFragment, i );
 	pOverlay->m_hFirstFragment = i;
@@ -1194,6 +1208,26 @@ void COverlayMgr::ReSortMaterials( void )
 }
 
 //-----------------------------------------------------------------------------
+// Make sure that the overlays of a lump name texinfos and faces of the map
+//-----------------------------------------------------------------------------
+template< class T >
+static void CheckOverlays( const T *pOverlays, int nCount, const worldbrushdata_t *pMap )
+{
+	for ( int i = 0; i < nCount; ++i )
+	{
+		const T &overlay = pOverlays[i];
+		if ( overlay.nTexInfo < 0 || overlay.nTexInfo >= pMap->numtexinfo || overlay.GetFaceCount() > ARRAYSIZE( overlay.aFaces ) )
+			Host_Error( "COverlayMgr::LoadOverlays: bad overlay %d", i );
+
+		for ( int iFace = 0; iFace < overlay.GetFaceCount(); ++iFace )
+		{
+			if ( overlay.aFaces[iFace] < 0 || overlay.aFaces[iFace] >= pMap->numsurfaces )
+				Host_Error( "COverlayMgr::LoadOverlays: bad face of overlay %d", i );
+		}
+	}
+}
+
+//-----------------------------------------------------------------------------
 // Loads overlays from the lump
 //-----------------------------------------------------------------------------
 bool COverlayMgr::LoadOverlays( )
@@ -1226,6 +1260,14 @@ bool COverlayMgr::LoadOverlays( )
 
 	int nOverlayCount = lh.LumpSize() / sizeof( doverlay_t );
 	int nWaterOverlayCount = lh2.LumpSize() / sizeof( dwateroverlay_t );
+
+	CheckOverlays( pOverlayIn, nOverlayCount, lh.GetMap() );
+	CheckOverlays( pWaterOverlayIn, nWaterOverlayCount, lh2.GetMap() );
+
+	if ( lhOverlayFades.LumpSize() / (int)sizeof( doverlayfade_t ) < nOverlayCount )
+		pOverlayFadesIn = NULL;
+	if ( lhOverlaySystemLevel.LumpSize() / (int)sizeof( doverlaysystemlevel_t ) < nOverlayCount )
+		pOverlaySystemLevelIn = NULL;
 
 	// Memory allocation!
 	m_aOverlays.SetSize( nOverlayCount + nWaterOverlayCount );
@@ -1503,6 +1545,9 @@ void COverlayMgr::Disp_PostClipFragment( CDispInfo *pDisp, CMeshReader *pReader,
 
 		// Create fragment.
 		OverlayFragmentHandle_t hFragment = AddFragmentToFragmentList( nVertCount );
+		if ( hFragment == OVERLAY_FRAGMENT_INVALID )
+			break;
+
 		moverlayfragment_t *pFragment = GetOverlayFragment( hFragment );
 
 		pFragment->m_iOverlay = pOverlay->m_nId;
@@ -1541,6 +1586,12 @@ void COverlayMgr::Disp_PostClipFragment( CDispInfo *pDisp, CMeshReader *pReader,
 		MEM_ALLOC_CREDIT();
 
 		OverlayFragmentList_t i = m_OverlayFragments.Alloc( true );
+		if ( i == m_OverlayFragments.InvalidIndex() )
+		{
+			m_aFragments.Free( hFragment );
+			break;
+		}
+
 		m_OverlayFragments[i] = hFragment;
 		m_OverlayFragments.LinkBefore( pOverlay->m_hFirstFragment, i );
 		pOverlay->m_hFirstFragment = i;
@@ -1779,6 +1830,8 @@ OverlayFragmentHandle_t COverlayMgr::AddFragmentToFragmentList( int nSize )
 
 	// Add to list of fragments.
 	int iFragment = m_aFragments.Alloc( true );
+	if ( iFragment == m_aFragments.InvalidIndex() )
+		return OVERLAY_FRAGMENT_INVALID;
 
 	moverlayfragment_t &frag = m_aFragments[iFragment];
 
@@ -1806,6 +1859,8 @@ OverlayFragmentHandle_t COverlayMgr::AddFragmentToFragmentList( moverlayfragment
 
 	// Add to list of fragments.
 	int iFragment = m_aFragments.Alloc( true );
+	if ( iFragment == m_aFragments.InvalidIndex() )
+		return OVERLAY_FRAGMENT_INVALID;
 
 	moverlayfragment_t &frag = m_aFragments[iFragment];
 

@@ -5,13 +5,8 @@ os.chdir(d)
 root=d.parents[1]
 rt=root/'modules/x64_runtime'
 editor=root/'modules/x64_qt/editor'
-# Round 313 (64-final, not a 64/build/x64_qt6 port): render every shot of retail
-# mtt_heavy.dmx, then fire a portal gun. Regressions for two crashes outside TF:
-#  - HL2: afd_e's detail sprites (CDetailObjectSystem::RenderFastSprites cast the
-#    sprite buffer pointer to int, truncating it on x64);
-#  - Portal 2: firing the gun created 'portal_projectile_stream', which was never
-#    loaded (only SFM's TF particles_manifest.txt was read), and dereferenced NULL.
-# A crash shows up as a missing DONE plus a new sfm_crash_*.mdmp.
+# Round 313: render every shot of mtt_heavy.dmx and fire a portal gun.
+# Regression for HL2 detail-sprite x64 pointer truncation and missing Portal 2 particle manifests.
 hook=r"""
     static int stage313=0;
     auto path313=qEnvironmentVariable("SFM_TEST313");
@@ -69,12 +64,20 @@ if 'build' in sys.argv:
                 target=sh.second.first+qMax(0,(sh.second.second-sh.second.first)/2);
                 seek(target);return true;
             }
-            if(!waited(2500,10000,s.frame==target))return true;
+            static int undrawn=0;
+            const bool there=s.frame==target && shown==target;
+            if(!waited(1000,30000,there))return true;
+            // A missing or crashed view is one flat colour, as the title cards between the afd_ shots are.
+            const QImage image=viewport->frame.convertToFormat(QImage::Format_Grayscale8);
+            int low=255,high=0;
+            for(int y=0;y<image.height();y+=4)for(int x=0;x<image.width();x+=4){const int v=image.constScanLine(y)[x];low=qMin(low,v);high=qMax(high,v);}
+            if(!there || (high-low<16 && shots[next].first.startsWith("afd_"))){++undrawn;report(QString("INFO not drawn: %1 there=%2 values=%3..%4").arg(shots[next].first).arg(int(there)).arg(low).arg(high));}
             visited<<QString("%1@%2(shot='%3')").arg(shots[next].first).arg(s.frame).arg(s.shot);
             report(QString("INFO rendered %1 frame=%2 shot='%3'").arg(shots[next].first).arg(s.frame).arg(s.shot));
             target=-1;
             if(++next<shots.size())return true;
-            report(QString("CHECK every_shot_rendered: PASS %1 of %2 shots: %3").arg(visited.size()).arg(shots.size()).arg(visited.join(", ")));
+            report(QString("CHECK every_shot_rendered: %1 %2 of %3 shots: %4").arg(verdict(!undrawn)).arg(shots.size()-undrawn).arg(shots.size()).arg(visited.join(", ")));
+            if(qEnvironmentVariable("SFM_TEST_GAME")!="portal2"){report("DONE");return false;} // only Portal 2 has the gun
             phase=2;return true;
         }
         // Phase 2: arm the local player with a dual portal gun (fails harmlessly

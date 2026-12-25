@@ -194,6 +194,10 @@ public:
 
 	virtual void UpdateProjectedTexture( const int nParticleID, IMaterial *pMaterial, Vector &vOrigin, float flRadius, float flRotation, float r, float g, float b, float a, void *&pUserVar );
 
+#if defined( CLIENT_DLL )
+	void DeleteProjectedTextureEntities();
+#endif // #if defined( CLIENT_DLL )
+
 private:
 #if defined( CLIENT_DLL )
 
@@ -206,6 +210,18 @@ private:
 
 static CParticleSystemQuery s_ParticleSystemQuery;
 IParticleSystemQuery *g_pParticleSystemQuery = &s_ParticleSystemQuery;
+
+#if defined( CLIENT_DLL )
+// The shadow manager destroys every light when a level ends, so the entities using them have to go first
+class CProjectedTextureCleanup : public CAutoGameSystem
+{
+public:
+	CProjectedTextureCleanup() : CAutoGameSystem( "CProjectedTextureCleanup" ) {}
+	virtual void LevelShutdownPreEntity() { s_ParticleSystemQuery.DeleteProjectedTextureEntities(); }
+};
+
+static CProjectedTextureCleanup s_ProjectedTextureCleanup;
+#endif // #if defined( CLIENT_DLL )
 
 
 //-----------------------------------------------------------------------------
@@ -324,6 +340,14 @@ static float GetSurfaceCoord( float flRand, float flMinX, float flMaxX )
 
 }
 
+#ifndef GAME_DLL
+// pHitboxToWorld must be cleared before HitboxToWorldTransforms() fills in the bones the model has
+static bool IsHitboxBoneSetUp( const mstudiobbox_t *pBox, matrix3x4_t *pHitboxToWorld[MAXSTUDIOBONES] )
+{
+	return pBox->bone >= 0 && pBox->bone < MAXSTUDIOBONES && pHitboxToWorld[pBox->bone] != NULL;
+}
+#endif
+
 
 void CParticleSystemQuery::GetRandomPointsOnControllingObjectHitBox( 
 	CParticleCollection *pParticles,
@@ -362,7 +386,7 @@ void CParticleSystemQuery::GetRandomPointsOnControllingObjectHitBox(
 		if ( pAnimating )
 		{
 			
-			matrix3x4_t	*hitboxbones[MAXSTUDIOBONES];
+			matrix3x4_t	*hitboxbones[MAXSTUDIOBONES] = { NULL };
 			
 			if ( pAnimating->HitboxToWorldTransforms( hitboxbones ) )
 			{
@@ -375,11 +399,11 @@ void CParticleSystemQuery::GetRandomPointsOnControllingObjectHitBox(
 					int nEffectsHitboxSet = FindHitboxSetByName( pAnimating->GetModelPtr(), pszHitboxSetName );
 					mstudiohitboxset_t *set = pStudioHdr->pHitboxSet( nEffectsHitboxSet != -1 ? nEffectsHitboxSet : pAnimating->GetHitboxSet() );
 					
-					if ( set )
+					if ( set && set->numhitboxes > 0 )
 					{
 						bSucesss = true;
 						
-						Vector vecWorldPosition;
+						Vector vecWorldPosition = vecBasePos;
 						float u = 0, v = 0, w = 0;
 						int nHitbox = 0;
 						int nNumIters = nNumTrysToGetAPointInsideTheModel;
@@ -402,6 +426,11 @@ void CParticleSystemQuery::GetRandomPointsOnControllingObjectHitBox(
 								int nTryHitbox = pParticles->RandomInt( nHitboxMin, nHitboxMax );
 								mstudiobbox_t *pBox = set->pHitbox(nTryHitbox);
 								
+								if ( !IsHitboxBoneSetUp( pBox, hitboxbones ) )
+								{
+									continue;
+								}
+
 								// E3 HACK - check for hitboxes at the origin and ignore those
 								if ( fabs( (*hitboxbones[pBox->bone])[0][3] ) < POINT_AT_ORIGIN_EPSILON && fabs( (*hitboxbones[pBox->bone])[1][3] ) < POINT_AT_ORIGIN_EPSILON && fabs( (*hitboxbones[pBox->bone])[2][3] ) < POINT_AT_ORIGIN_EPSILON )
 								{
@@ -463,6 +492,9 @@ void CParticleSystemQuery::GetRandomPointsOnControllingObjectHitBox(
 			Vector vecMax;
 			matrix3x4_t matOrientation;
 			Vector VecOrigin;
+			// the output pointers are advanced below, so the fallback must not write through them again
+			bSucesss = true;
+
 			pMoveParent->GetRenderBounds( vecMin, vecMax  );
 			VecOrigin = pMoveParent->GetRenderOrigin();
 			matOrientation = pMoveParent->EntityToWorldTransform();
@@ -581,7 +613,7 @@ void CParticleSystemQuery::GetClosestControllingObjectHitBox(
 		if ( pAnimating )
 		{
 
-			matrix3x4_t	*hitboxbones[MAXSTUDIOBONES];
+			matrix3x4_t	*hitboxbones[MAXSTUDIOBONES] = { NULL };
 
 			if ( pAnimating->HitboxToWorldTransforms( hitboxbones ) )
 			{
@@ -618,6 +650,11 @@ void CParticleSystemQuery::GetClosestControllingObjectHitBox(
 							{
 								int nTryHitbox = j;
 								mstudiobbox_t *pBox = set->pHitbox(nTryHitbox);
+
+								if ( !IsHitboxBoneSetUp( pBox, hitboxbones ) )
+								{
+									continue;
+								}
 
 								float flTryU = pParticles->RandomFloat( flRandMin, flRandMax );
 								float flTryV = pParticles->RandomFloat( flRandMin, flRandMax );
@@ -699,7 +736,7 @@ int CParticleSystemQuery::GetControllingObjectHitBoxInfo(
 		C_BaseAnimating *pAnimating = pMoveParent->GetBaseAnimating();
 		if ( pAnimating )
 		{
-			matrix3x4_t	*hitboxbones[MAXSTUDIOBONES];
+			matrix3x4_t	*hitboxbones[MAXSTUDIOBONES] = { NULL };
 			
 			if ( pAnimating->HitboxToWorldTransforms( hitboxbones ) )
 			{
@@ -717,6 +754,11 @@ int CParticleSystemQuery::GetControllingObjectHitBoxInfo(
 						for( int i=0 ; i < set->numhitboxes; i++ )
 						{
 							mstudiobbox_t *pBox = set->pHitbox( i );
+
+							if ( !IsHitboxBoneSetUp( pBox, hitboxbones ) )
+							{
+								continue;
+							}
 
 							// E3 HACK - check for hitboxes at the origin and ignore those
 							if ( fabs( (*hitboxbones[pBox->bone])[0][3] ) < POINT_AT_ORIGIN_EPSILON && fabs( (*hitboxbones[pBox->bone])[1][3] ) < POINT_AT_ORIGIN_EPSILON && fabs( (*hitboxbones[pBox->bone])[2][3] ) < POINT_AT_ORIGIN_EPSILON )
@@ -1034,7 +1076,7 @@ static void SetBodygroup( studiohdr_t *pstudiohdr, int &body, int iGroup, int iV
 		return;
 	}
 
-	if ( iGroup >= pstudiohdr->numbodyparts )
+	if ( iGroup < 0 || iGroup >= pstudiohdr->numbodyparts )
 	{
 		return;
 	}
@@ -1042,6 +1084,11 @@ static void SetBodygroup( studiohdr_t *pstudiohdr, int &body, int iGroup, int iV
 	mstudiobodyparts_t *pbodypart = pstudiohdr->pBodypart( iGroup );
 
 	if ( iValue >= pbodypart->nummodels )
+	{
+		return;
+	}
+
+	if ( pbodypart->base <= 0 || pbodypart->nummodels <= 0 )
 	{
 		return;
 	}
@@ -1160,6 +1207,20 @@ void CParticleSystemQuery::PostSimulate( )
 	}
 #endif // #if defined( CLIENT_DLL )
 }
+
+
+#if defined( CLIENT_DLL )
+// Leaves the infos alone, because the particle renderers still point at them. PostSimulate() makes a new
+// entity for any that is still in use.
+void CParticleSystemQuery::DeleteProjectedTextureEntities()
+{
+	for ( int i = 0; i < m_ActiveProjectedInfos.Count(); i++ )
+	{
+		delete m_ActiveProjectedInfos[ i ]->m_pEntity;
+		m_ActiveProjectedInfos[ i ]->m_pEntity = NULL;
+	}
+}
+#endif // #if defined( CLIENT_DLL )
 
 
 void CParticleSystemQuery::UpdateProjectedTexture( const int nParticleID, IMaterial *pMaterial, Vector &vOrigin, float flRadius, float flRotation, float r, float g, float b, float a, void *&pUserVar )

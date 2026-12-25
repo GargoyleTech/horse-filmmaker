@@ -63,7 +63,7 @@ BEGIN_VS_SHADER_FLAGS( ShadowBuild_DX9, "Help for ShadowBuild", SHADER_NOT_EDITA
 			if (pMaterial)
 			{
 				ppTranslucentParams = pMaterial->GetShaderParams();
-				if ( ppTranslucentParams[BASETEXTURE]->IsTexture() )
+				if ( ppTranslucentParams && ppTranslucentParams[BASETEXTURE]->IsTexture() )
 				{
 					pTexture = ppTranslucentParams[BASETEXTURE]->GetTextureValue();
 				}

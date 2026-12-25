@@ -251,7 +251,7 @@ public:
 			KeyValues *data = m_pTree->GetItemData( itemIndex );
 			if ( data )
 			{
-				VPANEL vPanel = (VPANEL)data->GetInt( "PanelPtr", 0 );
+				VPANEL vPanel = ivgui()->HandleToPanel( data->GetInt( "PanelHandle", INVALID_PANEL ) );
 				if ( vPanel )
 				{
 					const char *pResourceFile = ipanel()->SFM_Unknown_IPanelSlot31( vPanel );
@@ -286,7 +286,7 @@ public:
 
 			if ( data )
 			{
-				g_DrawTreeSelectedPanel = (data) ? (VPANEL)data->GetInt( "PanelPtr", 0 ) : 0;
+				g_DrawTreeSelectedPanel = ivgui()->HandleToPanel( data->GetInt( "PanelHandle", INVALID_PANEL ) );
 			}
 			else
 			{
@@ -424,7 +424,7 @@ void VGui_RecursivePrintTree(
 	}
 
 	pVal->SetString( "Text", name.String() );
-	pVal->SetInt( "PanelPtr", current );
+	pVal->SetInt( "PanelHandle", ivgui()->PanelToHandle( current ) );
 
 	pNewParent = pVal;
 	
@@ -452,7 +452,7 @@ bool UpdateItemState(
 	IPanel *ipanel = vgui::ipanel();
 
 	KeyValues *pItemData = pTree->GetItemData( iChildItemId );
-	if ( pItemData->GetInt( "PanelPtr" ) != pSub->GetInt( "PanelPtr" ) ||
+	if ( pItemData->GetInt( "PanelHandle" ) != pSub->GetInt( "PanelHandle" ) ||
 		Q_stricmp( pItemData->GetString( "Text" ), pSub->GetString( "Text" ) ) != 0 )
 	{
 		pTree->ModifyItem( iChildItemId, pSub );
@@ -460,7 +460,9 @@ bool UpdateItemState(
 	}
 
 	// Ok, this is a new panel.
-	VPANEL vPanel = pSub->GetInt( "PanelPtr" );
+	VPANEL vPanel = ivgui()->HandleToPanel( pSub->GetInt( "PanelHandle", INVALID_PANEL ) );
+	if ( !vPanel )
+		return bRet;
 
 	int iBaseColor[3] = { 255, 255, 255 };
 	if ( ipanel->IsPopup( vPanel ) )

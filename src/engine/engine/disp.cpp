@@ -255,6 +255,8 @@ void CDispInfo::TestAddDecalTri( int iIndexStart, unsigned short decalHandle, CD
 
 		// Allocate a new fragment...
 		CDispDecalFragment* pFragment = AllocateDispDecalFragment( decalHandle, outCount );
+		if ( !pFragment )
+			return;
 
 		// Alrighty, store the triangles!
 		for( iVert=0; iVert < outCount; iVert++ )
@@ -321,26 +323,26 @@ void CDispInfo::TestAddDecalTri( int iIndexStart, unsigned short decalHandle, CD
 	Assert( count <= CDispShadowFragment::MAX_VERTS );
 
 	// Allocate a new fragment...
-	CDispShadowFragment* pFragment = AllocateShadowDecalFragment( decalHandle, count );
+	ShadowVertex_t* pFragmentVerts = AllocateShadowDecalFragment( decalHandle, count );
+	if ( !pFragmentVerts )
+		return;
 
 	// Copy the fragment data in place
-	pFragment->m_nVerts = count;
-
 	for (int i = 0; i < count; ++i )
 	{
-		VectorCopy( ppClipVertex[i]->m_Position, pFragment->m_ShadowVerts[i].m_Position );
-		VectorCopy( ppClipVertex[i]->m_ShadowSpaceTexCoord, pFragment->m_ShadowVerts[i].m_ShadowSpaceTexCoord );
+		VectorCopy( ppClipVertex[i]->m_Position, pFragmentVerts[i].m_Position );
+		VectorCopy( ppClipVertex[i]->m_ShadowSpaceTexCoord, pFragmentVerts[i].m_ShadowSpaceTexCoord );
 
 		// Make sure it's been clipped
-		Assert( pFragment->m_ShadowVerts[i].m_ShadowSpaceTexCoord[0] >= -1e-3f );
-		Assert( pFragment->m_ShadowVerts[i].m_ShadowSpaceTexCoord[0] - 1.0f <= 1e-3f );
-		Assert( pFragment->m_ShadowVerts[i].m_ShadowSpaceTexCoord[1] >= -1e-3f );
-		Assert( pFragment->m_ShadowVerts[i].m_ShadowSpaceTexCoord[1] - 1.0f <= 1e-3f );
+		Assert( pFragmentVerts[i].m_ShadowSpaceTexCoord[0] >= -1e-3f );
+		Assert( pFragmentVerts[i].m_ShadowSpaceTexCoord[0] - 1.0f <= 1e-3f );
+		Assert( pFragmentVerts[i].m_ShadowSpaceTexCoord[1] >= -1e-3f );
+		Assert( pFragmentVerts[i].m_ShadowSpaceTexCoord[1] - 1.0f <= 1e-3f );
 	}
 
 	// Update the number of triangles in the decal
-	pDecal->m_nVerts += pFragment->m_nVerts;
-	pDecal->m_nTris += pFragment->m_nVerts - 2;
+	pDecal->m_nVerts += count;
+	pDecal->m_nTris += count - 2;
 	Assert( pDecal->m_nTris != 0 );
 #endif
 }
@@ -784,12 +786,19 @@ void IterateLightmapSamples( CDispInfo *pDisp, const ProcessLightmapSampleData_t
 	int smax = MSurf_LightmapExtents( pDisp->m_ParentSurfID )[0] + 1;
 	int tmax = MSurf_LightmapExtents( pDisp->m_ParentSurfID )[1] + 1;
 
+	if ( pDisp->m_iLightmapSamplePositionStart < 0 || pDisp->m_iLightmapSamplePositionStart >= g_DispLightmapSamplePositions.Count() )
+		return;
+
 	unsigned char *pCurSample = &g_DispLightmapSamplePositions[pDisp->m_iLightmapSamplePositionStart];
+	unsigned char *pSampleEnd = g_DispLightmapSamplePositions.Base() + g_DispLightmapSamplePositions.Count();
 
 	for( int t = 0 ; t<tmax ; t++ )
 	{
 		for( int s=0 ; s<smax ; s++ )
 		{
+			if ( pCurSample == pSampleEnd || pSampleEnd - pCurSample < ( *pCurSample == 255 ? 5 : 4 ) )
+				return;
+
 			// Figure out what triangle this sample is on.
 			// NOTE: this usually stores 4 bytes per lightmap sample.
 			// It's a lot simpler and faster to just store the position but then it's
@@ -809,6 +818,9 @@ void IterateLightmapSamples( CDispInfo *pDisp, const ProcessLightmapSampleData_t
 			float a = (float)*(pCurSample++) / 255.0f;
 			float b = (float)*(pCurSample++) / 255.0f;
 			float c = (float)*(pCurSample++) / 255.0f;
+
+			if ( iTri >= pDisp->m_pPowerInfo->m_nTriInfos )
+				return;
 
 			CTriInfo *pTri = &pDisp->m_pPowerInfo->m_pTriInfos[iTri];
 			Vector vPos = 

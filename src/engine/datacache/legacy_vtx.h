@@ -123,4 +123,108 @@ static bool Prepare( FileHeader_t *&file, int bytes, CUtlVector<byte> &scratch )
 	file = (FileHeader_t *)dst;
 	return true;
 }
+
+static bool Holds( int bytes, int64 start, int count, int stride )
+{
+	return !count || ( count > 0 && start >= 0 && start <= bytes && count <= ( bytes - start ) / stride );
+}
+
+// Verify MDL/VTX/VVD counts agree (checksums alone don't guarantee this).
+// Runs after Prepare(), whose group offsets may be negative.
+static bool Matches( const FileHeader_t *file, int bytes, const studiohdr_t *hdr, int vertexes )
+{
+	const byte *src = (const byte *)file;
+	if ( file->numLODs < 1 || file->numLODs > MAX_NUM_LODS || file->numBodyParts < hdr->numbodyparts )
+		return false;
+	// Each loaded LOD looks up its material names in its own replacement list
+	for ( int l = MIN( hdr->rootLOD, file->numLODs - 1 ); l < file->numLODs; ++l )
+	{
+		const int64 listPos = file->materialReplacementListOffset + int64( l ) * (int)sizeof( MaterialReplacementListHeader_t );
+		if ( !Holds( bytes, listPos, 1, sizeof( MaterialReplacementListHeader_t ) ) )
+			return false;
+		MaterialReplacementListHeader_t *list = file->pMaterialReplacementList( l );
+		int64 pos = listPos + list->replacementOffset;
+		if ( !Holds( bytes, pos, list->numReplacements, sizeof( MaterialReplacementHeader_t ) ) )
+			return false;
+		for ( int i = 0; i < list->numReplacements; ++i, pos += sizeof( MaterialReplacementHeader_t ) )
+		{
+			const int64 name = pos + list->pMaterialReplacement( i )->replacementMaterialNameOffset;
+			if ( name < 0 || name >= bytes || !memchr( src + name, 0, size_t( bytes - name ) ) )
+				return false;
+		}
+	}
+	for ( int b = 0; b < hdr->numbodyparts; ++b )
+	{
+		mstudiobodyparts_t *body = hdr->pBodypart( b );
+		BodyPartHeader_t *vtxBody = file->pBodyPart( b );
+		if ( vtxBody->numModels < body->nummodels )
+			return false;
+		for ( int m = 0; m < body->nummodels; ++m )
+		{
+			mstudiomodel_t *model = body->pModel( m );
+			ModelHeader_t *vtxModel = vtxBody->pModel( m );
+			// The tangents are a second array of the same length with its own start
+			const int modelStart = MAX( model->vertexindex / (int)sizeof( mstudiovertex_t ), model->tangentsindex / (int)sizeof( Vector4D ) );
+			if ( model->numvertices && ( model->vertexindex < 0 || model->tangentsindex < 0 || !Holds( vertexes, modelStart, model->numvertices, 1 ) ) )
+				return false;
+			if ( model->nummeshes <= 0 )
+				continue;
+			if ( vtxModel->numLODs < file->numLODs )
+				return false;
+			for ( int i = 0; i < model->nummeshes; ++i )
+			{
+				mstudiomesh_t *mesh = model->pMesh( i );
+				if ( !Holds( model->numvertices, mesh->vertexoffset, mesh->numvertices, 1 ) )
+					return false;
+				// Only the flexes use these counts. The empty meshes of a model that
+				// StudioMDL has split up keep the counts of another mesh.
+				for ( int l = MIN( hdr->rootLOD, file->numLODs - 1 ); mesh->numflexes && l < file->numLODs; ++l )
+					if ( mesh->vertexdata.numLODVertexes[l] > mesh->numvertices )
+						return false;
+			}
+			// Vertices of the LODs above the root were not loaded
+			for ( int l = MIN( hdr->rootLOD, file->numLODs - 1 ); l < file->numLODs; ++l )
+			{
+				ModelLODHeader_t *lod = vtxModel->pLOD( l );
+				if ( lod->numMeshes < model->nummeshes )
+					return false;
+				for ( int i = 0; i < model->nummeshes; ++i )
+				{
+					mstudiomesh_t *mesh = model->pMesh( i );
+					MeshHeader_t *vtxMesh = lod->pMesh( i );
+					int64 pos = ( (const byte *)vtxMesh - src ) + int64( vtxMesh->stripGroupHeaderOffset );
+					if ( !Holds( bytes, pos, vtxMesh->numStripGroups, sizeof( StripGroupHeader_t ) ) )
+						return false;
+					for ( int g = 0; g < vtxMesh->numStripGroups; ++g, pos += sizeof( StripGroupHeader_t ) )
+					{
+						StripGroupHeader_t *group = vtxMesh->pStripGroup( g );
+						if ( !Holds( bytes, pos + group->vertOffset, group->numVerts, sizeof( Vertex_t ) ) ||
+							 !Holds( bytes, pos + group->indexOffset, group->numIndices, sizeof( unsigned short ) ) ||
+							 !Holds( bytes, pos + group->topologyOffset, group->numTopologyIndices, sizeof( unsigned short ) ) ||
+							 !Holds( bytes, pos + group->stripOffset, group->numStrips, sizeof( StripHeader_t ) ) )
+							return false;
+						for ( int v = 0; v < group->numVerts; ++v )
+							if ( group->pVertex( v )->origMeshVertID >= mesh->numvertices )
+								return false;
+						int64 stripPos = pos + group->stripOffset;
+						for ( int s = 0; s < group->numStrips; ++s, stripPos += sizeof( StripHeader_t ) )
+						{
+							StripHeader_t *strip = group->pStrip( s );
+							if ( !Holds( group->numIndices, strip->indexOffset, strip->numIndices, 1 ) ||
+								 !Holds( bytes, stripPos + strip->boneStateChangeOffset, strip->numBoneStateChanges, sizeof( BoneStateChangeHeader_t ) ) )
+								return false;
+							// Sub-d patches are drawn with ordinal indices
+							if ( strip->flags & ( STRIP_IS_QUADLIST_REG | STRIP_IS_QUADLIST_EXTRA ) )
+								continue;
+							for ( int v = 0; v < strip->numIndices; ++v )
+								if ( *group->pIndex( strip->indexOffset + v ) >= group->numVerts )
+									return false;
+						}
+					}
+				}
+			}
+		}
+	}
+	return true;
+}
 }

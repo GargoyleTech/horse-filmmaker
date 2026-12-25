@@ -9,10 +9,6 @@
 #undef fopen
 #include <stdio.h>
 
-#if defined(OSX) || defined(LINUX) || (defined (WIN32) && defined( DX_TO_GL_ABSTRACTION ))
-	#include "appframework/ilaunchermgr.h"
-#endif
-
 #if defined( _WIN32 ) 
 #include "winlite.h"
 #elif defined(LINUX)
@@ -1506,9 +1502,15 @@ static void __cdecl WriteSteamMiniDumpWithComment( unsigned int code, _EXCEPTION
 #endif
 }
 
-static void WriteDumpAndExit( unsigned int code, ExceptionInfo_t *info )
+// For WriteMiniDump(). Its callers exit on their own if they can't continue.
+static void WriteDump( unsigned int code, ExceptionInfo_t *info )
 {
 	WriteSteamMiniDumpWithComment( code, reinterpret_cast<_EXCEPTION_POINTERS *>( info ) );
+}
+
+static void WriteDumpAndExit( unsigned int code, ExceptionInfo_t *info )
+{
+	WriteDump( code, info );
 	TerminateProcess( GetCurrentProcess(), 100 );
 }
 
@@ -1522,7 +1524,7 @@ int CEngineAPI::Run()
 #if defined ( _WIN32 )
 /* SFM tier0 does not expose this helper */
 	MinidumpSetUnhandledExceptionFunction( WriteDumpAndExit );
-	SetMiniDumpFunction( WriteDumpAndExit );
+	SetMiniDumpFunction( WriteDump );
 	if ( !Plat_IsInDebugSession() && !CommandLine()->FindParm( "-nominidumps") )
 	{
 		_set_se_translator( WriteSteamMiniDumpWithComment );

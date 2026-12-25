@@ -4,10 +4,7 @@
     bool rippleEdge=false;
     float trimScale=0;
     std::function<void(int,ClipState,float,bool,QString)> commitEdge;
-    // CDragParentClipEdgeOperation ("Drag FilmView Edge Operation"): while
-    // zoomed into a shot, 10 px handles just outside its start and end
-    // (CQTimelineFilmView::HitTest 0x17afc0) trim the shot itself. The drag
-    // reuses the shot edge path with dragClip on the parent shot.
+    // While zoomed into a shot, 10 px outer handles trim the parent shot itself.
     bool parentEdge=false;
     // GetHitDescription_195250.
     static QString parentHitText(int hit){
@@ -40,9 +37,7 @@
         trackDrag=false;dropLane=-1;preview.clear();clipSnapText.clear();clipSnapCandidates.clear();
         chooseEdgeMode(e->modifiers());setEdgeCursor();update();
     }
-    // InitCursors 0x172000: keys 1-8 are the in/out edge modes of
-    // GetInEdgeHit/GetOutEdgeHit, 9-13 the in/out cut modes and 14-16 the
-    // clip body modes, each with the retail hotspot.
+    // Cursor hotspots by hit code: 1-8 edges, 9-13 cuts, 14-16 body modes.
     QCursor timelineCursor(int hit)const{
         struct Entry {const char *file;int x,y;};
         static const Entry table[]={{nullptr,0,0},
@@ -59,12 +54,7 @@
         cache.insert(hit,cursor);
         return cursor;
     }
-    // The Qt gestures in retail numbering (HitTest_166990): edges follow
-    // GetInEdgeHit 0x197b70 and GetOutEdgeHit 0x197bc0, a cut shared by two
-    // film clips GetInOutHit 0x197c50 and the body GetClipBodyHit 0x197c10.
-    // Plain body: 0. The former x64 Ctrl+Shift rolling cut on a shot edge
-    // shadowed retail Shift+Ctrl (Roll In/Out without ripple); the plain
-    // In/Out Roll Roll drag at a shared cut replaces it.
+    // Hit codes: 0 plain body, 1-8 in/out edges, 9-13 shared cuts, 14-16 body modes.
     int clipHitMode(const Clip &c,EditKind kind,Qt::KeyboardModifiers mods)const{
         Q_UNUSED(c);
         if(kind==SlipMedia)return 14;
@@ -83,10 +73,7 @@
         if(!shift && ctrl && !alt)return 12;
         return 9;
     }
-    // GetClipBodyHit_197c10: Shift+Ctrl Clip Roll (slip), Shift+Alt Clip
-    // Roll Stick Roll (slide), Shift+Ctrl+Alt Clip Scale. Anything else is
-    // hit 0, a select or move (plain Shift keeps the x64 reorder or track
-    // change).
+    // Body hits: Shift+Ctrl slip, Shift+Alt slide, Shift+Ctrl+Alt scale, else 0.
     static EditKind clipBodyAction(Qt::KeyboardModifiers mods){
         const bool shift=mods&Qt::ShiftModifier,ctrl=mods&Qt::ControlModifier,alt=mods&Qt::AltModifier;
         if(shift && ctrl && !alt)return SlipMedia;
@@ -298,11 +285,7 @@
         if(rippleEdge)return trimMode==1?tr("Ripple trim start"):tr("Ripple trim end");
         return actionTitle(action);
     }
-    // Undo names of the retail drag starters (editor_ops_r6.cpp 0x16a340..
-    // 0x16a740), chosen by mousePressEvent 0x188e40 from the hit code:
-    // edges 1-8, adjacent-shot in/out 9-13, Shift body hits 14-16, and a
-    // plain body drag that drops as film or other clips. edgeLabel() stays
-    // the status text.
+    // Drag undo scope names by hit code (1-8 edges, 9-13 cuts, 14-16 body, 0 move/drop).
     QString edgeUndoLabel(int i)const{
         if(parentEdge)return tr("Drag Film Edge Operation");
         if(action==RollStart || action==RollEnd)return tr("Drag Film InOut Operation");
@@ -324,12 +307,8 @@
         if(next>=0 && !s.clips[next].lane && s.clips[next].state.start==c.state.end() && px>=end-margin)return RollEnd;
         return MoveClip;
     }
-    // CDragClipInOutOperation::OnMouseMove 0x190ed0 for a cut target in the
-    // parent's time. The outgoing (left) clip's end is rolled (9, 10: media
-    // fixed, ClipTrim_17ba80) or stuck (12, 13: offset follows, 17bb70); the
-    // incoming clip's start is rolled (9, 12: offset follows, 17bad0) or
-    // stuck (10, 13: 17bb20). ClampInOutDelta_197fa0 keeps a tick on each
-    // side; film clips then snap the cut to a frame.
+    // Shared cut drag: left end rolls (9,10) or sticks (12,13); right start
+    // rolls (9,12) or sticks (10,13). Keeps >= 1 tick per side; film snaps to frame.
     ClipChanges inOutPreview(int target){
         if(dragClip<0 || dragClip>=s.clips.size() || (action!=RollStart && action!=RollEnd))return {};
         if(inOutMode<9 || inOutMode>13)return {};
@@ -389,10 +368,8 @@
         ClipChanges changes;changes[out]=nb;changes[in]=na;
         return changes;
     }
-    // CDragClipBodyOperation::OnMouseMove 0x18f1a0 mode 15 (Clip Roll Stick
-    // Roll): the clip moves by the delta, the previous clip on the track
-    // grows by it and the next clip's start and offset follow it, each
-    // neighbour keeping a tick (a frame for film clips).
+    // Slide (mode 15): move clip by delta, resize prev end and next start+offset;
+    // keep >= 1 tick (1 frame for film) per neighbor.
     ClipChanges slidePreview(int target){
         if(dragClip<0 || dragClip>=s.clips.size())return {};
         const Clip &c=s.clips[dragClip];

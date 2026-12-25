@@ -558,12 +558,10 @@ SQRESULT sq_getthread(HSQUIRRELVM v,SQInteger idx,HSQUIRRELVM *thread)
 
 SQRESULT sq_clone(HSQUIRRELVM v,SQInteger idx)
 {
-	SQObjectPtr &o = stack_get(v,idx);
-	v->Push(_null_);
-	if(!v->Clone(o, stack_get(v, -1))){
-		v->Pop();
+	SQObjectPtr o = stack_get(v,idx), res;
+	if(!v->Clone(o, res))
 		return sq_aux_invalidtype(v, type(o));
-	}
+	v->Push(res);
 	return SQ_OK;
 }
 
@@ -697,7 +695,7 @@ void sq_remove(HSQUIRRELVM v, SQInteger idx)
 
 SQInteger sq_cmp(HSQUIRRELVM v)
 {
-	SQInteger res;
+	SQInteger res=0;
 	v->ObjCmp(stack_get(v, -1), stack_get(v, -2),res);
 	return res;
 }
@@ -839,9 +837,11 @@ SQRESULT sq_getdelegate(HSQUIRRELVM v,SQInteger idx)
 
 SQRESULT sq_get(HSQUIRRELVM v,SQInteger idx)
 {
-	SQObjectPtr &self=stack_get(v,idx);
-	if(v->Get(self,v->GetUp(-1),v->GetUp(-1),false,false))
+	SQObjectPtr &self=stack_get(v,idx),res;
+	if(v->Get(self,v->GetUp(-1),res,false,false)) {
+		v->GetUp(-1) = res;
 		return SQ_OK;
+	}
 	v->Pop(1);
 	return sq_throwerror(v,_SC("the index doesn't exist"));
 }
@@ -941,11 +941,11 @@ void sq_reservestack(HSQUIRRELVM v,SQInteger nsize)
 SQRESULT sq_resume(HSQUIRRELVM v,SQBool retval,SQBool raiseerror)
 {
 	if(type(v->GetUp(-1))==OT_GENERATOR){
-		v->Push(_null_); //retval
-		if(!v->Execute(v->GetUp(-2),v->_top,0,v->_top,v->GetUp(-1),raiseerror,SQVM::ET_RESUME_GENERATOR))
+		SQObjectPtr res;
+		if(!v->Execute(v->GetUp(-1),v->_top,0,v->_top,res,raiseerror,SQVM::ET_RESUME_GENERATOR))
 		{v->Raise_Error(v->_lasterror); return SQ_ERROR;}
-		if(!retval)
-			v->Pop();
+		if(retval)
+			v->Push(res);
 		return SQ_OK;
 	}
 	return sq_throwerror(v,_SC("only generators can be resumed"));
@@ -982,10 +982,13 @@ SQRESULT sq_wakeupvm(HSQUIRRELVM v,SQBool wakeupret,SQBool retval,SQBool raiseer
 	SQObjectPtr ret;
 	if(!v->_suspended)
 		return sq_throwerror(v,_SC("cannot resume a vm that is not running any code"));
+	SQObjectPtr wakeupval;
 	if(wakeupret) {
-		v->GetAt(v->_stackbase+v->_suspended_target)=v->GetUp(-1); //retval
+		wakeupval=v->GetUp(-1); //retval
 		v->Pop();
-	} else v->GetAt(v->_stackbase+v->_suspended_target)=_null_;
+	}
+	if(v->_suspended_target != -1) //a constructor has none
+		v->GetAt(v->_stackbase+v->_suspended_target)=wakeupval;
 	if(!v->Execute(_null_,v->_top,-1,-1,ret,raiseerror,throwerror?SQVM::ET_RESUME_THROW_VM : SQVM::ET_RESUME_VM))
 		return SQ_ERROR;
 	if(sq_getvmstate(v) == SQ_VMSTATE_IDLE) {
@@ -1204,13 +1207,14 @@ SQRESULT sq_getdefaultdelegate(HSQUIRRELVM v,SQObjectType t)
 
 SQRESULT sq_next(HSQUIRRELVM v,SQInteger idx)
 {
-	SQObjectPtr o=stack_get(v,idx),&refpos = stack_get(v,-1),realkey,val;
+	SQObjectPtr o=stack_get(v,idx),refpos = stack_get(v,-1),realkey,val;
 	if(type(o) == OT_GENERATOR) {
 		return sq_throwerror(v,_SC("cannot iterate a generator"));
 	}
 	int faketojump;
 	if(!v->FOREACH_OP(o,realkey,val,refpos,0,666,faketojump))
 		return SQ_ERROR;
+	v->GetUp(-1) = refpos;
 	if(faketojump != 666) {
 		v->Push(realkey);
 		v->Push(val);

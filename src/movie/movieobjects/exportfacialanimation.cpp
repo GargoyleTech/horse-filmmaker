@@ -132,7 +132,8 @@ static void ExportSounds( ExportInfo_t &info, CDmElement *pRoot, CDmeClip *pClip
 		CDmeTrackGroup *pTrackGroup = pClip->GetTrackGroup( i );
 		DMETRACKGROUP_FOREACH_CLIP_TYPE_START( CDmeSoundClip, pTrackGroup, pTrack, pSoundClip )
 
-			const char *pGameSoundName = pSoundClip->m_Sound->m_GameSoundName;
+			CDmeSound *pSound = pSoundClip->m_Sound;
+			const char *pGameSoundName = pSound ? pSound->m_GameSoundName.Get() : NULL;
 			if ( !pGameSoundName || !pGameSoundName[0] )
 				continue;
 

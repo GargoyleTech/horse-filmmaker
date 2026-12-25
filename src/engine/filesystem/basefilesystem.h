@@ -1186,8 +1186,9 @@ inline CPackFileHandle::~CPackFileHandle()
 			m_pOwner->m_hPackFileHandleFS = NULL;
 		}
 	}
-	m_pOwner->Release();
+	// The release can delete the owner, and the mutex with it
 	m_pOwner->m_mutex.Unlock();
+	m_pOwner->Release();
 }
 
 inline void CPackFileHandle::SetBufferSize( int nBytes ) 

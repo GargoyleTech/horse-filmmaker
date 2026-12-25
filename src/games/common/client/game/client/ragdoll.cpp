@@ -29,7 +29,7 @@ extern ConVar r_sequence_debug;
 
 CRagdoll::CRagdoll()
 {
-	m_ragdoll.listCount = 0;
+	memset( &m_ragdoll, 0, sizeof(m_ragdoll) );
 	m_vecLastOrigin.Init();
 	m_flLastOriginChangeTime = - 1.0f;
 	m_flAwakeTime = -1.0f;
@@ -73,14 +73,6 @@ BEGIN_SIMPLE_DATADESC( CRagdoll )
 	DEFINE_RAGDOLL_ELEMENT( 21 ),
 	DEFINE_RAGDOLL_ELEMENT( 22 ),
 	DEFINE_RAGDOLL_ELEMENT( 23 ),
-	DEFINE_RAGDOLL_ELEMENT( 24 ),
-	DEFINE_RAGDOLL_ELEMENT( 25 ),
-	DEFINE_RAGDOLL_ELEMENT( 26 ),
-	DEFINE_RAGDOLL_ELEMENT( 27 ),
-	DEFINE_RAGDOLL_ELEMENT( 28 ),
-	DEFINE_RAGDOLL_ELEMENT( 29 ),
-	DEFINE_RAGDOLL_ELEMENT( 30 ),
-	DEFINE_RAGDOLL_ELEMENT( 31 ),
 
 END_DATADESC()
 
@@ -131,7 +123,18 @@ void CRagdoll::Init(
 	params.jointFrictionScale = 1.0;
 	params.allowStretch = false;
 
-	RagdollCreate( m_ragdoll, params, physenv );
+	if ( !RagdollCreate( m_ragdoll, params, physenv ) )
+	{
+		// No solids were made, so CreateRagdoll() will throw this away. RagdollDestroy() does nothing
+		// for an empty ragdoll and would leave the constraint group behind.
+		if ( m_ragdoll.pGroup )
+		{
+			physenv->DestroyConstraintGroup( m_ragdoll.pGroup );
+			m_ragdoll.pGroup = NULL;
+		}
+		return;
+	}
+
 	ent->VPhysicsSetObject( NULL );
 	ent->VPhysicsSetObject( m_ragdoll.list[0].pObject );
 	// Mark the ragdoll as debris.
@@ -157,9 +160,6 @@ void CRagdoll::Init(
 
 	// So traces hit it.
 	ent->AddEFlags( EFL_USE_PARTITION_WHEN_NOT_SOLID );
-
-	if ( !m_ragdoll.listCount )
-		return;
 
 	BuildRagdollBounds( ent );
 

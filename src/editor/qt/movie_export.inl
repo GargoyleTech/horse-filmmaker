@@ -109,8 +109,7 @@ struct ImageSequence {
         if(!commitFile(out,path,overwrite))return QObject::tr("Cannot save %1.\n%2").arg(path,out.errorString());
         out.setAutoRemove(false);return {};
     }
-    // Existing outputs are errors. With found they are collected instead,
-    // for the retail File Exists overwrite question (LayoffMovie 0x2b3100).
+    // Existing outputs error unless `found` collects them for the overwrite prompt.
     QString check(int first,int stop,bool mix,bool depth=false,const ExportCuts &cuts={},QStringList *found=nullptr)const{
         QFileInfo base(prefix);
         if(base.fileName().isEmpty() || !base.absoluteDir().exists())
@@ -187,18 +186,13 @@ struct ImageSequence {
 #include "movie_recovery.inl"
 #include "sequence_queue.inl"
 #include "video_pipe.inl"
-// OnLayoffFirstFrame header values. The export dialog arms the journal around
-// its beginMovie call, so batch renders and other callers never write one.
-// Sample counts follow retail: 1 when the effect is off, -1 for per-camera.
+// Journal header values armed only around beginMovie. Sample count: 1 if off, -1 if per-camera.
 static bool layoffJournalArmed=false;
 static int layoffJournalBlur=1,layoffJournalDof=1;
 // Outputs the user agreed to overwrite (File Exists, LayoffMovie 0x2b3100).
 // Armed like the journal; each one is replaced when its new file is written.
 static QStringList layoffOverwrite;
-// GetSessionShowShotIDOverlay for the next layoff: 0 or 1 from the export
-// dialog, or -1 to read renderSettings showShotIDOverlay from the loaded
-// session (batch renders). The HDR 3 worker receives the editor's value
-// in its request (HdrExport::Request::shotOverlay).
+// Shot ID overlay override: 0/1 from dialog/HDR worker, or -1 to read renderSettings.
 static int layoffShotOverlay=-1;
 static bool sessionShotOverlay(){
     if(s.basis.isEmpty())return false;
@@ -211,11 +205,8 @@ static bool sessionShotOverlay(){
         return f && f->kind==4 && src.number(*f)!=0;
     }catch(const std::exception &){return false;}
 }
-// LayoffFrame (layoffframe.cpp:315-340) paints the shot name at top centre
-// and the global and shot times at the lower corners, in white bold
-// Courier 24, into each eye's layoff buffer before it is written. The
-// labels match the viewport overlay. Float outputs blend toward 1.0, the
-// display white of the extended sRGB buffers.
+// Paint shot name and global/shot times (bold Courier 24) into each eye's buffer.
+// Float outputs blend toward 1.0 (extended sRGB white).
 struct ShotOverlay {
     QImage mask;
     std::vector<unsigned char> bytes;
@@ -286,10 +277,7 @@ struct ShotOverlay {
         return floats.data();
     }
 };
-// CQtMovieLayoffProgress (movielayoffprogress_ctor.cpp 0x14f9d0,
-// movielayoffprogress.cpp 0x14f7a0..0x14f860) and CQPosterLayoffProgress
-// (posterprogress_ctor.cpp 0x157910, posterprogressimage.cpp 0x157510).
-// The detail line above Cancel is an x64 extension (frame, pass, file).
+// Movie and poster layoff progress dialogs with an extra frame/pass/file detail line.
 class LayoffProgress:public QDialog {
     struct Area:public QWidget {
         QImage image;
@@ -357,19 +345,13 @@ public:
     void reject()override{canceled=true;cancelButton->setEnabled(false);}
     bool wasCanceled()const{return canceled;}
     void setDetail(const QString &value){detail->setText(value);}
-    // ConvertPoster_291650 (convertposter_291650.cpp:146-155): before the
-    // PNG or JPEG encode, Cancel is disabled and the status reads "Convert to
-    // png ..." with the lowercase extension. Retail pumps events here; a
-    // synchronous repaint shows it without re-entering the render pump.
+    // Disable Cancel and show "Convert to <ext> ..." via synchronous repaint (avoids re-entering render pump).
     void setConverting(const QString &ext){
         cancelButton->setEnabled(false);
         text->setText(QString("Convert to %1 ...").arg(ext.toLower()));
         text->repaint();cancelButton->repaint();
     }
-    // PosterLayoffStep_2aeee0 (posterlayoffstep_2aeee0.cpp:325-346): Cancel
-    // is disabled under "Writing to file ..." while a tile goes to the TGA,
-    // then re-enabled under "Preparing next tile ...". A pressed Cancel stays
-    // disabled. A synchronous repaint shows the text without event pumping.
+    // Disable Cancel during tile write, then re-enable (unless pressed). Repaint synchronously.
     void setPosterStatus(const QString &value,bool cancelable){
         cancelButton->setEnabled(cancelable && !canceled);
         text->setText(value);
@@ -602,9 +584,7 @@ protected:
     }
 public:
     ExportCuts cuts;
-    // resume is where finishMovie leaves the playhead. Retail LayoffMovie
-    // (layoffposter.cpp:320) saves no prior time and EndLayoff_2b5190 restores
-    // none, so the head stays on the last laid-off frame; submit advances it.
+    // Playhead stays on the last laid-off frame; submit advances it.
     int first,stop,next,resume;
     int pendingReadback=-1;
     QString path;
@@ -656,9 +636,7 @@ public:
         if(pass>1 && pass<total && !tileDone && uiClock.elapsed()<100)return;
         uiClock.restart();
         if(sequence.poster){
-            // total is tiles * per-tile passes; QtRenderStatus supplies the latter.
-            // A value reported before the first tile can still be the viewport's,
-            // so the grid waits for the status that follows the poster's start.
+            // Wait for post-start QtRenderStatus before computing total (earlier values may be viewport's).
             if(!posterSampled){posterSampled=true;refinementPasses=0;}
             if(refinementPasses<1){
                 dialog->setDetail(QObject::tr("%1 x %2    Pass %3 of %4").arg(outputWidth).arg(outputHeight).arg(pass).arg(total));
@@ -668,8 +646,7 @@ public:
             const int count=qMax(1,total/passes);
             if(count!=gridCount){gridCount=count;grid=LayoffProgress::tileGrid(count,outputWidth,outputHeight);}
             dialog->setTiles(grid.width(),grid.height(),qBound(0,pass/passes,count),count);
-            // The x64 canvas writes the whole poster once, after the last
-            // tile; between tiles retail reads "Preparing next tile ...".
+            // Whole poster is written after the last tile; show "Preparing next tile ..." between tiles.
             if(passes>1 && pass%passes==0 && pass>0 && pass<total)dialog->setPosterStatus(QString("Preparing next tile ..."),true);
             dialog->setDetail(QObject::tr("%1 x %2    Pass %3 of %4").arg(outputWidth).arg(outputHeight).arg(pass).arg(total));
         }else{
@@ -916,14 +893,8 @@ public:
         const bool keep=recovery.unjoined();
         int frames=recovery.size();
         if(partner)frames=qMin(frames,partner->recovery.size());
-        // Retail Cancel (movielayoffprogress.cpp:18-24) ends the layoff at once
-        // with no question: EndLayoff_2b5190 runs FinishMovie(true), so the
-        // frames laid off so far become a playable movie at the destination.
-        // Its checkpoints are then discarded, since retail keeps only the movie.
-        // The HDR 3 worker runs unattended (batch) but its cancel is the user's
-        // Cancel in the parent's 'HDR 3 export' dialog, so it finishes the same
-        // way; the parent then shows the in-process 'Export cancelled' message.
-        // Only CLI/automation batch renders keep the old retain/preview path.
+        // Interactive cancel (and HDR 3 worker cancel) finalizes rendered frames into a
+        // playable movie and drops checkpoints. Only CLI/batch keeps the retain/preview path.
         const bool userCancel=cancel && (!batch || HdrExport::worker());
         const bool partial=userCancel && error.isEmpty() && drain.isEmpty() && frames>0;
         // A playable copy with the matching audio range is convenient on
@@ -948,9 +919,7 @@ public:
             }
             append(assembleVideo());
             if(error.isEmpty() && partner)append(partner->assembleVideo());
-            // A confirmed File Exists target is replaced only by the finished
-            // movie: it is moved aside, the new movie is renamed into place,
-            // and the aside copy is deleted only once every eye succeeded.
+            // Move confirmed overwrite target aside until every eye finishes; then delete it.
             QString leftAside,rightAside;
             auto restore=[&](const QString &aside,const QString &file){
                 if(aside.isEmpty())return;
@@ -969,8 +938,7 @@ public:
                 }else{
                     if(!leftAside.isEmpty())QFile::remove(leftAside);
                     if(!rightAside.isEmpty())QFile::remove(rightAside);
-                    // Retail keeps only the movie, so the parts are removed
-                    // after a partial cancel as after a finished export.
+                    // Drop part files after a partial cancel too.
                     if(partial && keep)retainedFolder=QDir::toNativeSeparators(recovery.dir.absolutePath());
                     else discard();
                     return error;
@@ -979,8 +947,7 @@ public:
             restore(leftAside,path);
             if(partner)restore(rightAside,partner->path);
         }
-        // An interactive cancel before any frame was encoded leaves nothing to
-        // resume or play: retail writes no movie, so nothing is kept.
+        // Nothing encoded yet: write no movie and discard checkpoints.
         if(userCancel && error.isEmpty() && drain.isEmpty() && !frames && !keep){
             if(saved)discard();
             return error;
@@ -1071,8 +1038,7 @@ public:
                 if(!err.isEmpty())return err;
             }
         }else{
-            // Retail CopyStereoEye puts left first. LayoffFrame uses
-            // the reverse ordering specifically for single-file TGAs.
+            // Single-file TGAs reverse the stereo eye order.
             int offset=((eye==2) != (sequence.suffix==".tga"))?outputWidth/2:0;
             for(int y=0;y<h;++y){
                 size_t pixel=size_t(y)*outputWidth+offset;

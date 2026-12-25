@@ -298,7 +298,8 @@ static int s_pChannelIndex[MODE_COUNT+1][4] =
 
 static void PSDReadUncompressedChannels( CUtlBuffer &buf, int nChannelsCount, PSDMode_t mode, PSDPalette_t &palette, Bitmap_t &bitmap )
 {
-	unsigned char *pChannelRow = (unsigned char*)stackalloc( bitmap.Width() );
+	CUtlMemory< unsigned char > channelRow( 0, bitmap.Width() );
+	unsigned char *pChannelRow = channelRow.Base();
 	for ( int i=0; i<nChannelsCount; ++i )
 	{
 		int nIndex = s_pChannelIndex[mode][i];
@@ -326,7 +327,8 @@ static void PSDReadUncompressedChannels( CUtlBuffer &buf, int nChannelsCount, PS
 //-----------------------------------------------------------------------------
 static void PSDReadCompressedChannels( CUtlBuffer &buf, int nChannelsCount, PSDMode_t mode, PSDPalette_t &palette, Bitmap_t &bitmap )
 {
-	unsigned char *pChannelRow = (unsigned char*)stackalloc( bitmap.Width() );
+	CUtlMemory< unsigned char > channelRow( 0, bitmap.Width() );
+	unsigned char *pChannelRow = channelRow.Base();
 	for ( int i=0; i<nChannelsCount; ++i )
 	{
 		int nIndex = s_pChannelIndex[mode][i];
@@ -336,22 +338,21 @@ static void PSDReadCompressedChannels( CUtlBuffer &buf, int nChannelsCount, PSDM
 		for( int j=0; j < bitmap.Height(); ++j )
 		{
 			unsigned char *pSrc = pChannelRow;
-			unsigned int nPixelsRemaining = bitmap.Width();
+			int nPixelsRemaining = bitmap.Width();
 			while ( nPixelsRemaining > 0 )
 			{
 				int nCount = buf.GetChar();
 				if ( nCount >= 0 )
 				{
 					// If nCount is between 0 + 7F, it means copy the next nCount+1 bytes directly
-					++nCount;
-					Assert( (unsigned int)nCount <= nPixelsRemaining );
+					// NOTE: No run continues in the next row
+					nCount = MIN( nCount + 1, nPixelsRemaining );
 					buf.Get( pSrc, nCount );
 				}
 				else
 				{
 					// If nCount is between 80 and FF, it means replicate the next byte -Count+1 times
-					nCount = -nCount + 1;
-					Assert( (unsigned int)nCount <= nPixelsRemaining );
+					nCount = MIN( -nCount + 1, nPixelsRemaining );
 					unsigned char nPattern = buf.GetUnsignedChar();
 					memset( pSrc, nPattern, nCount );
 				}
@@ -418,21 +419,29 @@ bool PSDReadFileRGBA8888( CUtlBuffer &buf, Bitmap_t &bitmap )
 
 	int nWidth = BigLong( header.m_nColumns );
 	int nHeight = BigLong( header.m_nRows );
+	if ( nWidth <= 0 || nHeight <= 0 || (int64)nWidth * nHeight > INT_MAX / 4 )
+	{
+		Warning( "Invalid PSD image size %d x %d!\n", nWidth, nHeight );
+		return false;
+	}
 
 	// Skip parts of memory we don't care about
 	int nColorModeSize = BigLong( buf.GetUnsignedInt() );
-	Assert( nColorModeSize % 3 == 0 );
-	unsigned char *pPaletteBits = (unsigned char*)stackalloc( nColorModeSize );
-	PSDPalette_t palette;
-	palette.m_pRed = palette.m_pGreen = palette.m_pBlue = 0;
-	if ( nColorModeSize )
+	if ( nColorModeSize < 0 || nColorModeSize > buf.GetBytesRemaining() )
 	{
-		int nPaletteSize = nColorModeSize / 3;
-		buf.Get( pPaletteBits, nColorModeSize );
-		palette.m_pRed = pPaletteBits;
-		palette.m_pGreen = palette.m_pRed + nPaletteSize;
-		palette.m_pBlue = palette.m_pGreen + nPaletteSize;
+		Warning( "Invalid PSD palette size %d!\n", nColorModeSize );
+		return false;
 	}
+
+	// The padding is for short or missing palettes: the image can use any 8 bit index
+	CUtlMemory< unsigned char > paletteBits( 0, nColorModeSize + 256 );
+	V_memset( paletteBits.Base(), 0, nColorModeSize + 256 );
+	buf.Get( paletteBits.Base(), nColorModeSize );
+	int nPaletteSize = nColorModeSize / 3;
+	PSDPalette_t palette;
+	palette.m_pRed = paletteBits.Base();
+	palette.m_pGreen = palette.m_pRed + nPaletteSize;
+	palette.m_pBlue = palette.m_pGreen + nPaletteSize;
  	int nImageResourcesSize = BigLong( buf.GetUnsignedInt() );
 	buf.SeekGet( CUtlBuffer::SEEK_CURRENT, nImageResourcesSize );
 	int nLayersSize = BigLong( buf.GetUnsignedInt() );
@@ -441,6 +450,11 @@ bool PSDReadFileRGBA8888( CUtlBuffer &buf, Bitmap_t &bitmap )
 	unsigned short nCompressionType = BigShort( buf.GetShort() );
 
 	bitmap.Init( nWidth, nHeight, IMAGE_FORMAT_RGBA8888 );
+	if ( !bitmap.GetBits() )
+	{
+		Warning( "Not enough memory for a PSD image of %d x %d!\n", nWidth, nHeight );
+		return false;
+	}
 
 	bool bSecondPassCMYKA = ( nChannelsCount > 4 && mode == MODE_CMYK );
 	if ( nCompressionType == 0 )

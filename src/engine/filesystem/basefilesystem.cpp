@@ -589,10 +589,7 @@ InitReturnVal_t CBaseFileSystem::Init()
 	if ( nRetVal != INIT_OK )
 		return nRetVal;
 
-	// Every profile: recorded War Paint and models/__sfm_tf2 weapons must replay
-	// in tf_movies, portal2 and hl2 exactly as in tf. TF2 archives are only a
-	// last-chance lookup (tf2_assets.cpp), and the TF Game Mode keys (scripts/,
-	// scenes/, resource/) stay gated on -sfm_tf_profile tf there.
+	// Mount TF2 fallback archives in every profile so recorded War Paint / __sfm_tf2 weapons replay.
 	SfmMountTfInventoryContent();
 
 
@@ -1600,15 +1597,26 @@ bool CZipPackFile::Prepare( int64 fileLen, int64 nFileOfs )
 	else
 	{
 		// scan entire file from expected location for central dir
-		for ( ; offset >= 0; offset-- )
+		const int nBlockSize = 64 * 1024;
+		CUtlMemory<char> block( 0, nBlockSize );
+		int64 nBlockEnd = fileLen;
+		while ( !bCentralDirRecord && nBlockEnd >= (int64)sizeof( rec ) )
 		{
-			ReadFromPack( -1, (void*)&rec, -1, sizeof( rec ), offset );
-			m_swap.SwapFieldsToTargetEndian( &rec );
-			if ( rec.signature == PKID( 5, 6 ) )
+			const int64 nBlockStart = MAX( nBlockEnd - nBlockSize, (int64)0 );
+			const int nBytes = ReadFromPack( -1, block.Base(), -1, (int)( nBlockEnd - nBlockStart ), nBlockStart );
+			for ( int i = nBytes - (int)sizeof( rec ); i >= 0; i-- )
 			{
-				bCentralDirRecord = true;
-				break;
+				memcpy( &rec.signature, block.Base() + i, sizeof( rec.signature ) );
+				if ( rec.signature == PKID( 5, 6 ) )
+				{
+					memcpy( &rec, block.Base() + i, sizeof( rec ) );
+					offset = nBlockStart + i;
+					bCentralDirRecord = true;
+					break;
+				}
 			}
+			// the record can lie across the edge of two blocks
+			nBlockEnd = nBlockStart + sizeof( rec ) - 1;
 		}
 	}
 	Assert( bCentralDirRecord );
@@ -2461,10 +2469,7 @@ void CBaseFileSystem::AddSearchPathInternal( const char *pPath, const char *path
 void CBaseFileSystem::AddSearchPath( const char *pPath, const char *pathID, SearchPathAdd_t addType )
 {
 #ifdef SUPPORT_VPK
-	// SFM: a search path naming a VPK ("<dir>/<name>_dir.vpk" or "<dir>/<name>.vpk") mounts that archive,
-	// as in later Source branches. Half-Life 2 and its episodes ship named VPKs (hl2_misc, ep2_pak...)
-	// that the automatic pak01 scan below never finds. Before this, such a row was taken as a directory
-	// and mounted nothing.
+	// Mount explicit VPK search paths (e.g. HL2's named hl2_misc / ep2_pak archives).
 	int nPathLen = pPath ? V_strlen( pPath ) : 0;
 	if ( nPathLen > 4 && !V_stricmp( pPath + nPathLen - 4, ".vpk" ) )
 	{
@@ -3777,11 +3782,7 @@ FileHandle_t CBaseFileSystem::FindFile(
 
 
 #ifdef SUPPORT_VPK
-//-----------------------------------------------------------------------------
-// Opens "<vpk base>\<file>" (a mounted VPK's FullPathName, a separator, then a path
-// inside it) from that VPK. Returns an empty handle when no mounted VPK prefixes the
-// name or the VPK lacks the file, so the caller falls back to a loose open.
-//-----------------------------------------------------------------------------
+// Opens "<vpk base>\<file>" from a mounted VPK; returns empty handle to fall back to loose open.
 CPackedStoreFileHandle CBaseFileSystem::OpenFromVPKAbsolute( const char *pAbsoluteName )
 {
 	char szName[MAX_PATH];
@@ -6440,10 +6441,10 @@ void CBaseFileSystem::FileSystemWarning( FileWarningLevel_t level, const char *f
     va_end( argptr );
 
 	// Dump to stdio
-	printf( warningtext );
+	printf( "%s", warningtext );
 	if ( m_pfnWarning )
 	{
-		(*m_pfnWarning)( warningtext );
+		(*m_pfnWarning)( "%s", warningtext );
 	}
 	else
 	{

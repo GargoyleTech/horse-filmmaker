@@ -1,11 +1,8 @@
 #pragma once
 #include <QtCore/QDataStream>
 
-// Adjustment files use signed 32-bit counts. Early Qt 6 x64 builds wrote
-// qsizetype instead in four sections. In these sections the outer count
-// ends the record when zero (particle pose counts must be at least two).
-// A zero with remaining bytes is therefore the high word of a wide count.
-// All streams here use QDataStream's default big-endian byte order.
+// Signed 32-bit big-endian counts (QDataStream default). Early Qt 6 x64 builds
+// wrote qsizetype in four sections; a leading zero with bytes remaining is the high word.
 struct AdjustmentCounts {
     bool wide=false;
 

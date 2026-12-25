@@ -19,11 +19,8 @@ static QString activeModDirectory(){
 static QString sessionsDirectory(){
     return QDir(activeModDirectory()).absoluteFilePath("elements/sessions");
 }
-// CreateFunctorAction_69d780 (functor.cpp:99-114) loads a saved override for
-// every functor action. Read the keys the Keyboard Shortcuts page writes
-// (help_extras.inl registerBinding): grouped/ID-only commands use
-// MenuBindings/<id>; the others ActionBindings/Desktop/<label>, then the
-// legacy KeyboardShortcuts/<label>.
+// Load saved shortcut override: MenuBindings/<id>, else
+// ActionBindings/Desktop/<label>, then legacy KeyboardShortcuts/<label>.
 static QKeySequence savedShortcut(QSettings &prefs,const QString &id,const QString &label,
                                   const QKeySequence &fallback,bool byId=false){
     QStringList keys;
@@ -110,17 +107,13 @@ static QString sessionPicker(QWidget *parent,QSettings &prefs,const QString &cap
         saving?QObject::tr("DMX (*.dmx);;All Files (*.*)"):QObject::tr("SFM Session (*.dmx);;All Files (*.*)"),
         "dmx",saving,saving || locate);
 }
-// File > Open (loaddocument_a0dd0.cpp:21-27): the folder of the open session,
-// else GetElementsDirectory_6996c0 (<mod>/elements/sessions).
-// RestoreDialogState (restoredialogstate_6998f0.cpp:45-50) sets it over the
-// restored state, so the folder last browsed in the dialog never wins.
+// Start File > Open in the open session's folder, else <mod>/elements/sessions
+// (overrides restored dialog state).
 static QString openDocumentPicker(QWidget *parent,QSettings &prefs,const QString &caption,const QString &current){
     const QString folder=current.isEmpty()?sessionsDirectory():QFileInfo(current).absolutePath();
     return sessionPicker(parent,prefs,caption,folder,false,"SessionDocument",true);
 }
-// sweep303 #32: the File commands use the retail captions (createmenus_aa9f0.cpp).
-// Keys rebound under the earlier x64 captions keep working. The old key is
-// moved, not copied, so a later Revert on the new caption stays reverted.
+// Move (not copy) bindings from earlier captions so Revert stays reverted.
 static void migrateFileMenuBindings(QSettings &prefs){
     static const char *const renamed[][2]={{"New Session...","New"},{"Open Session...","Open..."},
         {"&Save","Save"},{"Save Session &As...","Save As..."},{"Load Map...","Load Map"},{"Exit","Quit"}};

@@ -55,7 +55,7 @@ struct QtFacialExportState {
                     auto end=stack.FromChildMediaTime(child->GetDuration(),false)-shot->GetStartTime();
                     if(start>=shot->GetDuration() || end<=DMETIME_ZERO)continue;
                     auto sound=CastElement<CDmeSoundClip>(child);
-                    if(sound && sound->m_Sound && !sound->IsMute()){
+                    if(sound && sound->m_Sound.GetElement() && !sound->IsMute()){
                         const char *name=sound->m_Sound->m_GameSoundName;
                         if(name && *name){
                             auto event=CreateElement<CDmElement>(sound->GetName(),DMFILEID_INVALID);

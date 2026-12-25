@@ -403,7 +403,7 @@ void CPropGlassFutbol::Spawn()
 				}
 				else
 				{
-					Warning( "prop_glass_futbol has an invalid spawner set (%s: %s). It will not respawn.\n", pSpawner->GetClassname(), pSpawner->GetDebugName() );
+					Warning( "prop_glass_futbol has an invalid spawner set (%s: %s). It will not respawn.\n", pEnt->GetClassname(), pEnt->GetDebugName() );
 				}
 			}
 

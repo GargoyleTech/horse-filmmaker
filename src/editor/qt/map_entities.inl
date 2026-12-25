@@ -1,7 +1,4 @@
-    // Animation Set Editor > Create Animation Sets for Map Entities. Retail only
-    // materializes a map's models by recording them in Game Mode; this adds the
-    // missing ones at their spawn state through the new-model path, so they
-    // save, edit and undo like inserted models.
+    // Add missing map entity models at their spawn state via the new-model path.
     struct MapModels {
         struct Existing {QString id,path;float pos[3];bool used=false;};
         QVector<Existing> existing;

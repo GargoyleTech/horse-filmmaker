@@ -1,9 +1,5 @@
-    // A picture of one viewport's camera frame at a size of its own, rendered
-    // by the host next to the viewports. Saved images would otherwise have the
-    // resolution of whatever size the panel happens to be. The request goes
-    // out with QtPump and the picture comes back through QtPresent. The
-    // receiver always gets an answer. A null image means there is none, and the
-    // status bar already says why.
+    // Off-panel still render requested on QtPump and delivered via QtPresent.
+    // Always calls back; a null image signals failure (status bar has details).
     struct ViewportStill{
         QSize size;
         QPointer<Viewport> panel;

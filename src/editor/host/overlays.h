@@ -11,13 +11,8 @@ bool PreviewOverlayMaterial(const char *name,int frame,void *context,void(*send)
 // floats per pixel) that follow viewport FX clip geometry so they stay
 // registered with the beauty. Overlay and color effects leave them alone.
 struct MovieFxLayer { float* data; int channels; };
-// Top-down BGR888, no row padding. A camera frame must already contain its
-// rendered image. Returns false for missing or unsupported overlay materials.
-// layers: float depth that accompanies an 8-bit beauty (PNG/TGA + Depth).
-// reference: the frame size that text, placed overlays and grain are laid out
-// for. An interactive viewport passes the render size, so they keep their place
-// and size in the picture at any on-screen size. Null lays them out in output
-// pixels, as exports do.
+// Top-down BGR888, no padding; missing/unsupported overlays warn once and skip.
+// layers: float depth for 8-bit exports. reference: layout size (null = output pixels).
 struct MovieOverlayReference{int width,height;};
 bool RenderMovieOverlay(const SfmMovieFrame& frame, int width, int height, unsigned char* bgr,
                         const MovieFxLayer* layers=nullptr, int layerCount=0, const MovieOverlayReference* reference=nullptr);

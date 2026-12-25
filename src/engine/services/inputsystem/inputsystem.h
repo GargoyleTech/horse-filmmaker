@@ -28,10 +28,6 @@ typedef char xKey_t;
 #include "posix_stubs.h"
 #endif // POSIX
 
-#if defined( _WIN32 ) && defined( USE_SDL )
-#include "appframework/ilaunchermgr.h"
-#endif
-
 #if defined( PLATFORM_POSIX )
 #ifdef PLATFORM_OSX
 #define DWORD DWORD
@@ -52,7 +48,6 @@ typedef char xKey_t;
 #endif // OSX
 #include "posix_stubs.h"
 #endif // POSIX
-#include "appframework/ilaunchermgr.h"
 
 #include "inputsystem/iinputsystem.h"
 #include "tier2/tier2.h"

@@ -34,10 +34,7 @@ static int dag(DmxWriter &out,const QByteArray &name,int child){
     return id;
 }
 static int create(DmxWriter &out,const QSet<QString> &names,QStringList &selected){
-    // AddFilmClipToClipBin: MakeElementNameUnique("clip") over the bin.
-    // The prefix match is case-insensitive; the bare name counts as 1 and a
-    // suffix as its atoi value, so "clip" is followed by "clip2", then by
-    // one past the highest suffix. Gaps are not reused.
+    // Case-insensitive "clip" unique name: bare counts as 1, gaps aren't reused.
     qint64 next=0;
     for(const auto &n:names){
         qint64 index=-1;

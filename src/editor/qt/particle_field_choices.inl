@@ -1,11 +1,5 @@
-    // Editor hints for particle operator fields. The runtime factory catalog
-    // exposes no DMXELEMENT_UNPACK_FIELD_USERDATA strings, so this table is
-    // taken from the retail operator unpack lists (src/particles/*.cpp).
-    // "intchoice particlefield*" fields resolve through
-    // CMovieDoc::GetIntChoiceList (moviedoc.cpp:1188-1260), which lists
-    // CParticleSystemMgr::GetParticleFieldName (s_pParticleFieldNames,
-    // particles.cpp:3825) filtered by ATTRIBUTES_WHICH_ARE_VEC3S_MASK or
-    // ATTRIBUTES_WHICH_ARE_ROTATION.
+    // Operator field hints (runtime factory exposes no USERDATA strings).
+    // "intchoice particlefield*" lists are filtered by vec3 or rotation masks.
     enum ParticleFieldChoice {NoFieldChoice,AnyParticleField,ScalarParticleField,VectorParticleField,RotationParticleField};
     static int particleFieldChoice(const QByteArray &function,const QByteArray &key){
         if(key=="Inherited Field" || key=="field to read" || key=="field to write" || key=="field to init")return AnyParticleField;
@@ -28,8 +22,7 @@
             if(key==entry[1] && !QString::fromUtf8(function).compare(QLatin1String(entry[0]),Qt::CaseInsensitive))return VectorParticleField;
         return ScalarParticleField;
     }
-    // Retail lists only the named fields. A stored value outside the list,
-    // such as the -1 default of "field to read", stays selectable.
+    // Keep stored values outside the named list (e.g. -1) selectable.
     static QVector<QPair<QString,int>> particleFieldChoices(int choice,int current){
         static const char *const names[24]={
             "Position","Life Duration","Position Previous","Radius","Roll","Roll Speed","Color","Alpha",
@@ -61,9 +54,7 @@
             return ParticleModelAsset;
         return NoParticleAsset;
     }
-    // CAttributeVmtPickerPanel "Select .VMT file" stores the asset path
-    // relative to materials with its extension; CAttributeMDLPickerPanel
-    // stores the models/ path from CMDLPickerFrame.
+    // VMT paths are relative to materials/ with extension; MDL paths start with models/.
     QString pickParticleAsset(QWidget *owner,int hint,const QString &current){
         pause();
         if(hint==ParticleMaterialAsset){
@@ -82,8 +73,7 @@
         }
         return {};
     }
-    // "sheetsequencepicker" and "sheetsequencepicker_second" fields
-    // (particles.cpp:373-374, builtin_initializers.cpp:3102-3103, 5437-5438).
+    // "sheetsequencepicker" and "sheetsequencepicker_second" fields.
     enum ParticleSheetHint {NoParticleSheet,ParticleSheetPrimary,ParticleSheetSecond};
     static int particleSheetHint(bool system,const QByteArray &function,const QByteArray &key){
         if(system)return key=="sequence_number"?ParticleSheetPrimary:key=="sequence_number 1"?ParticleSheetSecond:NoParticleSheet;
@@ -115,12 +105,8 @@
         });
         return sheet;
     }
-    // CSheetSequencePanel (sheetsequencepanel.cpp): a 256 px grid with
-    // ceil(sqrt(n)) columns. Each cell loops its sequence at the panel's
-    // preview speed (750 samples a second over 512), numbered at the top
-    // left and outlined white while hovered. With $SEQUENCE_BLEND_MODE 1 the
-    // first view shows alpha and the second colour; a cell without that
-    // channel shows a red x. Releasing the mouse picks the hovered cell.
+    // 256 px grid with ceil(sqrt(n)) cols looping at 750/512 speed.
+    // $SEQUENCE_BLEND_MODE 1 shows alpha in first view and color in second.
     struct ParticleSheetGrid final:QWidget {
         ParticleSheet sheet;
         bool second=false;
@@ -210,8 +196,7 @@
             }
         }
     };
-    // CAttributeSheetSequencePickerPanel: the "seq" ("sq2") menu button opens
-    // the sheet of the definition's material. Returns -1 when nothing is picked.
+    // Opens sheet sequence picker menu; returns -1 if nothing picked.
     int pickParticleSheetSequence(QWidget *owner,QPoint global,const QString &material,bool second){
         QMenu menu(owner);
         int result=-1;
@@ -231,10 +216,7 @@
         menu.exec(global);
         return result;
     }
-    // CAttributeVmtPickerPanel::OnAssetSelected (attributeassetpickerpanel.cpp
-    // :28-56): picking a VMT that has sheet sequences sets "sequence_number"
-    // and "sequence_number 1" to the picker's sequences. The Qt picker has no
-    // sequence stepper, so both take its starting sequence, 0.
+    // Picking a VMT with sheet sequences initializes sequence_number( 1) to 0.
     static bool particleMaterialHasSheet(const QString &material){
         return !loadParticleSheet(material).flags.isEmpty();
     }

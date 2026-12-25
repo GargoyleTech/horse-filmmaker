@@ -92,6 +92,7 @@ const char *statusText()
     case Status::Requesting: return "Loading your TF2 backpack from Steam...";
     case Status::Denied: return "Steam declined inventory access for this account or application.";
     case Status::Failed: return "Unable to load inventory. Try Refresh in a moment.";
+    case Status::NoTicket: return "Steam gave no sign-in ticket. Restart Steam, then reopen SFM.";
     case Status::Ready: return Count() ? "" : "Your backpack is empty.";
     default: return "Inventory closed.";
     }

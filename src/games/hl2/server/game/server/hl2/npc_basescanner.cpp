@@ -885,7 +885,8 @@ void CNPC_BaseScanner::StartSmokeTrail( void )
 
 		m_pSmokeTrail->m_StartColor.Init( 0.5f, 0.5f, 0.5f );
 		m_pSmokeTrail->m_EndColor.Init( 0, 0, 0 );
-		m_pSmokeTrail->SetLifetime( 500.0f );
+		// We keep a raw pointer, so the trail must not remove itself. It goes away with us.
+		m_pSmokeTrail->SetLifetime( -1 );
 		m_pSmokeTrail->FollowEntity( this );
 	}
 }

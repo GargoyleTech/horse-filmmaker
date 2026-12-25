@@ -45,11 +45,8 @@ protected:
     }
     void mousePressEvent(QMouseEvent *e){anchor=e->pos();setCursor(Qt::ClosedHandCursor);}
     void mouseReleaseEvent(QMouseEvent *e){if(!e->buttons())setCursor(Qt::OpenHandCursor);}
-    // CPotteryWheelPanel::OnMousePressed: Shift translates and Ctrl turns the
-    // light whatever the button; otherwise left rotates, middle translates
-    // and right zooms. Modifiers are read on every move, so pressing or
-    // releasing Shift or Ctrl mid-drag switches mode as OnKeyCodePressed and
-    // OnKeyCodeReleased do.
+    // Shift translates, Ctrl turns the light; otherwise left rotates, middle translates, right zooms.
+    // Modifiers are read per move so mid-drag changes switch mode live.
     void mouseMoveEvent(QMouseEvent *e){
         QPoint d=e->pos()-anchor;anchor=e->pos();
         const auto buttons=e->buttons();
@@ -119,11 +116,7 @@ public:
         layout->addWidget(&picture,1);
         auto help=new QLabel(tr("Drag to orbit   /   Middle or Shift+drag to pan   /   Right-drag or wheel to zoom   /   Ctrl+drag to turn the light   /   Double-click to reset"));
         help->setWordWrap(true);layout->addWidget(help);layout->addWidget(&details);
-        // mdlpickerrender.res LockView: CMDLPanel::LookAtMDL keeps the view
-        // when another model is picked. Only the model browser shows it.
-        // CMDLPicker::RefreshRenderSettings reads every toggle on change.
-        // Retail grid: Wireframe, Collision Model, No Ground, Lock View in
-        // the left column; Look At Camera (selected) at the top right.
+        // Left: Wireframe, Collision Model, No Ground, Lock View; right: Look At Camera.
         renderOptions.setObjectName("RenderPage");
         auto toggles=new QGridLayout(&renderOptions);toggles->setContentsMargins(6,2,6,2);toggles->setVerticalSpacing(0);
         const struct {QCheckBox *box;const char *name;QString text;int row,column;} retail[]={
@@ -135,8 +128,7 @@ public:
             toggles->addWidget(entry.box,entry.row,entry.column);
         }
         toggles->setColumnStretch(2,1);lookAtCamera.setChecked(true);
-        // Unticking freezes the eye target at the current camera, as the
-        // retail CDmeMdl keeps its last world-space view target.
+        // Unticking freezes the eye target at the current camera.
         connect(&lookAtCamera,&QCheckBox::toggled,this,[this](bool on){
             if(on)return;
             const auto &v=picture.view;
@@ -169,9 +161,7 @@ public:
             .arg(m.bones.size()).arg(m.flex.size()).arg(m.skins).arg(groups.size()));
     }
     void showRenderOptions(){renderOptions.show();}
-    // CMDLPicker: the preview sits above the views sheet and the Render page
-    // holds only the toggles. The caller adds the returned widget to that
-    // page; the skin and body choices stay under the preview, shorter.
+    // Render page holds only the toggles; skin/body choices stay under the preview.
     QWidget *detachRenderOptions(){
         layout()->removeWidget(&renderOptions);renderOptions.show();
         scroll.setMinimumHeight(60);scroll.setMaximumHeight(120);

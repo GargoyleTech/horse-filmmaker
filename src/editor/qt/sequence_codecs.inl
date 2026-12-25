@@ -163,11 +163,8 @@ template<class Planes> static QString writeExrBody(QTemporaryFile &out,const Pla
     return {};
 }
 
-// Retail layoff journal. CMovieDoc::InitJournalFilename (ifm 0x275cd0) names
-// it <movie base>_<COMPUTERNAME>.txt. OnLayoffFirstFrame (0x2a7700) writes the
-// header and the per-frame branch appends one tab separated row (format at
-// ifm 0x10aedafc). Like retail, each write reopens the file so a crash keeps
-// the rows already written, and write failures never stop the export.
+// Layoff journal: <movie base>_<COMPUTERNAME>.txt with tab-separated frame rows.
+// Reopens on each write so crashes preserve prior rows; write errors are non-fatal.
 struct LayoffJournal {
     QString path;
     QElapsedTimer clock;
@@ -181,8 +178,7 @@ struct LayoffJournal {
         if(GetComputerNameA(machine,&size))name+="_"+QString::fromLocal8Bit(machine,int(size));
         return name+".txt";
     }
-    // blurSteps and dofSamples below 1 print "per-camera settings", as retail
-    // does when the session leaves quality to each camera.
+    // Values < 1 print "per-camera settings".
     void begin(const QString &base,const QString &session,int revision,int w,int h,double fps,bool stereo,
                int blurSteps,int dofSamples){
         active=false;frames=0;
@@ -201,8 +197,7 @@ struct LayoffJournal {
         active=file.write(text.toUtf8())>0;
         clock.start();last=0;
     }
-    // perStep is the depth of field sample count per time step and total the
-    // number of samples for the frame. Retail prints total/perStep as MBlur.
+    // perStep = DoF samples per time step; total/perStep prints as MBlur.
     void frame(int number,const QString &shot,const QString &map,int perStep,int total){
         if(!active)return;
         const qint64 now=clock.elapsed();

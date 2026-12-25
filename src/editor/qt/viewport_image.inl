@@ -1,7 +1,5 @@
-    // The host's picture and the camera's own frame (the gate) inside it. Both
-    // normally match this viewport pixel for pixel. While a resize is pending,
-    // or when the host fell back to the backbuffer size, the picture is scaled
-    // so that its gate covers the gate that belongs here.
+    // Scale image so its camera gate matches this viewport during pending resize
+    // or backbuffer-size fallback.
     QImage frame,edgeFrame;
     ViewFraming framing,edgeFraming;
     bool cropToCamera=true;

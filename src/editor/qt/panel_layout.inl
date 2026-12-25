@@ -9,7 +9,7 @@
         for(auto shell:windows)delete shell;
         while(main->count())delete main->widget(0);
     }
-    // Same Splitters/TabWindow/lookupString hierarchy as the retail INIs.
+    // Splitters/TabWindow/lookupString INI hierarchy.
     void readTree(QSettings &file,QString path,QSplitter *parent,int depth=0){
         if(depth>64)return;
         int count=qBound(0,file.value(path+"size").toInt(),int(PageCount)+MaxExtensions);
@@ -32,8 +32,7 @@
                     int id=page=="Steam Community"?int(Workshop):page=="Keyboard Shortcuts"?int(Options):names.indexOf(page);
                     if(id<0){
                         auto label=file.value(tabs+"Tabs/"+QString::number(j)+"/extensionTitle").toString();
-                        // CQTabbedWindow::RestoreState: retail INIs flag extension
-                        // tabs with extensionEditor and title them "Extension Tab".
+                        // INI extension tabs use extensionEditor flag and default title "Extension Tab".
                         if(label.isEmpty() && file.value(tabs+"Tabs/"+QString::number(j)+"/extensionEditor",false).toBool())
                             label=tr("Extension Tab");
                         if(!label.isEmpty())id=extensionPage(page,label);
@@ -74,8 +73,7 @@
             }
         }
     }
-    // Retail stores window rectangles in thousandths of the primary
-    // available desktop. Keep Qt geometry too for native round trips.
+    // Window rects are stored in thousandths of primary desktop; keep Qt geometry too.
     static QRect desktopBounds(){
         auto screen=QGuiApplication::primaryScreen();
         return screen?screen->availableGeometry():QRect(0,0,1920,1080);
@@ -138,14 +136,8 @@
     void preset(int number){
         QSettings file(stockContentRoot("platform")+QString("/tools/layouts/sfm/layout%1.ini").arg(number),QSettings::IniFormat);
         if(read(file,QString("Layouts_9/%1/").arg(number)))return;
-        // CQSFMController::ApplyDefaultLayout (sfm_controller_r8d.cpp:9-62),
-        // used for slots 6-10 that have no stock layoutN.ini: a vertical root
-        // with a 33/66 top row over a full-width tab type 3 window at 60/40.
-        // Pages go by GetTabType in registration order (cqsfmcontroller/
-        // ctor.cpp:65-84): type 1 Element Viewer, Animation Set Editor; type 2
-        // Primary Viewport (0x105d3960 returns 2), Console; type 3 Timestrip.
-        // AddPage keeps the first page added current. x64: the Secondary
-        // Viewport (also type 2) stays closed; it opens from the View menu.
+        // Default layout for slots 6-10: 33/66 top row over full-width bottom (60/40).
+        // Type 1: Element Viewer, Anim Set Editor; type 2: Primary Viewport, Console; type 3: Timestrip.
         clear();main->setOrientation(Qt::Vertical);
         auto top=splitter(Qt::Horizontal);main->addWidget(top);
         auto g=group(top);attach(g,Elements);attach(g,Sets);g->bar->setCurrentIndex(0);

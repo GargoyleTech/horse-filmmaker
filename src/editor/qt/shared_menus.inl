@@ -1,11 +1,5 @@
-// One definition of the File, Edit (undo and clipboard block) and Help menus,
-// used by the Editor and by SessionHome (the no-document page). This file owns
-// structure: order, captions, command ids, default keys and submenus. Each
-// host owns behavior, through Host::command and a few hooks, so the two menu
-// bars cannot drift apart. Included from editor.cpp before both classes.
-//
-// Windows, View, Playback and Scripts differ too much between the two hosts
-// and stay with each host.
+// Shared File, Edit (undo/clipboard), and Help menu definitions for Editor and SessionHome.
+// Included from editor.cpp before both classes; each host supplies command callbacks.
 namespace SharedMenus {
 
 static QString tr(const char *text){return QObject::tr(text);}
@@ -51,7 +45,6 @@ static const Item exportItems[]={
     {nullptr,nullptr,nullptr},
     {"ExportActiveSequence","Export Sequence to File...",nullptr},
     {"ExportEditedSession","Edited session to new DMX...",nullptr},
-    {"PackageWorkshopFiles","Package Workshop Files...",nullptr},
     {"ExportSound","Sound...",nullptr},
     {"ExportFinalCutProXML","Final Cut Pro XML (Sounds)...",nullptr},
     {"ExportShotList","Shot List...",nullptr},
@@ -122,9 +115,7 @@ static void buildEdit(Host &host,QMenu *edit){
     auto undo=host.command(edit,tr("Undo"),"Undo",QKeySequence::Undo);
     auto redo=host.command(edit,tr("Redo"),"Redo",QKeySequence());
     redo->setShortcuts({QKeySequence("Ctrl+Shift+Z"),QKeySequence("Ctrl+Y")});
-    // Retail still reaches OnUndo/OnRedo for a disabled action and plays the deny
-    // sound. A shortcut takes the same keys only while its action is disabled, so
-    // the two never compete for one key sequence.
+    // Trigger deny sound when Undo/Redo is invoked while disabled.
     for(auto action:{undo,redo}){
         auto deny=new QShortcut(host.window);
         deny->setAutoRepeat(false);

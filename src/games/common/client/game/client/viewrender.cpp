@@ -73,6 +73,10 @@ extern bool SfmClientOwnsVtable(const void *);
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "render_prep.h"
+#include "baseclientrendertargets.h"
+#include "sfm_csm_fit.h"
+#include "sfm_csm_sun.h"
+#include "sfm_csm.h"
 #include "tier0/memdbgon.h"
 
 
@@ -646,7 +650,7 @@ class CShadowDepthView : public CRendering3dView
 {
 	DECLARE_CLASS( CShadowDepthView, CRendering3dView );
 public:
-	CShadowDepthView(CViewRender *pMainView) : CRendering3dView( pMainView ) {}
+	CShadowDepthView(CViewRender *pMainView, bool bCascade = false) : CRendering3dView( pMainView ), m_bCascade( bCascade ) {}
 
 	void Setup( const CViewSetup &shadowViewIn, ITexture *pRenderTarget, ITexture *pDepthTexture );
 	void Draw();
@@ -654,6 +658,7 @@ public:
 private:
 	ITexture *m_pRenderTarget;
 	ITexture *m_pDepthTexture;
+	bool m_bCascade;
 };
 
 //-----------------------------------------------------------------------------
@@ -1818,6 +1823,93 @@ bool CViewRender::UpdateShadowDepthTexture( ITexture *pRenderTarget, ITexture *p
 	return true;
 }
 
+static ConVar sfm_csm( "sfm_csm", "1", FCVAR_NONE, "Render cascaded sun shadows on compatible CS:GO maps (DX11)." );
+static ConVar sfm_csm_debug( "sfm_csm_debug", "0", FCVAR_NONE, "Print CS:GO cascade setup on first use. Higher modes enable shader diagnostics." );
+
+// Allocate alongside the existing shadow targets. Allocating inside a film view
+// would release and restore the device while an export is in flight.
+class CSfmCascadeTargets : public CClientRenderTargetsExtension
+{
+public:
+	void InitClientRenderTargets( IMaterialSystem *, IMaterialSystemHardwareConfig *config ) override
+	{
+		if ( !CommandLine()->FindParm( "-dx11" ) || !config->SupportsShadowDepthTextures() )
+			return;
+
+		const int size = 2048;
+		m_Color.InitRenderTarget( size, size, RT_SIZE_NO_CHANGE, config->GetNullTextureFormat(),
+			MATERIAL_RT_DEPTH_NONE, false, "_rt_SfmCsmDummy" );
+		for ( int i = 0; i < 3; ++i )
+		{
+			char name[32];
+			Q_snprintf( name, sizeof(name), "_rt_SfmCsmDepth%d", i );
+			m_Depth[i].InitRenderTarget( size, size, RT_SIZE_NO_CHANGE, config->GetShadowDepthTextureFormat(),
+				MATERIAL_RT_DEPTH_NONE, false, name );
+		}
+	}
+
+	void ShutdownClientRenderTargets() override
+	{
+		m_Color.Shutdown();
+		for ( int i = 0; i < 3; ++i )
+			m_Depth[i].Shutdown();
+	}
+
+	bool Render( CViewRender *renderer, const CViewSetup &camera )
+	{
+		if ( !sfm_csm.GetBool() || !m_Color.IsValid() || m_Color->IsError() )
+			return false;
+
+		SfmCsmSun sun;
+		if ( !SfmGetCsmSun( sun ) )
+			return false;
+
+		ITexture *depth[3];
+		const int resolution = m_Color->GetActualWidth();
+		for ( int i = 0; i < 3; ++i )
+		{
+			depth[i] = m_Depth[i];
+			if ( !depth[i] || depth[i]->IsError() || depth[i]->GetActualWidth() != resolution ||
+				depth[i]->GetActualHeight() != resolution )
+				return false;
+		}
+
+		SfmCsmCascade cascades[3];
+		if ( !SfmFitCsm( camera, sun.direction, sun.distance, resolution, cascades ) )
+			return false;
+
+		CMatRenderContextPtr ctx( materials );
+		VMatrix matrices[3];
+		for ( int i = 0; i < 3; ++i )
+		{
+			// Same PC slope/constant bias as CCascadeLightManager::RenderViews.
+			ctx->SetShadowDepthBiasFactors( i == 0 ? 1.3f : 2.0f, 0.000025f );
+			CRefPtr<CShadowDepthView> pass = new CShadowDepthView( renderer, true );
+			pass->Setup( cascades[i].view, m_Color, depth[i] );
+			renderer->AddViewToScene( pass );
+			matrices[i] = cascades[i].worldToTexture;
+		}
+		ctx->SetShadowDepthBiasFactors( g_pMaterialSystemHardwareConfig->GetShadowSlopeScaleDepthBias(),
+			g_pMaterialSystemHardwareConfig->GetShadowDepthBias() );
+		SfmBindCsm( ctx, depth, matrices, sun.direction, sun.color, sfm_csm_debug.GetFloat() );
+
+		static bool reported = false;
+		if ( !reported && sfm_csm_debug.GetBool() )
+		{
+			Msg( "SFM CSM: 3 x %d, distance %.1f, sun (%.3f %.3f %.3f), color (%.3f %.3f %.3f)\n",
+				resolution, sun.distance, sun.direction.x, sun.direction.y, sun.direction.z,
+				sun.color.x, sun.color.y, sun.color.z );
+			reported = true;
+		}
+		return true;
+	}
+
+private:
+	CTextureReference m_Color;
+	CTextureReference m_Depth[3];
+};
+static CSfmCascadeTargets s_SfmCascades;
+
 //-----------------------------------------------------------------------------
 // Purpose: Renders world and all entities, etc.
 //-----------------------------------------------------------------------------
@@ -1833,12 +1925,15 @@ void CViewRender::ViewDrawScene( bool bDrew3dSkybox, SkyboxVisibility_t nSkyboxV
 
 	g_pClientShadowMgr->PreRender();
 
+	bool bCsm = false;
 	// Shadowed flashlights supported on ps_2_b and up...
 	if ( ( viewID == VIEW_MAIN ) && ( !view.m_bDrawWorldNormal ) )
 	{
 		// On the 360, we call this even when we don't have shadow depth textures enabled, so that
 		// the flashlight state gets set up properly
-		{ FilmPrep::Timer prepDepth(FilmPrep::ShadowDepth); g_pClientShadowMgr->ComputeShadowDepthTextures( view ); }
+		FilmPrep::Timer prepDepth(FilmPrep::ShadowDepth);
+		g_pClientShadowMgr->ComputeShadowDepthTextures( view );
+		bCsm = s_SfmCascades.Render( this, view );
 	}
 
 	m_BaseDrawFlags = baseDrawFlags;
@@ -1882,6 +1977,11 @@ void CViewRender::ViewDrawScene( bool bDrew3dSkybox, SkyboxVisibility_t nSkyboxV
 	ParticleMgr()->IncrementFrameCode();
 
 	DrawWorldAndEntities( drawSkybox, view, nClearFlags, pCustomVisibility );
+	if ( bCsm )
+	{
+		CMatRenderContextPtr ctx( materials );
+		SfmUnbindCsm( ctx );
+	}
 
 	// Disable fog for the rest of the stuff
 	DisableFog();
@@ -4657,7 +4757,7 @@ static void DrawOpaqueRenderables_DrawBrushModels( CClientRenderablesList::CEntr
 	if ( cl_brushfastpath.GetBool() )
 	{
 		nRemainingBrushes = 0;
-		CUtlVector< ModelRenderSystemData_t > arrBrushRenderables( (ModelRenderSystemData_t *)stackalloc( nBrushEntityCount * sizeof( ModelRenderSystemData_t ) ), nBrushEntityCount );
+		CUtlVector< ModelRenderSystemData_t > arrBrushRenderables( 0, nBrushEntityCount );
 		for ( int i = 0; i < nBrushEntityCount; ++i )
 		{
 			CClientRenderablesList::CEntry *itEntity = pBrushEntities[i];
@@ -4812,9 +4912,11 @@ void CRendering3dView::DrawOpaqueRenderables( IMatRenderContext *pRenderContext,
 
 	// Categorize models by type
 	int nOpaqueRenderableCount = m_pRenderablesList->m_RenderGroupCounts[RENDER_GROUP_OPAQUE];
-	CClientRenderablesList::CEntry** pBrushModels = (CClientRenderablesList::CEntry **)stackalloc( nOpaqueRenderableCount * sizeof( CClientRenderablesList::CEntry* ) );
-	CClientRenderablesList::CEntry** pStaticProps = (CClientRenderablesList::CEntry **)stackalloc( nOpaqueRenderableCount * sizeof( CClientRenderablesList::CEntry* ) );
-	CClientRenderablesList::CEntry** pOtherRenderables = (CClientRenderablesList::CEntry **)stackalloc( nOpaqueRenderableCount * sizeof( CClientRenderablesList::CEntry* ) );
+	CUtlVector< CClientRenderablesList::CEntry* > arrOpaqueEntries;
+	arrOpaqueEntries.SetCount( 3 * nOpaqueRenderableCount );
+	CClientRenderablesList::CEntry** pBrushModels = arrOpaqueEntries.Base();
+	CClientRenderablesList::CEntry** pStaticProps = pBrushModels + nOpaqueRenderableCount;
+	CClientRenderablesList::CEntry** pOtherRenderables = pStaticProps + nOpaqueRenderableCount;
 	CClientRenderablesList::CEntry *pOpaqueList = m_pRenderablesList->m_RenderGroups[RENDER_GROUP_OPAQUE];
 	
 	int nBrushCount = 0;
@@ -4850,8 +4952,8 @@ void CRendering3dView::DrawOpaqueRenderables( IMatRenderContext *pRenderContext,
 		//
 		// Sort everything that's not a static prop
 		//
-		CUtlVector< CClientRenderablesList::CEntry* > arrRenderEntsNpcsFirst( (CClientRenderablesList::CEntry **)stackalloc( nOtherCount * sizeof( CClientRenderablesList::CEntry ) ), nOtherCount );
-		CUtlVector< ModelRenderSystemData_t > arrModelRenderables( (ModelRenderSystemData_t *)stackalloc( ( nOtherCount + nStaticCount ) * sizeof( ModelRenderSystemData_t ) ), nOtherCount + nStaticCount );
+		CUtlVector< CClientRenderablesList::CEntry* > arrRenderEntsNpcsFirst;
+		CUtlVector< ModelRenderSystemData_t > arrModelRenderables( 0, nOtherCount + nStaticCount );
 
 		// Queue up RENDER_GROUP_OPAQUE_ENTITY entities to be rendered later.
 		CClientRenderablesList::CEntry *itEntity;
@@ -5332,11 +5434,17 @@ void CRendering3dView::DrawTranslucentRenderables( bool bInSkybox, bool bShadowD
 		CClientRenderablesList::CEntry *pEntities = m_pRenderablesList->m_RenderGroups[RENDER_GROUP_TRANSLUCENT];
 		int iCurTranslucentEntity = nTranslucentRenderableCount - 1;
 
-		int *pFastPathIndex = (int*)stackalloc( nTranslucentRenderableCount * sizeof( int ) );
-		CUtlVector< ModelRenderSystemData_t > fastPathData( (ModelRenderSystemData_t *)stackalloc( nTranslucentRenderableCount * sizeof( ModelRenderSystemData_t ) ), nTranslucentRenderableCount );
-		TranslucentInstanceRenderData_t *pRenderData = (TranslucentInstanceRenderData_t*)stackalloc( nTranslucentRenderableCount * sizeof( TranslucentInstanceRenderData_t ) );
+		CUtlVector< int > fastPathIndex;
+		fastPathIndex.SetCount( nTranslucentRenderableCount );
+		int *pFastPathIndex = fastPathIndex.Base();
+		CUtlVector< ModelRenderSystemData_t > fastPathData( 0, nTranslucentRenderableCount );
+		CUtlVector< TranslucentInstanceRenderData_t > renderDataList;
+		renderDataList.SetCount( nTranslucentRenderableCount );
+		TranslucentInstanceRenderData_t *pRenderData = renderDataList.Base();
+		CUtlVector< DataCacheHandle_t > colorMeshHandles;
+		colorMeshHandles.SetCount( nTranslucentRenderableCount );
 		TranslucentTempData_t tempData;
-		tempData.m_pColorMeshHandles = ( DataCacheHandle_t * )stackalloc( nTranslucentRenderableCount * sizeof( DataCacheHandle_t ) );
+		tempData.m_pColorMeshHandles = colorMeshHandles.Base();
 		bool bDoFastPath = cl_tlucfastpath.GetBool();
 		bool bColorizeFastPath = cl_colorfastpath.GetBool();
 		IMaterial *pFastPathColorMaterial = g_pModelRenderSystem->GetFastPathColorMaterial();
@@ -5423,7 +5531,10 @@ void CRendering3dView::DrawTranslucentRenderables( bool bInSkybox, bool bShadowD
 						TranslucentInstanceRenderData_t &renderData = pRenderData[ pFastPathIndex[iCurTranslucentEntity] ]; 
 
 						int nDrawFlags = pEntities[iCurTranslucentEntity].m_TwoPass ? STUDIORENDER_DRAW_TRANSLUCENT_ONLY : STUDIORENDER_DRAW_ENTIRE_MODEL;
-						g_pStudioRender->DrawModelArray( *renderData.m_pModelInfo, 1, renderData.m_pInstanceData, sizeof(StudioArrayInstanceData_t), nDrawFlags );
+						if ( renderData.m_pModelInfo ) // NULL if the model's vtx or vvd failed to load
+						{
+							g_pStudioRender->DrawModelArray( *renderData.m_pModelInfo, 1, renderData.m_pInstanceData, sizeof(StudioArrayInstanceData_t), nDrawFlags );
+						}
 						g_pStudioRender->ForcedMaterialOverride( NULL );
 					}
 					else
@@ -5465,7 +5576,10 @@ void CRendering3dView::DrawTranslucentRenderables( bool bInSkybox, bool bShadowD
 						}
 						TranslucentInstanceRenderData_t &renderData = pRenderData[ pFastPathIndex[iCurTranslucentEntity] ]; 
 						int nDrawFlags = pEntities[iCurTranslucentEntity].m_TwoPass ? STUDIORENDER_DRAW_TRANSLUCENT_ONLY : STUDIORENDER_DRAW_ENTIRE_MODEL;
-						g_pStudioRender->DrawModelArray( *renderData.m_pModelInfo, 1, renderData.m_pInstanceData, sizeof(StudioArrayInstanceData_t), nDrawFlags );
+						if ( renderData.m_pModelInfo ) // NULL if the model's vtx or vvd failed to load
+						{
+							g_pStudioRender->DrawModelArray( *renderData.m_pModelInfo, 1, renderData.m_pInstanceData, sizeof(StudioArrayInstanceData_t), nDrawFlags );
+						}
 						g_pStudioRender->ForcedMaterialOverride( NULL );
 					}
 					else
@@ -5913,7 +6027,12 @@ void CShadowDepthView::Draw()
 
 	// Start view
 	unsigned int visFlags;
-	m_pMainView->SetupVis( (*this), visFlags );  // @MULTICORE (toml 8/9/2006): Portal problem, not sending custom vis down
+	// The directional light camera is often outside the BSP or in solid.
+	// Its PVS must not hide casters upstream of the visible receiver.
+	if ( m_bCascade )
+		render->ViewSetupVisEx( true, 1, &origin, visFlags );
+	else
+		m_pMainView->SetupVis( (*this), visFlags );
 
 	CMatRenderContextPtr pRenderContext( materials );
 
@@ -5936,7 +6055,7 @@ void CShadowDepthView::Draw()
 
 	bool bFlashlightStaticGeoCacheValid = false;
 
-	BuildWorldRenderLists( true, -1, true, true ); // @MULTICORE (toml 8/9/2006): Portal problem, not sending custom vis down
+	BuildWorldRenderLists( true, -1, !m_bCascade, true );
 	BuildRenderableRenderLists( CurrentViewID(), false, bFlashlightStaticGeoCacheValid );
 
 	engine->Sound_ExtraUpdate();	// Make sure sound doesn't stutter
@@ -6335,7 +6454,7 @@ void CBaseWorldView::DrawExecute( float waterHeight, view_id_t viewID, float wat
 ;
 	}
 
-	CUtlVector< CClientRenderablesList::CEntry * > arrFastClippedOpaqueRenderables( (CClientRenderablesList::CEntry **)stackalloc( m_pRenderablesList->m_RenderGroupCounts[RENDER_GROUP_OPAQUE] * sizeof( CClientRenderablesList::CEntry * ) ), m_pRenderablesList->m_RenderGroupCounts[RENDER_GROUP_OPAQUE] );
+	CUtlVector< CClientRenderablesList::CEntry * > arrFastClippedOpaqueRenderables;
 	CUtlVector< CClientRenderablesList::CEntry * > *pArrFastClippedOpaqueRenderables = (r_deferopaquefastclipped.GetBool() && !m_bDrawWorldNormal && r_entityclips.GetBool() && materials->UsingFastClipping()) ? &arrFastClippedOpaqueRenderables : NULL;
 	
 	void (*pFilmOpaque)(void *, int) = NULL;

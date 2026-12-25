@@ -571,6 +571,7 @@ struct AsyncCaptionData_t
 		data->m_nFileIndex = params.fileindex;
 		data->m_nBlockSize = params.blocksize;
 		data->m_pBlockData = new byte[ data->m_nBlockSize ];
+		Q_memset( data->m_pBlockData, 0, data->m_nBlockSize );	// stays empty if the file ends early
 		return data;
 	}
 
@@ -1386,6 +1387,9 @@ void CHudCloseCaption::Reset( void )
 	}
 }
 
+// Size of the buffers SplitCommand fills. A longer command or argument list is cut off.
+#define MAX_CAPTION_COMMAND_CHARACTERS	256
+
 bool CHudCloseCaption::SplitCommand( wchar_t const **ppIn, wchar_t *cmd, wchar_t *args ) const
 {
 	const wchar_t *in = *ppIn;
@@ -1403,26 +1407,31 @@ bool CHudCloseCaption::SplitCommand( wchar_t const **ppIn, wchar_t *cmd, wchar_t
 	in++;
 	while ( *in != L'\0' && *in != L':' && *in != L'>' && !V_isspace( *in ) )
 	{
-		*out++ = *in++;
+		if ( out < cmd + MAX_CAPTION_COMMAND_CHARACTERS - 1 )
+			*out++ = *in;
+		in++;
 	}
 	*out = L'\0';
 
-	if ( *in != L':' )
+	if ( *in == L':' )
 	{
-		*ppIn += ( in - oldin );
-		return true;
+		in++;
+		out = args;
+		while ( *in != L'\0' && *in != L'>' )
+		{
+			if ( out < args + MAX_CAPTION_COMMAND_CHARACTERS - 1 )
+				*out++ = *in;
+			in++;
+		}
+		*out = L'\0';
 	}
-
-	in++;
-	out = args;
-	while ( *in != L'\0' && *in != L'>' )
-	{
-		*out++ = *in++;
-	}
-	*out = L'\0';
 
 	//if ( *in == L'>' )
 	//	in++;
+
+	// Callers step over the character we stop at, which must not be the end of the stream
+	if ( *in == L'\0' )
+		in--;
 
 	*ppIn += ( in - oldin );
 	return true;
@@ -1441,8 +1450,8 @@ bool CHudCloseCaption::GetFloatCommandValue( const wchar_t *stream, const wchar_
 	
 	for ( ; curpos && *curpos != L'\0'; ++curpos )
 	{
-		wchar_t cmd[ 256 ];
-		wchar_t args[ 256 ];
+		wchar_t cmd[ MAX_CAPTION_COMMAND_CHARACTERS ];
+		wchar_t args[ MAX_CAPTION_COMMAND_CHARACTERS ];
 
 		if ( SplitCommand( &curpos, cmd, args ) )
 		{
@@ -1465,8 +1474,8 @@ bool CHudCloseCaption::StreamHasCommand( const wchar_t *stream, const wchar_t *f
 	
 	for ( ; curpos && *curpos != L'\0'; ++curpos )
 	{
-		wchar_t cmd[ 256 ];
-		wchar_t args[ 256 ];
+		wchar_t cmd[ MAX_CAPTION_COMMAND_CHARACTERS ];
+		wchar_t args[ MAX_CAPTION_COMMAND_CHARACTERS ];
 
 		if ( SplitCommand( &curpos, cmd, args ) )
 		{
@@ -1504,8 +1513,8 @@ bool CHudCloseCaption::StreamHasCommand( const wchar_t *stream, const wchar_t *s
 {
 	for ( const wchar_t *curpos = stream; curpos && *curpos != L'\0'; ++curpos )
 	{
-		wchar_t cmd[ 256 ];
-		wchar_t args[ 256 ];
+		wchar_t cmd[ MAX_CAPTION_COMMAND_CHARACTERS ];
+		wchar_t args[ MAX_CAPTION_COMMAND_CHARACTERS ];
 
 		if ( SplitCommand( &curpos, cmd, args ) )
 		{
@@ -1593,8 +1602,8 @@ void CHudCloseCaption::Process( const wchar_t *stream, float duration, bool from
 
 	for ( const wchar_t *curpos = stream; curpos && *curpos != L'\0'; ++curpos )
 	{
-		wchar_t cmd[ 256 ];
-		wchar_t args[ 256 ];
+		wchar_t cmd[ MAX_CAPTION_COMMAND_CHARACTERS ];
+		wchar_t args[ MAX_CAPTION_COMMAND_CHARACTERS ];
 
 		const wchar_t *prevpos = curpos;
 
@@ -1793,11 +1802,16 @@ void CHudCloseCaption::ComputeStreamWork( int available_width, CCloseCaptionItem
 
 	for ( ; curpos && *curpos != L'\0'; ++curpos )
 	{
-		wchar_t cmd[ 256 ];
-		wchar_t args[ 256 ];
+		wchar_t cmd[ MAX_CAPTION_COMMAND_CHARACTERS ];
+		wchar_t args[ MAX_CAPTION_COMMAND_CHARACTERS ];
 
 		if ( SplitCommand( &curpos, cmd, args ) )
 		{
+			// Can't roll back across a command: its characters are not in the output, and it may have
+			// started a new work unit
+			most_recent_space = NULL;
+			most_recent_space_w = -1;
+
 			if ( !wcscmp( cmd, L"cr" ) )
 			{
 				params.newline = true;
@@ -2074,8 +2088,8 @@ bool CHudCloseCaption::GetNoRepeatValue( const wchar_t *caption, float &retval )
 	
 	for ( ; curpos && *curpos != L'\0'; ++curpos )
 	{
-		wchar_t cmd[ 256 ];
-		wchar_t args[ 256 ];
+		wchar_t cmd[ MAX_CAPTION_COMMAND_CHARACTERS ];
+		wchar_t args[ MAX_CAPTION_COMMAND_CHARACTERS ];
 
 		if ( SplitCommand( &curpos, cmd, args ) )
 		{
@@ -2173,9 +2187,13 @@ public:
 			if ( entry.blockNum != nBlockNum )
 				continue;
 
-			const wchar_t *pIn = ( const wchar_t *)&pData->m_pBlockData[ entry.offset ];
-			caption->stream = new wchar_t[ entry.length >> 1 ];
-			memcpy( (void *)caption->stream, pIn, entry.length );
+			// These numbers come from the file: stay inside the block
+			const int nStart = MIN( (int)entry.offset, pData->m_nBlockSize );
+			const int nChars = MIN( (int)entry.length, pData->m_nBlockSize - nStart ) / (int)sizeof( wchar_t );
+			wchar_t *pStream = new wchar_t[ nChars + 1 ];
+			memcpy( pStream, pData->m_pBlockData + nStart, nChars * sizeof( wchar_t ) );
+			pStream[ nChars ] = L'\0';
+			caption->stream = pStream;
 		}
 	}
 
@@ -2254,6 +2272,8 @@ public:
 		int fileindex = RandomInt( 0, dc - 1 );
 
 		int c = directories[ fileindex ].m_CaptionDirectory.Count();
+		if ( c == 0 )
+			return;
 		int idx = RandomInt( 0, c - 1 );
 
 		caption_t *caption = new caption_t;
@@ -2520,7 +2540,7 @@ void CHudCloseCaption::ProcessCaptionDirect( const char *tokenname, float durati
 
 void CHudCloseCaption::PlayRandomCaption()
 {
-	if ( !closecaption.GetBool() )
+	if ( !closecaption.GetBool() || m_AsyncCaptions.Count() == 0 )
 		return;
 	CAsyncCaption *async = new CAsyncCaption;
 	async->SetIsStream( false );
@@ -3117,8 +3137,11 @@ void CHudCloseCaption::FindSound( char const *pchANSI )
 			}
 
 			// Now we have the data
-			const ucs2 *pIn = ( const ucs2 *)&block[ lu.offset ];
-			Q_memcpy( (void *)stream, pIn, MIN( lu.length, sizeof( stream ) ) );
+			const int nStart = MIN( (int)lu.offset, data.m_Header.blocksize );
+			int nChars = MIN( (int)lu.length, data.m_Header.blocksize - nStart ) / (int)sizeof( ucs2 );
+			nChars = MIN( nChars, (int)ARRAYSIZE( stream ) - 1 );
+			Q_memcpy( stream, block + nStart, nChars * sizeof( ucs2 ) );
+			stream[ nChars ] = 0;
 
 			// Now search for search text
 			V_UCS2ToUTF8( stream, streamANSI, sizeof( streamANSI ) );

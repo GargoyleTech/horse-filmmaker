@@ -1,9 +1,6 @@
-"""Custom C++/Qt6 portable SFM Launcher CLI and launch-plan verification.
+"""C++/Qt6 portable SFM Launcher CLI and launch-plan tests.
 
-Base-game availability is checked against fake Steam trees: SFM_STEAM_ROOT makes the launcher read
-only that root (its steamapps/libraryfolders.vdf and appmanifest_<id>.acf files), never the
-machine's real Steam registry entries, and the SFM_*_CONTENT overrides are cleared unless a test
-sets them.
+Uses fake Steam trees via SFM_STEAM_ROOT with SFM_*_CONTENT overrides cleared by default.
 """
 from __future__ import annotations
 
@@ -16,6 +13,7 @@ import subprocess
 import tempfile
 import unittest
 
+import sandbox
 from sfm_game import DIST, ROOT
 
 LAUNCHER = DIST / "SFM Launcher.exe"
@@ -118,17 +116,13 @@ def search_rows(text: str) -> list[tuple[str, str]]:
 
 
 class TestLauncher(unittest.TestCase):
+    private_dist = True  # tests/run.py: writes settings and gameinfo.txt, opens windows
+
     @classmethod
     def setUpClass(cls):
-        # Saved user settings (e.g. ForceNoSteam=true) must not affect default-plan checks.
+        if not os.environ.get(sandbox.MARK):
+            raise RuntimeError("These tests write the launcher's settings: run this file or tests/run.py")
         cls._ini = LAUNCHER.parent / "sfm_launcher.ini"
-        cls._ini_bak = cls._ini.with_suffix(".ini.testbak")
-        cls._moved = False
-        if cls._ini.exists():
-            if cls._ini_bak.exists():
-                cls._ini_bak.unlink()
-            cls._ini.rename(cls._ini_bak)
-            cls._moved = True
         # Every game installed: TF2 and Half-Life 2 in a second, non-ASCII library.
         cls._tmp = Path(tempfile.mkdtemp(prefix="sfm_launcher_test_"))
         cls.steam = FakeSteam(cls._tmp / "full")
@@ -142,10 +136,6 @@ class TestLauncher(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls._tmp, ignore_errors=True)
-        if cls._moved:
-            if cls._ini.exists():
-                cls._ini.unlink()
-            cls._ini_bak.rename(cls._ini)
 
     def tearDown(self):
         self._ini.unlink(missing_ok=True)
@@ -701,4 +691,5 @@ class TestLauncher(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    sandbox.ensure()
     unittest.main()

@@ -68,9 +68,9 @@ protected:
 	int m_nDelimiterLength;
 	int m_nCount;
 	int m_nMaxConversionLength;
-	// SFM: 255-entry tables (stock CUtlCharConversion ctor 0x97d550 memsets 0x7f8 bytes)
-	char m_pList[255];
-	ConversionInfo_t m_pReplacements[255];
+	// Indexed by unsigned char, so 0xFF needs a slot too
+	char m_pList[256];
+	ConversionInfo_t m_pReplacements[256];
 };
 
 #define BEGIN_CHAR_CONVERSION( _name, _delimiter, _escapeChar )	\

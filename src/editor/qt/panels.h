@@ -1,10 +1,5 @@
 #include "tree_indicators.inl"
-// CQTabbedToolButton::event (toolbutton.cpp:61-77) builds the tooltip on
-// hover: the button's fixed tip plus " (<shortcut>)" of its first action in
-// PortableText, so rebinding a key updates every tool button. A non-empty
-// base replaces toolTip(), which setDefaultAction rewrites from the action.
-// The optional "toolTipExtra" property (on the button or its action) holds x64
-// notes shown after the shortcut.
+// Builds hover tooltip from base tip + action shortcut (PortableText) + optional toolTipExtra property.
 class RetailToolTip final : public QObject {
     QString base;
     QPointer<QAction> action;
@@ -32,8 +27,7 @@ public:
 class AnimationTree : public QTreeWidget {
     Q_OBJECT
 public:
-    // Retail lock targets are transform, pos and rot rows (types 4, 5, 9).
-    // An individual axis is still a script selection, never a lock target.
+    // Lock targets are transform/pos/rot rows (types 4, 5, 9), never individual axes.
     static int lockParts(QTreeWidgetItem *item){
         if(!item)return 0;
         auto bits=item->data(0,ComponentRole);
@@ -48,14 +42,8 @@ public:
                       "QTreeWidget#QAnimationSetControlTree::item { border-bottom:1px solid rgb(38,38,39); }"
                       "QTreeWidget#QAnimationSetControlTree::item:selected { background-color:rgb(79,82,89); }");
         setColumnCount(4);
-        // The stock model keeps the text in logical column 0 and the lock,
-        // visible and selectable flags in 1-3, but SetController (0x837b0,
-        // moveSection at 0x1008387d) moves section 0 to visual position 3.
-        // The indicators are drawn left of the name, which fills the rest.
-        // Logical indices stay the same for clicks, drops and the delegate.
-        // Retail setResizeMode(0,ResizeToContents) with the last (name)
-        // section stretched: fitNameColumn keeps the name at least as wide
-        // as the viewport and lets long or deeply nested names scroll.
+        // Logical col 0 is text, cols 1-3 are lock/visible/selectable; visually move name to position 3.
+        // fitNameColumn keeps name at least viewport width while allowing long names to scroll.
         header()->setStretchLastSection(false);
         header()->setMinimumSectionSize(18);
         header()->setSectionResizeMode(0,QHeaderView::Fixed);
@@ -69,14 +57,10 @@ public:
         setSelectionBehavior(QAbstractItemView::SelectRows);
         setSelectionMode(QAbstractItemView::ExtendedSelection);
         setDragDropMode(QAbstractItemView::DragDrop);
-        // Retail drags run as Qt::LinkAction (animation_set_control_tree.cpp:52).
         setDefaultDropAction(Qt::LinkAction);setDropIndicatorShown(false);
-        // Retail never sets autoExpandDelay (-1): drags never open branches.
+        // -1 disables auto-expanding branches on drag.
         setAutoExpandDelay(-1);
-        // CQAnimationSetControlTree ctor: setFocusPolicy(Qt::NoFocus). A click
-        // focuses the StrongFocus Animation Set Editor panel instead (the
-        // editor makes it this tree's focus proxy), so arrow keys and letters
-        // never move or search the control selection.
+        // NoFocus so clicks focus the Anim Set Editor instead of moving tree selection on keys.
         setFocusPolicy(Qt::NoFocus);
         connect(this,&QTreeView::expanded,this,[this]{fitNameColumn();});
         connect(this,&QTreeView::collapsed,this,[this]{fitNameColumn();});
@@ -108,18 +92,14 @@ public:
         scrollTo(indexFromItem(row,0),hint);
     }
     void scrollTo(const QModelIndex &index,ScrollHint hint=EnsureVisible)override{
-        // Qt scrolls the oversized name column all the way to its left
-        // edge on keyboard / viewport picks, losing the indicator columns.
-        // Keep the user's horizontal offset and only reveal the row.
+        // Preserve horizontal scroll so picks don't jump past the indicator columns.
         int x=horizontalScrollBar()->value();
         QTreeWidget::scrollTo(index,hint);
         horizontalScrollBar()->setValue(x);
     }
     void setVisibleColumnVisible(bool visible){setColumnHidden(2,!visible);fitNameColumn();}
     void setSelectableColumnVisible(bool visible){setColumnHidden(3,!visible);fitNameColumn();}
-    // ResizeToContents for the name column, never narrower than the space
-    // left of the indicators, so the header length exceeds the viewport
-    // (and the horizontal scroll bar appears) only for long names.
+    // Keep name column at least as wide as remaining viewport space, growing for long names.
     void fitNameColumn(){
         if(fittingName || isColumnHidden(0))return;
         fittingName=true;
@@ -181,10 +161,7 @@ private:
     QRect dropLine;
     QPersistentModelIndex dragRow;
 public:
-    // The last hierarchy drop for the queued setsReordered slot (0x84110
-    // pParent / pInsertBefore): an explicit new parent (a drop into a group
-    // row), the DAG to insert before, or the row whose parent receives an
-    // append. All empty: append to the scene.
+    // Last hierarchy drop target for queued setsReordered slot; all empty appends to scene.
     QString dropParent,dropBefore,dropAfter;
 private:
     bool updateLocks(QTreeWidgetItem *row){
@@ -220,8 +197,7 @@ private:
         auto p=reinterpret_cast<const unsigned char*>(field.value.constData());
         return QColor(p[0],p[1],p[2],p[3]);
     }
-    // A real DmeControlGroup owns its own switch. A scene folder instead
-    // summarizes the first group reached in each child branch (0x8e260).
+    // Real DmeControlGroup owns its switch; scene folder summarizes first group per child branch.
     int updateGroups(QTreeWidgetItem *row,const SceneTree::Graph &graph,int set,QString path,bool enabled,QColor controls=QColor(200,200,200)){
         int state=0;
         auto object=row->data(0,SceneTree::TargetRole).toString();
@@ -309,8 +285,7 @@ protected:
         QTreeWidget::selectionChanged(selected,removed);
         if(!indicators)return;
         indicators->ancestors.clear();
-        // QtGui owns allocated QModelIndex entries in selectedRows(). The
-        // x64 host uses tier0 delete. Cross the DLL boundary with pointers.
+        // Cross DLL boundary with pointers (QtGui allocates selectedRows(), host uses tier0 delete).
         QSet<QTreeWidgetItem*> parents;
         for(auto item:selectedItems())
             for(auto p=item->parent();p;p=p->parent())parents.insert(p);
@@ -321,10 +296,7 @@ protected:
         if(event && event->type()==QEvent::MouseMove)return QItemSelectionModel::NoUpdate;
         return QTreeWidget::selectionCommand(index,event);
     }
-    // A selected branch implicitly includes its descendants. Ctrl-click
-    // on a highlighted child removes that subtree while keeping adjacent
-    // branches selected. Use real tree selections so procedural presets
-    // and the graph operate on the same rows as the control bank.
+    // Selected branch implicitly includes descendants; Ctrl-click removes that subtree.
     bool subtractBranch(QTreeWidgetItem *item){
         if(!item || indicators->selectionState(indexFromItem(item,0))!=2)return false;
         auto root=item;
@@ -424,9 +396,7 @@ protected:
         // Unk_83a20: the drag image is the pressed element's name label.
         drag.setPixmap(dragLabelPixmap(item->text(0),1));
         dragRow=QPersistentModelIndex(indexFromItem(item,0));
-        // Retail pDrag->exec(Qt::LinkAction). Move marks tree reorders
-        // (0x84110 setDropAction(MoveAction)); Copy stays allowed for the
-        // viewport, element viewer and storyboard targets that ask for it.
+        // Move marks tree reorders; Copy stays allowed for viewport/viewer/storyboard drops.
         drag.exec(Qt::LinkAction|Qt::MoveAction|Qt::CopyAction,Qt::LinkAction);
         dragRow=QPersistentModelIndex();clearDropLine();
     }
@@ -449,14 +419,8 @@ protected:
         for(auto p=row?row->parent():nullptr;p;p=p->parent())if(!objectOf(p).isEmpty())return objectOf(p);
         return QString();
     }
-    // 0x84110 splits a set row into quarters: the top quarter inserts
-    // before it, the bottom quarter after it, and the middle half keeps
-    // the lock drop. In the scene hierarchy the middle of a group (DAG)
-    // row drops into it, a group dragged onto a set's middle goes before
-    // it (upper) or to the end of its parent (lower), the bottom quarter
-    // goes before the first child row shown below or after the row, and
-    // rows under other parents are targets too (Reparent Animationsets).
-    // Empty space below the rows moves to the end (the scene, nested).
+    // Top/bottom quarters insert before/after; middle half locks (or drops into a DAG group).
+    // Empty space below rows appends to the scene root.
     bool reorderTarget(QDropEvent *e,QTreeWidgetItem *&target,bool &below,QRect &line){
         auto id=setRow(e);
         auto dragged=dragRow.isValid()?itemFromIndex(dragRow):nullptr;
@@ -467,9 +431,7 @@ protected:
         auto place=[&](const QRect &mark){
             line=mark;dropParent=parent;dropBefore=before;dropAfter=after;return true;
         };
-        // A row in a virtual container (Recorded models, Particle Systems:
-        // every nested row of the flat list) only reorders among its
-        // siblings, as before hierarchy drops.
+        // Virtual containers (Recorded models, Particle Systems) only reorder among siblings.
         auto boxed=[](QTreeWidgetItem *row){return row && row->parent() && objectOf(row->parent()).isEmpty();};
         target=itemAt(pos);
         if(!target){
@@ -520,9 +482,7 @@ protected:
         rect=visualItemRect(end);
         return place(QRect(0,rect.bottom()-1,width,2));
     }
-    // CQAnimationSetControlTree::paintEvent outlines m_pressedRect with a
-    // 2 pixel HighlightedText pen over a 50-alpha fill of the same color:
-    // a thin insert line for reorders, the whole target cell for locks.
+    // Outlines dropRect: thin insert line for reorders, full target cell for locks.
     void paintEvent(QPaintEvent *e)override{
         QTreeWidget::paintEvent(e);
         if(dropLine.isNull())return;
@@ -532,8 +492,7 @@ protected:
         color.setAlpha(50);p.setBrush(color);
         p.drawRect(dropLine);
     }
-    // QTreeModel forwards supportedDropActions to the view; the base Copy|Move
-    // would make canDrop reject the retail default LinkAction drag-enter.
+    // Allow LinkAction drag-enter alongside base Copy|Move.
     Qt::DropActions supportedDropActions()const override{return Qt::CopyAction|Qt::MoveAction|Qt::LinkAction;}
     void dragEnterEvent(QDragEnterEvent *e){
         if(source(e).isEmpty() && setRow(e).isEmpty()){e->ignore();return;}
@@ -572,9 +531,7 @@ protected:
         e->setDropAction(Qt::LinkAction);e->accept();emit lockDropped(child,parent,wholeSets,lockParts(target));
     }
 };
-// CQTabbedMainSplitterHandle::paintEvent (0x6b1120) draws the workspace dividers
-// itself instead of through CQTabbedStyle::DrawSplitter. Retail never enables
-// m_bLinkedDrag, so there is a single centered grip and no junction dragging.
+// Draws workspace dividers with a single centered grip (no linked junction dragging).
 class WorkspaceSplitterHandle final : public QSplitterHandle {
 public:
     WorkspaceSplitterHandle(Qt::Orientation o,QSplitter *parent):QSplitterHandle(o,parent){}
@@ -608,10 +565,7 @@ protected:
         DrawSplitterGrip_006a2bc0(&painter,orientation(),grip);
     }
 };
-// CQEditorLowerBarWidget / CQEditorUpperBarWidget (editorbars.cpp, 0x69d940..0x69ddf0).
-// Colours from the CRT initializers 0x10a716e0 (line 104), 0x10a71700 (tall
-// strip 54), 0x10a71720 (gradient top 54) and 0x10a71740 (gradient bottom 40).
-// Children are placed by their owners at fixed retail positions.
+// Fixed-position upper and lower editor bar widgets.
 struct EditorBars {
     static void paintLower(QPainter *p,const QRect &r,bool tall){
         int offset=0;
@@ -632,7 +586,7 @@ struct EditorBars {
         p->drawLine(left,r.height()-2,r.width()-right-left+1,r.height()-2);
     }
 };
-// Fixed 42 px (50 px tall), size hints 45/53 as in retail.
+// Fixed 42x50 px (size hints 45/53).
 class EditorLowerBar : public QWidget {
 public:
     explicit EditorLowerBar(QWidget *parent=nullptr,bool tall=false):QWidget(parent),tall(tall){
@@ -663,8 +617,7 @@ protected:
 private:
     bool leftEdge,rightEdge;
 };
-// CQTabbedMainSplitter (0x6aff30) only differs from QSplitter by its handle.
-// The -qtstylesheet path keeps stock handles so the .qss can style them.
+// Uses custom handle unless -qtstylesheet is active.
 class WorkspaceSplitter final : public QSplitter {
 public:
     explicit WorkspaceSplitter(Qt::Orientation o):QSplitter(o){}
@@ -705,12 +658,9 @@ public:
         x.addFile(path+"-selected.png",QSize(12,12),QIcon::Normal,QIcon::On);
         x.addFile(path+"-hovered.png",QSize(12,12),QIcon::Active,QIcon::Off);
         x.addFile(path+"-selected-hovered.png",QSize(12,12),QIcon::Active,QIcon::On);
-        // CQTitleBarCloseButton (titlebar.cpp:55-67) is a default push button
-        // sized by the style, with no tooltip: only the status hint below.
+        // No tooltip; only the status hint below.
         close->setIcon(x);close->setIconSize(QSize(12,12));
         layout->addWidget(close);
-        // CQTabbedWindowTitleBar, CQTabbedWindowTabBar and CQTitleBarCloseButton
-        // enterEvent (0x6ffc40, 0x716a50, 0x6ffb80) post this status message.
         const QString hint=tr("[CTRL]-Close closes all tabs ");
         for(QWidget *w:{title,static_cast<QWidget*>(bar),static_cast<QWidget*>(close)})w->setStatusTip(hint);
         connect(close,SIGNAL(clicked()),this,SLOT(closeSelected()));
@@ -763,9 +713,7 @@ protected:
     }
 };
 
-// Retail shows title bar and tab hover help ("[CTRL]-Close closes all tabs ")
-// in the main status bar even for floating frames. QStatusTipEvent stops at
-// the first top-level widget, so a detached shell forwards it to the editor.
+// Forwards QStatusTipEvent from detached floating shells to the main status bar.
 class DetachedStatusTips final:public QObject {
 public:
     using QObject::QObject;
@@ -863,9 +811,7 @@ public:
     }
     QSplitter *newWindow(QWidget *shell=nullptr){
         if(!shell){
-            // CQTabbedSecondaryWindow (windows.cpp:28-38): a Qt::Tool window
-            // titled " " with 3,0,3,0 margins. x64 keeps the editor frame as
-            // its parent so shells survive document reloads.
+            // Parented to editor frame so floating shells survive document reloads.
             shell=new QWidget(window(),Qt::Tool);
             shell->setProperty("sfmDetached",true);shell->setWindowIcon(window()->windowIcon());
             shell->setWindowTitle(" ");
@@ -917,8 +863,7 @@ public:
             auto nested=splitter(o);
             parent->insertWidget(i,nested);nested->addWidget(target);
             target->show();nested->show();parent->setSizes(sizes);
-            // DockNextTo_718970 (drag3.cpp:56-68): a compass drop wraps the
-            // target and the new group in a 25/75 splitter, new group a quarter.
+            // Compass drop wraps target and new group in a 25/75 splitter.
             auto g=group(nested,after?1:0);
             if(quarterDock)nested->setSizes(after?QList<int>{750,250}:QList<int>{250,750});
             else nested->setSizes(QList<int>()<<500<<500);
@@ -937,8 +882,7 @@ public:
         }
         parent->setSizes(sizes);return g;
     }
-    // dropRect: FloatAt_718450 frame rectangle for a tab dropped away from every
-    // dock target. Other floats (tab menu, double-click) keep the x64 sizing.
+    // dropRect overrides frame rect for undocked drag drops; other floats use default sizing.
     void movePage(int id,PanelTabs *target,Place where,int at=-1,QPoint position=QPoint(),QRect dropRect=QRect()){
         restoreFocus();
         auto old=groupOf(id);
@@ -972,15 +916,12 @@ public:
         if(where==Float){target->window()->show();target->window()->raise();}
         ++s.revision;
     }
-    // ShowObject_69de80: a page in the tabbed window that already has focus is
-    // only selected; otherwise its window is raised and activated and the page
-    // takes keyboard focus (a newly floated page too).
+    // If target tab group already has focus, just select; else raise window and focus page.
     PanelTabs *groupContaining(QWidget *w)const{
         for(;w;w=w->parentWidget())if(auto g=qobject_cast<PanelTabs*>(w))if(groups.contains(g))return g;
         return nullptr;
     }
-    // Only the Windows menu and key commands (takeFocus) run the ShowObject focus
-    // step; programmatic opens (editor modes, creation flows) leave focus alone.
+    // Only user-initiated opens (takeFocus) move focus; programmatic opens leave it alone.
     void open(int id,bool takeFocus=false){
         auto g=groupOf(id);
         if(focused && focused!=g)restoreFocus();
@@ -1005,9 +946,6 @@ public:
         auto current=page?page->window()->focusWidget():nullptr;
         if(page && !(current && (current==page || page->isAncestorOf(current))))focusPageWidget(page);
     }
-    // GetDefaultTabSize of each retail tab (editor_tabs.cpp, animsetedit_ctor.cpp,
-    // console.cpp, undo_editor.cpp, workshopfiles_ctor.cpp, screencast_editors.cpp,
-    // wrapped_editor_c6.cpp; CQScriptEditorWidget shares 0x1019e220).
     static QSize defaultTabSize(int id){
         switch(id){
         case Elements:return QSize(300,300);
@@ -1018,9 +956,7 @@ public:
         default:return QSize(300,500);
         }
     }
-    // CQTabbedEnvironmentController::ShowObject (envcontroller.cpp:42-47): a page
-    // with no window opens in a new secondary window of its default tab size,
-    // centred on the available geometry of the main window's screen.
+    // Opens page in a secondary window at defaultTabSize, centered on main screen.
     void floatPage(int id){
         if(!pages.value(id) || groupOf(id))return;
         restoreFocus();cancelDrag();

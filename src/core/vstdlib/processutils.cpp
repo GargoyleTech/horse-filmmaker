@@ -94,7 +94,7 @@ public:
 	CProcessPipeRead m_StderrRead;
 
 	CProcessUtils *m_pProcessUtils;
-	int m_nProcessesIndex;	// Index into CProcessUtils::m_Processes.
+	intp m_nProcessesIndex;	// Index into CProcessUtils::m_Processes.
 };
 
 

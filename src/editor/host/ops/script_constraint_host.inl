@@ -1,9 +1,7 @@
 #include "movieobjects/dmerigconstraintoperators.h"
 
-// The serialised edit is submitted only once Python returns. Keep a detached
-// native graph for inspection during that submission. Its own slave and
-// targets are destroyed by the operator. Never recursively delete references
-// to the source DAGs, or add temporary channels to a live animation clip.
+// Keep a detached native graph until Python returns and the edit submits.
+// Never delete referenced source DAGs or add temporary channels to live clips.
 namespace ScriptConstraints {
 struct Pending {
     std::vector<DmElementHandle_t> owned;
@@ -119,8 +117,7 @@ bool QtScriptOffsets(int kind,void *slave,void **targets,int count,bool maintain
     CDmeRigBaseConstraintOperator *op=nullptr;
     CDmeRigAimConstraintOperator *aim=nullptr;
     ScriptConstraints::Pending *reuse=nullptr;
-    // Multiple calls on one slave must expose the same operator to the
-    // script, including its first target and any previously added weights.
+    // Repeated calls on one slave expose the same operator and accumulated targets/weights.
     for(auto &previous:ScriptConstraints::pending){
         auto candidate=GetElement<CDmeRigBaseConstraintOperator>(previous.owned.front());
         if(!candidate || candidate->GetSlave()!=dag)continue;

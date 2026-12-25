@@ -112,7 +112,7 @@ class Account:
                 search = self.bind('ISteamUGC_SetSearchText', B, P, H, c.c_char_p)
                 if not search(self.ugc, handle, text.encode('utf8')):
                     raise RuntimeError('Steam rejected the search text.')
-            # Short summaries could silently replace a full description on update.
+            # The Workshop panel shows the full description, not the short summary.
             long_text = self.bind('ISteamUGC_SetReturnLongDescription', B, P, H, B)
             if not long_text(self.ugc, handle, True):
                 raise RuntimeError('Steam could not request full Workshop descriptions.')
@@ -196,7 +196,6 @@ class Account:
         return dict(action='details', id=item, account=str(self.account), item=row)
 
     def quota(self):
-        # The v016 interface and uint64 outputs are also used by the publisher.
         try:
             storage = self.interface('RemoteStorage_v016')
             quota = self.bind('ISteamRemoteStorage_GetQuota', B, P, P, P)
@@ -207,13 +206,9 @@ class Account:
             pass
         return {}
 
-    def items(self, kind, deadline=None):
+    def items(self, kind):
         rows = {}
         for page in range(1, 1001):
-            # An optional overall deadline keeps a slow or long list read inside
-            # the caller's process timeout (each page may still take up to 15 s).
-            if deadline is not None and time.monotonic() > deadline:
-                raise RuntimeError('Steam timed out. Please retry.')
             # All content types for SFM as consumer, regardless of creator app.
             handle = self.create(self.ugc, self.account, kind, -1, 0, 0, APP, page)
             batch, total = self.query(handle)
@@ -267,18 +262,6 @@ class Account:
                 if args.uninstall_dlc:
                     return self.dlc('uninstall', args.uninstall_dlc)
                 return self.dlc()
-            if getattr(args, 'identity', False):
-                persona = self.bind('ISteamFriends_GetPersonaName', c.c_char_p, P)(self.friends)
-                result = dict(account=str(self.account), persona=(persona or b'').decode('utf8', 'replace'))
-                if getattr(args, 'published', False):
-                    # ValidateUpload_1c3380 checks m_Published before a new upload.
-                    # A failed list read only skips that check; the identity stays usable.
-                    # Bounded well below the Qt helper's 120 s kill (last page <= 15 s more).
-                    try:
-                        result['published'] = self.items(0, time.monotonic() + 60)
-                    except RuntimeError:
-                        pass
-                return result
             if getattr(args, 'delete', None):
                 return self.delete(args.delete, args.account)
             if getattr(args, 'details', None):
@@ -320,17 +303,13 @@ def main():
     operations.add_argument('--delete', type=str)
     operations.add_argument('--details', type=str)
     operations.add_argument('--search', type=str)
-    operations.add_argument('--identity', action='store_true')
     operations.add_argument('--dlc', action='store_true')
     operations.add_argument('--install-dlc', type=int)
     operations.add_argument('--uninstall-dlc', type=int)
     parser.add_argument('--page', type=int, default=1)
     parser.add_argument('--account', type=int)
     parser.add_argument('--check', action='store_true')
-    parser.add_argument('--published', action='store_true')
     args = parser.parse_args()
-    if args.published and not args.identity:
-        parser.error('--published is only read with --identity.')
     if args.check and (args.subscribe or args.unsubscribe or args.delete or args.install_dlc or args.uninstall_dlc):
         parser.error('Check mode is read-only.')
     for value in (args.install_dlc, args.uninstall_dlc):

@@ -5,19 +5,8 @@ os.chdir(d)
 root=d.parents[1]
 rt=root/'modules/x64_runtime'
 editor=root/'modules/x64_qt/editor'
-# Round 315 (64-final): walk the player back and forth through a linked pair of
-# portals. Regressions for two Portal 2 crashes when going through portals:
-#  - the vphysics bridge exposed IPhysicsCollision slots 0..56 only, so
-#    UTIL_Portal_TraceRay's physcollision->TraceBoxAA (slot 57) called NULL from
-#    the player movement traces next to a portal;
-#  - CStaticCollisionPolyhedronCache moved its cached polyhedrons with an int
-#    pointer delta, truncating it on x64, so ClipPolyhedron read garbage when a
-#    portal was placed or linked (CPortalSimulator::CreatePolyhedrons).
-#  - CPortalSimulator::MoveTo's "not moving" early-out compared the Invalidate()d
-#    (NaN) start centre with ==, which /fp:fast evaluates as equal, so a portal
-#    placed at yaw 0 never built its geometry and the pair never simulated.
-# Portal 2 only (SFM_TEST_GAME=portal2); other profiles report a skip PASS.
-# A crash shows up as a missing DONE plus a new sfm_crash_*.mdmp.
+# Round 315: walk through linked portals (Portal 2 only; other profiles skip).
+# Regressions for IPhysicsCollision slot 57, x64 polyhedron pointer delta, and NaN /fp:fast MoveTo check.
 hook=r"""
     static int stage315=0;
     auto path315=qEnvironmentVariable("SFM_TEST315");
@@ -99,7 +88,11 @@ if 'build' in sys.argv:
         case 10:
             if(!waited(1500))return true;
             report("INFO leaving game mode");
-            if(auto game=FindWindowW(L"Valve001",nullptr))PostMessageW(game,WM_KEYDOWN,VK_F11,0);
+            // Only this process's window: other test runs can have one too.
+            for(HWND game=nullptr;(game=FindWindowExW(nullptr,game,L"Valve001",nullptr))!=nullptr;){
+                DWORD pid=0;GetWindowThreadProcessId(game,&pid);
+                if(pid==GetCurrentProcessId())PostMessageW(game,WM_KEYDOWN,VK_F11,0);
+            }
             phase=12;return true;
         case 12: {
             if(!waited(1500))return true;

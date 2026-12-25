@@ -12,6 +12,7 @@
 #include "tier1/utldict.h"
 #include "tier1/utlbuffer.h"
 #include "filesystem.h"
+#include "datacache/imdlcache.h"
 #include "tier0/icommandline.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -129,6 +130,22 @@ void virtualmodel_t::AppendModels( int group, const studiohdr_t *pStudioHdr )
 		m_group.EnsureCapacity( m_group.Count() + nValidIncludes );
 		for (j = 0; j < nValidIncludes; j++)
 		{
+			// models can include themselves or each other, so never merge the same one twice
+			int k;
+			for (k = 0; k < m_group.Count(); k++)
+			{
+				if ( m_group[k].cache == list[j].handle )
+				{
+					break;
+				}
+			}
+			if ( k < m_group.Count() )
+			{
+				// drop the reference added by FindModel()
+				g_pMDLCache->Release( VoidPtrToMDLHandle( list[j].handle ) );
+				continue;
+			}
+
 			MEM_ALLOC_CREDIT();
 			int group = m_group.AddToTail();
 			m_group[group].cache = list[j].handle;

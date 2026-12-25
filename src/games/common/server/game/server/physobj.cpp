@@ -465,7 +465,11 @@ void CPhysBox::Spawn( void )
 	{
 		AddSolidFlags( FSOLID_NOT_SOLID );
 	}
-	CreateVPhysics();
+	if ( !CreateVPhysics() )
+	{
+		UTIL_Remove( this );
+		return;
+	}
 
 	m_hCarryingPlayer = NULL;
 
@@ -514,6 +518,13 @@ static bool ShouldDampRotation( const CPhysCollide *pCollide )
 
 bool CPhysBox::CreateVPhysics()
 {
+	vcollide_t *pVCollide = modelinfo->GetVCollide( GetModelIndex() );
+	if ( !pVCollide || !pVCollide->solidCount )
+	{
+		Warning( "ERROR!: Can't create physics object for %s\n", STRING( GetModelName() ) );
+		return false;
+	}
+
 	solid_t tmpSolid;
 	PhysModelParseSolid( tmpSolid, this, GetModelIndex() );
 	if ( m_massScale > 0 )
@@ -521,7 +532,6 @@ bool CPhysBox::CreateVPhysics()
 		tmpSolid.params.mass *= m_massScale;
 	}
 
-	vcollide_t *pVCollide = modelinfo->GetVCollide( GetModelIndex() );
 	PhysGetMassCenterOverride( this, pVCollide, tmpSolid );
 	PhysSolidOverride( tmpSolid, m_iszOverrideScript );
 	if ( tmpSolid.params.rotdamping < 1.0f && ShouldDampRotation(pVCollide->solids[0]) )
@@ -529,6 +539,8 @@ bool CPhysBox::CreateVPhysics()
 		tmpSolid.params.rotdamping = 1.0f;
 	}
 	IPhysicsObject *pPhysics = VPhysicsInitNormal( GetSolid(), GetSolidFlags(), true, &tmpSolid );
+	if ( !pPhysics )
+		return false;
 
 	if ( m_damageType == 1 )
 	{
@@ -639,7 +651,11 @@ int CPhysBox::DrawDebugTextOverlays(void)
 //-----------------------------------------------------------------------------
 void CPhysBox::InputWake( inputdata_t &inputdata )
 {
-	VPhysicsGetObject()->Wake();
+	IPhysicsObject *pPhysicsObject = VPhysicsGetObject();
+	if ( pPhysicsObject != NULL )
+	{
+		pPhysicsObject->Wake();
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -648,7 +664,11 @@ void CPhysBox::InputWake( inputdata_t &inputdata )
 //-----------------------------------------------------------------------------
 void CPhysBox::InputSleep( inputdata_t &inputdata )
 {
-	VPhysicsGetObject()->Sleep();
+	IPhysicsObject *pPhysicsObject = VPhysicsGetObject();
+	if ( pPhysicsObject != NULL )
+	{
+		pPhysicsObject->Sleep();
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -735,7 +755,11 @@ void CPhysBox::InputForceDrop( inputdata_t &inputdata )
 //-----------------------------------------------------------------------------
 void CPhysBox::Move( const Vector &direction )
 {
-	VPhysicsGetObject()->ApplyForceCenter( direction );
+	IPhysicsObject *pPhysicsObject = VPhysicsGetObject();
+	if ( pPhysicsObject != NULL )
+	{
+		pPhysicsObject->ApplyForceCenter( direction );
+	}
 }
 
 // Update the visible representation of the physic system's representation of this object
@@ -1624,17 +1648,21 @@ void CPhysMagnet::Spawn( void )
 		tmpSolid.params.mass *= m_massScale;
 	}
 	PhysSolidOverride( tmpSolid, m_iszOverrideScript );
-	VPhysicsInitNormal( GetSolid(), GetSolidFlags(), true, &tmpSolid );
-
-	// Wake it up if not asleep
-	if ( !HasSpawnFlags(SF_MAGNET_ASLEEP) )
+	IPhysicsObject *pPhysics = VPhysicsInitNormal( GetSolid(), GetSolidFlags(), true, &tmpSolid );
+	if ( !pPhysics )
 	{
-		VPhysicsGetObject()->Wake();
+		Warning( "ERROR!: Can't create physics object for %s\n", STRING( GetModelName() ) );
 	}
 
-	if ( HasSpawnFlags(SF_MAGNET_MOTIONDISABLED) )
+	// Wake it up if not asleep
+	if ( pPhysics && !HasSpawnFlags(SF_MAGNET_ASLEEP) )
 	{
-		VPhysicsGetObject()->EnableMotion( false );
+		pPhysics->Wake();
+	}
+
+	if ( pPhysics && HasSpawnFlags(SF_MAGNET_MOTIONDISABLED) )
+	{
+		pPhysics->EnableMotion( false );
 	}
 
 	m_bActive = true;

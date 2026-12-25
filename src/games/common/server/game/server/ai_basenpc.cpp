@@ -4933,7 +4933,7 @@ void CAI_BaseNPC::RunAI( void )
 		}
 	}
 
-	if( ai_debug_loners.GetBool() && !IsInSquad() && AI_IsSinglePlayer() )
+	if( ai_debug_loners.GetBool() && !IsInSquad() && AI_GetSinglePlayer() )
 	{
 		Vector right;
 		Vector vecPoint;
@@ -12739,7 +12739,12 @@ void DevMsg( CAI_BaseNPC *pAI, unsigned flags, const char *pszFormat, ... )
 {
 	if ( (flags & AIMF_IGNORE_SELECTED) || (pAI->m_debugOverlays & OVERLAY_NPC_SELECTED_BIT) )
 	{
-		AIMsgGuts( pAI, flags, CFmtStr( &pszFormat ) );
+		CFmtStr msg;
+		va_list args;
+		va_start( args, pszFormat );
+		msg.AppendFormatV( pszFormat, args );
+		va_end( args );
+		AIMsgGuts( pAI, flags, msg );
 	}
 }
 
@@ -12749,7 +12754,12 @@ void DevMsg( CAI_BaseNPC *pAI, const char *pszFormat, ... )
 {
 	if ( (pAI->m_debugOverlays & OVERLAY_NPC_SELECTED_BIT) )
 	{
-		AIMsgGuts( pAI, 0, CFmtStr( &pszFormat ) );
+		CFmtStr msg;
+		va_list args;
+		va_start( args, pszFormat );
+		msg.AppendFormatV( pszFormat, args );
+		va_end( args );
+		AIMsgGuts( pAI, 0, msg );
 	}
 }
 #endif

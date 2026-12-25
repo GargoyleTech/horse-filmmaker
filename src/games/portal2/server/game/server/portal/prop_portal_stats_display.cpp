@@ -165,7 +165,10 @@ void CPropPortalStatsDisplay::SetTransmit( CCheckTransmitInfo *pInfo, bool bAlwa
 	for ( int i=0; i < m_hScreens.Count(); i++ )
 	{
 		CVGuiScreen *pScreen = m_hScreens[i].Get();
-		pScreen->SetTransmit( pInfo, bAlways );
+		if ( pScreen )
+		{
+			pScreen->SetTransmit( pInfo, bAlways );
+		}
 	}
 }
 
@@ -235,6 +238,9 @@ void CPropPortalStatsDisplay::ScreenVisible( bool bVisible )
 	for ( int iScreen = 0; iScreen < m_hScreens.Count(); ++iScreen )
 	{
 		CVGuiScreen *pScreen = m_hScreens[ iScreen ].Get();
+		if ( !pScreen )
+			continue;
+
 		if ( bVisible )
 			pScreen->RemoveEffects( EF_NODRAW );
 		else
@@ -259,7 +265,7 @@ void CPropPortalStatsDisplay::Enable( void )
 
 	// Don't show stats display in non challenge mode!
 	CBasePlayer *pPlayer = UTIL_GetLocalPlayer();
-	if ( pPlayer && pPlayer->GetBonusChallenge() == 0 )
+	if ( !pPlayer || pPlayer->GetBonusChallenge() == 0 )
 		return;
 
 	m_bEnabled = true;

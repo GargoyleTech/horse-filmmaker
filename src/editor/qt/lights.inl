@@ -65,8 +65,7 @@ static void putLight(SceneLight l,bool present){
             int shot=cameraGroups.value(l.shot).shot;
             l.live.transform(l.id,shot,l.handle,-1,"transform",bound.transform);
             if(l.full)l.driven|=DriveNear|DriveFar|DriveColor;
-            // Retail g_lightControlParams order, all in the set's one group
-            // (CreateAnimationSet(CDmeProjectedLight*)): no folders or tint.
+            // Flat control group order; no folders or tint.
             for(int order=0;order<(l.full?LightParamCount:3);++order){
                 const int i=l.full?lightParamAt(order):order;
                 float value;auto p=lightParam(l.state,i,value,l.tableAge());
@@ -215,14 +214,8 @@ static void writeLightChannels(SessionFile::ChannelWriter &writer,int light,cons
         writer.folders[writer.controls.last()]={QString(),0,order};
     }
 }
-// CreateAnimationSetAndLight (0x10223710) parents new lights under the scene
-// root's FindOrAddChild("Lights"). Light poses are relative to the scene, so
-// an existing group is reused only while its transform is a static identity;
-// otherwise the light stays a direct scene child and keeps its world pose.
-// The tree shows new lights under that group (SceneTree::Graph::addLight,
-// declared after this file); lightLeavesGroup keeps a light that an older
-// stored Group Selected Dags edit moved from the scene root there instead.
-// lightsGroupedInTree is no longer consulted.
+// Parent new lights under scene root "Lights" only when its transform is static identity;
+// otherwise leave them as direct scene children to preserve world pose.
 static bool (*lightsGroupedInTree)(const QString &id)=nullptr;
 // Shared with the tree's Lights row (scene_tree.inl).
 namespace SceneTree {static QByteArray lightsGroupGuid(const dmx::Document &src,int scene);static bool lightLeavesGroup(const QString &shot,const QString &id);}

@@ -1,6 +1,4 @@
-    // Retail CQGraphEditorView mousePressEvent (0xd3810), UpdateDragAxis
-    // (0xcb3d0) and Manipulate (0xcb6e0). Only the current gesture overrides
-    // the selected tool. Preview against the original keys on every event.
+    // Only the active gesture overrides the selected tool; preview from original keys each event.
 public:
     enum GraphTool { GraphSelect,GraphMove,GraphPan,GraphScale,GraphZoom };
     int graphTool()const{return primaryGraphTool;}
@@ -23,13 +21,11 @@ private:
         int left=0,span=1,frame=0;
         float low=0,high=1;
         bool scrub=false;
-        // Retail m_b1c/m_b1d (UpdateInputState 0xd35b0): releasing the Alt
-        // or Ctrl that started the gesture ends it at once.
+        // Releasing the Alt or Ctrl that started the gesture ends it immediately.
         Qt::KeyboardModifiers required;
         QString status;
     } nav;
-    // Retail keyPressEvent/keyReleaseEvent (graph_editor_view.cpp) feed
-    // UpdateInputState. A filter on this widget keeps timeline.h untouched.
+    // Event filter feeds key events into UpdateInputState without modifying timeline.h.
     struct GraphKeyWatch:QObject{
         Timestrip *view;
         explicit GraphKeyWatch(Timestrip *v):QObject(v),view(v){}
@@ -72,8 +68,7 @@ private:
         }
         setCursor(graphSelectCursor(mods));return true;
     }
-    // A modifier key press or release re-runs the input at the current
-    // pointer, as retail UpdateInputState does from the key events.
+    // Re-run input at the current pointer on modifier key changes.
     void graphModifierKey(QKeyEvent *e){
         const int k=e->key();
         if(mode!=2 || e->isAutoRepeat() || (k!=Qt::Key_Control && k!=Qt::Key_Alt && k!=Qt::Key_Shift))return;
@@ -95,11 +90,7 @@ private:
     // range between events so gentle trackpad input can still zoom in.
     double wheelSpan=0;
     int wheelLeft=-1,wheelWidth=-1,wheelFrame=-1;
-    // CQGraphEditorView::CreateCursors (0xcf670) and GetCurrentCursor
-    // (0xcb910): Move uses the standard size cursors, Pan the sfm_move
-    // images, Scale sfm_scale and Zoom sfm_magnify. An axis-locked
-    // gesture (retail m_n16c 2/3, x64 nav.axis 2/3) shows the
-    // horizontal or vertical variant. Allocated once, as retail does.
+    // Lazy-init graph cursors (axis 2/3 pick horizontal/vertical variants).
     static QCursor graphToolCursor(int op,int axis){
         static const QCursor *images=[]{
             static const char *names[]={"sfm_move","sfm_move_horizontal","sfm_move_vertical",
@@ -121,8 +112,7 @@ private:
         default:return QCursor(Qt::ArrowCursor);
         }
     }
-    // Retail sets the view cursor from the toolbar mode while idle. Keys
-    // and tangents keep their x64 hover tooltip and size cursor.
+    // Idle cursor follows toolbar mode; hovered keys/tangents keep tooltip and size cursor.
     bool graphToolHover(QMouseEvent *e){
         if(mode==2)watchGraphKeys();
         if(mode==2 && primaryGraphTool==GraphSelect && (e->modifiers()&(Qt::ControlModifier|Qt::AltModifier))){
@@ -165,9 +155,7 @@ private:
     bool graphToolWheel(QWheelEvent *e){
         if(mode!=2)return false;
         if(!graphCanvas(e->position().y())){
-            // The time strips forward the wheel to ITimeStripInterface slot
-            // 10 (0xd6610): time zoom about the playhead, any modifiers,
-            // instead of the Clip Editor's pointer-anchored ruler zoom.
+            // Time strips zoom time about the playhead regardless of modifiers.
             e->accept();
             if(drag || box || graphToolActive() || scrubbing || panning || dragMark>=0)return true;
             const int angle=e->angleDelta().y();
@@ -177,9 +165,7 @@ private:
         }
         e->accept();
         if(drag || box || graphToolActive())return true;
-        // CQGraphEditorView::wheelEvent (0xd0030) zooms value around the
-        // cursor with Ctrl or Alt and time around the playhead without Ctrl.
-        // Qt can deliver fractions of a notch or pixel-only scroll input.
+        // Ctrl/Alt zooms value around cursor; plain wheel zooms time around playhead.
         const int angle=e->angleDelta().y();
         const double steps=angle?angle/120.0:e->pixelDelta().y()/40.0;
         if(!steps)return true;
@@ -248,8 +234,7 @@ private:
         setCursor(graphToolCursor(op,0));
         update();e->accept();return true;
     }
-    // StartInput (0xcb2e0) restarts the view gesture from the current view
-    // and pointer. The pressed button still ends it, as in retail.
+    // Restart gesture from current view and pointer; the pressed button still ends it.
     void rebaseGraphGesture(QPoint p,int op,Qt::KeyboardModifiers mods){
         const auto button=nav.button;
         nav=GraphGesture();
@@ -259,10 +244,7 @@ private:
         if(op!=primaryGraphTool)nav.required=Qt::AltModifier;
         setCursor(graphToolCursor(op,0));update();
     }
-    // UpdateInputState (0xd35b0): with Alt held, Left+Middle zooms, Middle
-    // alone after a zoom pans, and Left alone after a zoom returns to the
-    // toolbar operation. Retail restarts a select, move or scale input there;
-    // x64 only restarts Pan and Zoom and otherwise ends the view gesture.
+    // With Alt held: Left+Middle zooms, Middle pans after zoom, Left ends other view gestures.
     void graphToolButtons(QPoint p,Qt::KeyboardModifiers mods,Qt::MouseButtons buttons){
         if(!graphToolActive() || !(mods&Qt::AltModifier) || (nav.op!=GraphPan && nav.op!=GraphZoom))return;
         const bool l=buttons&Qt::LeftButton,m=buttons&Qt::MiddleButton;
@@ -305,16 +287,12 @@ private:
             }
             state.flags|=1;edit.styles[dest]=state;
         }
-        // Scale is constrained to one axis. Time changes already retime
-        // support samples in prepare(). For value changes scale the entire
-        // interior of a selected interval, tapering at stationary neighbors.
+        // Value scaling scales the interior of a selected interval, tapering at stationary neighbors.
         if(valueScale!=1.){
             for(const auto &run:block.runs){
                 bool a=target.contains(run.lo),b=target.contains(run.hi);
                 double v0=curve->keys.value(run.lo),v1=curve->keys.value(run.hi);
-                // A one-ended scale of a hand-edited segment changes
-                // that handle only. Reconstruct its guide from the stored
-                // slopes instead of tilting the stationary tangent.
+                // One-ended scale on a hand-edited segment moves only that handle.
                 if(a!=b && !graphOffset && (block.styles.contains(run.lo) || block.styles.contains(run.hi))){
                     GraphBlock::Entry lo={run.lo,curve->frame(run.lo),float(v0),{},false};
                     GraphBlock::Entry hi={run.hi,curve->frame(run.hi),float(v1),{},false};

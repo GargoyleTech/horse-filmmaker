@@ -4,9 +4,7 @@ struct MovieCodec {
     const char *id,*label,*suffix,*encoder;
     // CRF (or MPEG-4 qscale) default and maximum; -1 has no quality knob.
     int initial,maximum;
-    // Retail MovieCodec id (moviesettings3.cpp UpdateAfterMovieTypeChanged):
-    // MPEG4 1, H.264 4, Cinepak 8, Uncompressed 9. HEVC and VP9 are x64 and
-    // store 4; x64MovieCodec keeps the exact profile.
+    // MovieCodec id: MPEG4=1, H.264=4, Cinepak=8, Uncompressed=9 (HEVC/VP9 store 4; x64MovieCodec keeps profile).
     int retail=4;
     // Output pixel format of an RGB-only profile; nullptr for YUV codecs.
     const char *pixel=nullptr;
@@ -23,17 +21,12 @@ struct MovieCodec {
     bool x264()const{return QString(encoder)=="libx264";}
     bool x264rgb()const{return QString(encoder)=="libx264rgb";}
     bool x265()const{return QString(encoder)=="libx265";}
-    // CMovieDoc videoTarget for the container: AVI 1, MP4 6, MOV 7
-    // (moviesettings3.cpp UpdateAfterExportTypeChanged). WebM is x64 and
-    // keeps 6.
+    // Container videoTarget: AVI=1, MP4=6, MOV=7 (WebM stores 6).
     int videoTarget()const{return QString(suffix)=="avi"?1:QString(suffix)=="mov"?7:6;}
     int retailCodec()const{return retail;}
 };
-// Retail Format order is MP4, MOV, AVI, and the Codec order within each is
-// MPEG4, H.264, Uncompressed (MP4/MOV) and Uncompressed, Cinepak (AVI).
-// HEVC and VP9 are x64 additions after the retail entries.
-// The MP4 muxer cannot hold rawvideo, so retail "Uncompressed" for MP4 maps
-// to the nearest lossless encoder FFmpeg can put in MP4: H.264 RGB at QP 0.
+// Format order: MP4, MOV, AVI; codec order: MPEG4/H.264/Uncompressed (MP4/MOV), Uncompressed/Cinepak (AVI),
+// then HEVC/VP9. MP4 cannot mux rawvideo, so Uncompressed maps to lossless RGB H.264 (QP 0).
 static const MovieCodec movieCodecs[]={
     {"mpeg4","MPEG4 (MP4)","mp4","mpeg4",3,31,1,nullptr,2,8190,true},
     {"h264","H.264 / AVC (MP4)","mp4","libx264",16,51,4},
@@ -158,9 +151,7 @@ struct MovieEncoding {
     }
 };
 
-// SFM's float combine and tiled bloom store extended sRGB, including
-// values above 1. Undo that transfer before zscale, which otherwise limits
-// bright sRGB inputs. Interpolate the table to retain detail near black.
+// Undo extended sRGB transfer before zscale (which clamps bright inputs); interpolate near black.
 static void movieLinearPlanes(const float *rgb,size_t pixels,float *out){
     static const auto linear=[]{
         std::vector<float> values(65537);

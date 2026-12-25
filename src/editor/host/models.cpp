@@ -119,13 +119,11 @@ struct MovieModel final : CDefaultClientRenderable {
     QAngle angles;
     int skin=0,body=0;
     bool brush=false;
+    bool stale=false;
     Vector lastWorldLo{0,0,0},lastWorldHi{0,0,0};
     bool haveTarget=false,haveLighting=false,seen=false,hasLastBounds=false;
-    // A recorded portal (a DmeGamePortal child): the client's portal renderer draws it
-    // (portals.inl). Its model (portal1/2.mdl) carries only a depth-writing dummy material the
-    // live portal never draws; drawn here it wrote the portal's rectangle into depth on the
-    // portal plane and hid the portal the closer the camera came. The puppet stays registered:
-    // the portal materials' proxies find the portal through it.
+    // Recorded portals are drawn by portals.inl; skip portal1/2.mdl's depth-only
+    // dummy mesh while keeping the puppet registered for material proxies.
     bool portal=false;
     std::vector<matrix3x4a_t> bones;
     std::vector<float> flex;
@@ -175,10 +173,15 @@ struct MovieModel final : CDefaultClientRenderable {
         if (hdr->numflexcontrollers>0 || hasProcedures) studio=new CStudioHdr(hdr,cache);
     }
     ~MovieModel() {
-        if (RenderHandle()!=INVALID_CLIENT_RENDER_HANDLE) owner->RemoveClientRenderable(this);
+        // The client can list the entity and still refuse the render handle.
+        if (RenderHandle()!=INVALID_CLIENT_RENDER_HANDLE || handle.IsValid()) owner->RemoveClientRenderable(this);
         if (instance!=MODEL_INSTANCE_INVALID) renderer->DestroyInstance(instance);
-        delete studio;
+        ReleaseHeader();
+    }
+    void ReleaseHeader(){
+        delete studio;studio=nullptr;
         if (lock!=MDLHANDLE_INVALID) cache->UnlockStudioHdr(lock);
+        lock=MDLHANDLE_INVALID;hdr=nullptr;
     }
 
     void SetRefEHandle(const CBaseHandle &h) override { handle=h; }
@@ -220,8 +223,7 @@ struct MovieModel final : CDefaultClientRenderable {
         }
         if(portal)return 0;
 #ifdef SFM_QT_EDITOR
-        // rig/cdmepuppet/drawmodel.cpp:180: sfm_drawpuppetmodels 0 skips only
-        // the mesh. The bbox, wireframe and bone overlays still draw.
+        // sfm_drawpuppetmodels 0 skips only the mesh; debug overlays still draw.
         if(!MovieDebugVar("sfm_drawpuppetmodels",true))return 0;
 #endif
         ModelRenderInfo_t draw;
@@ -331,8 +333,7 @@ struct MovieModel final : CDefaultClientRenderable {
         }
         const bool trace=RenderHandle()==INVALID_CLIENT_RENDER_HANDLE;
 #ifdef SFM_QT_EDITOR
-        // CDmePuppet::SetupWeights (dmepuppet.cpp:1027): sfm_norescale 1
-        // feeds the raw 0..1 controller values to the flex rules.
+        // sfm_norescale 1 passes raw 0..1 controller values to flex rules.
         const bool rescale=!MovieDebugVar("sfm_norescale");
 #else
         const bool rescale=true;
@@ -471,7 +472,7 @@ struct MovieModel final : CDefaultClientRenderable {
     }
     bool BuildPose(CDmeGameModel *g,int tick,double fps,bool publish,Pose *prepared=nullptr){
         if (!hdr || hdr->numbones<=0 || hdr->numbones>MAXSTUDIOBONES) return false;
-        skin=g->GetSkin(); body=g->GetBody();
+        skin=(std::max)(0,g->GetSkin()); body=(std::max)(0,g->GetBody());
         if(prepared){
             bones.swap(prepared->result);
             mins=prepared->lo;maxs=prepared->hi;
@@ -573,8 +574,7 @@ struct MovieModel final : CDefaultClientRenderable {
         MatrixAngles(world,angles,origin);
         Vector curLo,curHi;
 #ifdef SFM_QT_EDITOR
-        // dmepuppet.cpp:299-347: sfm_userootbonefororigin 0 keeps the posed
-        // skeleton frame, not the root DAG, as render origin and bounds.
+        // sfm_userootbonefororigin 0 uses posed skeleton frame instead of root DAG.
         const bool rootOrigin=MovieDebugVar("sfm_userootbonefororigin",true);
 #else
         const bool rootOrigin=true;
@@ -635,6 +635,12 @@ struct MovieModel final : CDefaultClientRenderable {
 };
 #include "sprites.inl"
 std::vector<MovieModel*> active;
+// The model cache is about to reload its headers (r_rootlod, update_addon_paths).
+// This can run between a sample and its draw, which only needs the copied pose,
+// so leave the objects registered and replace them on the next sample.
+void ReleaseMovieHeaders(){
+    for(auto m:active)if(!m->brush){m->ReleaseHeader();m->stale=true;}
+}
 #include "portals.inl"
 // Reuse a private Windows pool and its work handle across all samples.
 struct PoseBatch {
@@ -718,8 +724,6 @@ static PoseBatch poseBatch;
 }
 
 #ifdef SFM_QT_EDITOR
-unsigned MovieMaterialGeneration(){return movieMaterialGeneration;}
-
 // Baking runs an isolated puppet over the shot. The editor's live springs,
 // render registration and viewport handles stay on the user's frame.
 int QtProceduralBones(int handle,int *indices,int capacity,bool &enabled,PoseKey *rest){
@@ -806,9 +810,8 @@ bool MovieModelBounds(int handle,float *mins,float *maxs){
 // Draw immediately into the preview's own depth buffer. Debug-overlay
 // lifetimes use server ticks, which can stand still while editing a shot.
 static IMaterial *targetLines=nullptr;
-// authored: the document's Show View Targets (the DAG point). debug:
-// sfm_drawviewtarget (dmepuppet.cpp:1202) marks the final gaze target and
-// draws white lines to it from the lefteye and righteye attachments.
+// authored: document's Show View Targets DAG point.
+// debug: sfm_drawviewtarget marks gaze target with lines from lefteye/righteye.
 void DrawMovieViewTargets(IMatRenderContext *ctx,const CViewSetup &view,bool authored,bool debug){
     if(!viewRender || !modelMaterials || active.empty() || (!authored && !debug))return;
     if(!targetLines){
@@ -868,11 +871,8 @@ bool MovieDebugVar(const char *name,bool fallback){
     for(auto &entry:debugVars)if(!entry.name){entry={name,var};break;}
     return var->GetBool();
 }
-// CDmePuppet::DrawModel (rig/cdmepuppet/drawmodel.cpp:54-204) draws these
-// inside the puppet's own draw. Here they follow the view in its depth
-// buffer: white depth-tested boxes (DrawWireframeBox), a cyan depth-tested
-// skinned wireframe (DrawWireFrame from GetTriangles) and 2-unit RGB bone
-// axes on top (DrawBoneAxes, RenderAxes without z-buffering).
+// Puppet debug overlays drawn after the view: white depth-tested bbox,
+// cyan depth-tested skinned wireframe, and 2-unit RGB bone axes on top.
 static IMaterial *debugLines=nullptr,*debugAxes=nullptr;
 static std::unordered_map<int,SurfacePick::Mesh> debugMeshes;
 static void ReleaseMovieDebug(){
@@ -978,6 +978,7 @@ bool InitMovieModels(CreateInterfaceFn factory,CreateInterfaceFn clientFactory) 
     info=static_cast<IVModelInfoClient*>(factory(VMODELINFO_CLIENT_INTERFACE_VERSION,nullptr));
     renderer=static_cast<IVModelRender*>(factory(VENGINE_HUDMODEL_INTERFACE_VERSION,nullptr));
     cache=static_cast<IMDLCache*>(factory(MDLCACHE_INTERFACE_VERSION,nullptr));
+    if(cache)cache->AddFlushFunc(ReleaseMovieHeaders);
     shadows=static_cast<IShadowMgr*>(factory(ENGINE_SHADOWMGR_INTERFACE_VERSION,nullptr));
     viewRender=static_cast<IVRenderView*>(factory(VENGINE_RENDERVIEW_INTERFACE_VERSION,nullptr));
     weaponPaintClient=clientFactory?static_cast<ISfmWeaponPaint*>(clientFactory(SFM_WEAPON_PAINT_INTERFACE_VERSION,nullptr)):nullptr;
@@ -999,6 +1000,7 @@ void SetMovieNormalPass(bool active){
 void ShutdownMovieWorkers(){
     poseBatch.stop();
     SetMovieMaterialSystem(nullptr);
+    if(cache)cache->RemoveFlushFunc(ReleaseMovieHeaders);
 }
 
 // Pose jobs finish before the synchronous film view. Use a separate work
@@ -1048,6 +1050,10 @@ bool ApplyMovieModels(IClientTools *client,const SfmMovieFrame &frame,bool publi
     bool ok=true;
     const int shot=frame.shot?int(frame.shot->GetHandle()):-1;
     std::unordered_multimap<unsigned,MovieModel*> index;
+    active.erase(std::remove_if(active.begin(),active.end(),[](MovieModel *m) {
+        if (!m->stale) return false;
+        delete m; return true;
+    }),active.end());
     for (auto m:active){m->seen=false;m->preparedIndex=-1;}
     auto findModel=[&](int i,CDmeGameModel *g,const char *path)->MovieModel*{
         // Most shutter samples retain the same ordered cast.
@@ -1142,8 +1148,7 @@ void DefaultRenderBoundsWorldspace(IClientRenderable *r, Vector &a, Vector &b) {
     TransformAABB(r->RenderableToWorldTransform(),lo,hi,a,b);
 }
 
-// Keep the model layout translation in the engine. The generic tier3 stub
-// reads an in-place pointer, whereas x64 uses a side table for disk MDLs.
+// Keep model layout translation in the engine (x64 uses a side table for disk MDLs).
 virtualmodel_t *studiohdr_t::GetVirtualModel() const {
     return numincludemodels && info ? info->GetVirtualModel(this) : nullptr;
 }

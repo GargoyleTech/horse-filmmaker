@@ -13,21 +13,21 @@ set(UI_INC
 # -----------------------------------------------------------------------------
 set(VC "${CMAKE_CURRENT_SOURCE_DIR}/vgui_controls")
 set(VC_UNITS
-    analogbar animatingimagepanel animationcontroller bitmapimagepanel
+    animatingimagepanel animationcontroller bitmapimagepanel
     buildfactoryhelper buildgroup buildmodedialog button checkbutton
-    checkbuttonlist circularprogressbar combobox consoledialog controllermap
+    checkbuttonlist circularprogressbar combobox consoledialog
     controls cvartogglecheckbutton directoryselectdialog divider editablepanel
     expandbutton fileopendialog fileopenstatemachine
     focusnavgroup frame graphpanel html image imagelist
     imagepanel inputdialog keybindinghelpdialog keyboardeditordialog label
     listpanel listviewpanel menu menubar menubutton menuitem messagebox
-    messagedialog panel panellistpanel operationfilelistframe
-    progressbar progressbox propertydialog propertypage
-    propertysheet querybox radiobutton richtext rotatingprogressbar
+    panel panellistpanel operationfilelistframe
+    progressbar propertydialog propertypage
+    propertysheet radiobutton richtext rotatingprogressbar
     savedocumentquery scalableimagepanel scrollableeditablepanel scrollbar
-    scrollbarslider sectionedlistpanel slider splitter subrectimage textentry
+    scrollbarslider sectionedlistpanel slider splitter textentry
     textimage tgaimagepanel togglebutton tooltip toolwindow treeview
-    treeviewlistcontrol urllabel wizardpanel wizardsubpanel
+    treeviewlistcontrol urllabel
 )
 list(TRANSFORM VC_UNITS PREPEND "${VC}/")
 list(TRANSFORM VC_UNITS APPEND ".cpp")
@@ -44,11 +44,10 @@ target_compile_options(vgui_controls PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/FItier0/
 set(MC "${CMAKE_CURRENT_SOURCE_DIR}/matsys_controls")
 set(MC_UNITS
     assetpicker baseassetpicker colorpickerpanel curveeditorpanel
-    gamefiletreeview manipulator matsyscontrols mdlpanel mdlpicker
-    mdlsequencepicker particlepicker picker potterywheelpanel
-    proceduraltexturepanel qcgenerator sequencepicker sheetsequencepanel
-    tgapicker tgapreviewpanel vmtpicker vmtpreviewpanel vtfpicker
-    vtfpreviewpanel vmtpanel
+    manipulator matsyscontrols mdlpanel mdlpicker
+    picker potterywheelpanel
+    proceduraltexturepanel sequencepicker sheetsequencepanel
+    vmtpicker vmtpreviewpanel
 )
 list(TRANSFORM MC_UNITS PREPEND "${MC}/")
 list(TRANSFORM MC_UNITS APPEND ".cpp")

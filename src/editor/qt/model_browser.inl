@@ -1,9 +1,7 @@
 // Scan loose models in GAME search order. A virtual path also opens packed
 // assets. Keep the first instance of a path, as the engine does on load.
 #include "model_options.inl"
-// CAssetCache strips the "models\" subdirectory from asset names
-// (baseassetpicker.cpp:669-676); the MDL Files column shows the relative
-// name and this role keeps the models/ path.
+// Preserves the "models/" prefix stripped from the MDL Files display column.
 enum {ModelBrowserPathRole=Qt::UserRole+1};
 class ModelFilter:public QSortFilterProxyModel {
     int mount=-1;
@@ -38,9 +36,7 @@ public:
         return path.startsWith(prefix,Qt::CaseInsensitive);
     }
 };
-// CMDLPicker (vgui2/matsys_controls/mdlpicker.cpp) fills the Sequences,
-// Activities and Info pages from studiohdr_t. Read the 32-bit disk layout:
-// flags 152, numlocalseq 188, keyvalues 312, mass 328, seqdesc 212 bytes.
+// 32-bit studiohdr_t disk offsets: flags 152, numlocalseq 188, keyvalues 312, mass 328, seqdesc 212 bytes.
 struct StudioPickerInfo {
     QStringList sequences,activities;
     QVector<QPair<QString,QString>> propData;
@@ -50,11 +46,8 @@ struct StudioPickerInfo {
     int mass=0,skins=0;
     bool isStatic=false,missingStatic=false;
 };
-// studiohdr_t::GetNumSeq/pSeqdesc go through the virtual model when the MDL
-// has $includemodel entries (studio.cpp:269-277). virtualmodel_t::AppendModels
-// (studio_virtualmodel.cpp:81-215) appends the local sequences, then each
-// include model depth-first; a label already listed is skipped unless the
-// listed one is a STUDIO_OVERRIDE (0x0800) forward declaration.
+// Merge $includemodel sequences depth-first after local sequences; skip duplicate
+// labels unless the existing entry is a STUDIO_OVERRIDE (0x0800) forward decl.
 struct StudioSequenceEntry {QString label,activity;int flags;};
 using StudioModelLoader=std::function<bool(const QString&,QByteArray&)>;
 static void appendStudioSequences(const QByteArray &data,QVector<StudioSequenceEntry> &list,
@@ -79,13 +72,11 @@ static void appendStudioSequences(const QByteArray &data,QVector<StudioSequenceE
             else if(list[k].flags&0x0800)list[k]=entry;
         }
     }
-    // numincludemodels 336, includemodelindex 340; mstudiomodelgroup_t is
-    // {szlabelindex,sznameindex} relative to itself. Missing or invalid
-    // includes are skipped (FindModel fails), and a model already merged is
-    // not read again, so include cycles end.
+    // numincludemodels 336, includemodelindex 340; mstudiomodelgroup_t offsets are self-relative.
+    // Skip missing/invalid/already-merged includes to stop cycles.
     if(!load || depth>=32)return;
     const int includes=integer(336),index=integer(340);
-    // Retail AppendModels merges the first 64 includes rather than none.
+    // Merge up to 64 includes.
     const int used=qMin(includes,64);
     if(includes<=0 || index<408 || index>data.size()-8LL*used)return;
     for(int j=0;j<used;++j){
@@ -182,8 +173,7 @@ class ModelBrowser:public QDialog {
     QLineEdit filter,fullPath;
     QTimer debounce;
     QString current;
-    // Retail CMDLPicker pages after Render (PAGE_ALL): Sequences, Activities,
-    // Skins, Info.
+    // Pages after Render: Sequences, Activities, Skins, Info.
     QTabWidget *pages=nullptr;
     QTreeWidget sequences,activities,skins,propData;
     QLabel massValue,staticNote;
@@ -199,9 +189,7 @@ class ModelBrowser:public QDialog {
     // pick is not pinned past the filters.
     QString defaultPath;
     bool autoPicking=false;
-    // Set while the proxy re-filters: the selection model may move the
-    // current index to a neighbour from inside the proxy's row removal, and
-    // selection() must not pin it (keepVisible re-filters reentrantly).
+    // Guards against pinning a neighbour index moved during proxy re-filtering.
     bool refiltering=false;
     // The filter text names an explicit model path only once the user has
     // edited it, not when it is restored from the saved user config.
@@ -315,9 +303,7 @@ class ModelBrowser:public QDialog {
         QByteArray data;StudioPickerInfo info;
         auto append=[](void *d,const char *p,int n){static_cast<QByteArray*>(d)->append(p,n);};
         if(!host.read || host.read(file.toUtf8(),&data,append)!=ModelRead::Ok)return;
-        // Included MDLs ($includemodel) go through the same reader.
-        // QtReadModel hands over a valid MDL even when its VVD/VTX companions
-        // are absent, as they are for animation-only include models.
+        // QtReadModel accepts animation-only include MDLs without VVD/VTX companions.
         const StudioModelLoader load=[&host,append](const QString &name,QByteArray &out){
             out.clear();
             const QByteArray path=name.toUtf8(),lower=path.toLower();
@@ -501,9 +487,7 @@ private slots:
         refiltering=true;
         filtered.select(mods.currentIndex()-1,used.isChecked(),starred.isChecked(),subfolders.isChecked(),
                         item?item->data(0,Qt::UserRole).toString():QString(),filter.text());
-        // A current row the filter removed (the unpinned default pick, or a
-        // pick the mod filter drops) was moved to a neighbour by the selection
-        // model. That is no user pick: drop it so pickDefault() takes row 0.
+        // Drop neighbour row auto-selected after filtering removed the old current row.
         const auto after=list.currentIndex();
         if(after.isValid() && rowPath(after).compare(before,Qt::CaseInsensitive))list.selectionModel()->clear();
         refiltering=false;
@@ -511,9 +495,7 @@ private slots:
     }
     void selection(){
         if(refiltering)return;
-        // Exempt an explicit list pick or a pending initial selection, not
-        // the default first-row pick or the single-match fallback, and drop
-        // the exemption before path() counts the remaining rows.
+        // Keep explicit/pending picks exempt, then clear the exemption before counting rows.
         auto picked=list.currentIndex();
         const QString pickedPath=picked.isValid()?picked.sibling(picked.row(),1).data(ModelBrowserPathRole).toString():QString();
         if(autoPicking)defaultPath=pickedPath;
@@ -571,9 +553,7 @@ public:
         files->addWidget(&list);files->setSizes(QList<int>()<<140<<380);left->addWidget(files,1);
         filter.setPlaceholderText(tr("Filter or enter models/player/hwm/scout.mdl"));
         filter.installEventFilter(this);
-        // AutoLayoutStandardControls: Full Path row with Find Asset, then Filter,
-        // then Show used assets only. SFM never supplies a used-asset list, so
-        // FindButton stays disabled as in mdlpicker.res.
+        // FindButton stays disabled (no used-asset list is supplied).
         auto search=new QFormLayout;auto pathRow=new QHBoxLayout;
         fullPath.setReadOnly(true);fullPath.setObjectName("FullPath");pathRow->addWidget(&fullPath,1);
         auto find=new QPushButton(tr("Find..."));find->setObjectName("FindButton");find->setAutoDefault(false);find->setEnabled(false);
@@ -586,9 +566,7 @@ public:
         providers.setText(tr("File Providers..."));actions->addWidget(&favorite);actions->addWidget(&providers);
         actions->addStretch();left->addLayout(actions);updateActions();
         pages=new QTabWidget;pages->setObjectName("ViewsSheet");pages->setDocumentMode(true);
-        // mdlpicker.cpp:94-120: the MDL preview is the top of a preview
-        // splitter, above the views sheet, and the Render page holds only
-        // the mdlpickerrender.res toggles.
+        // Preview sits above the views sheet; Render page holds only the toggles.
         preview.showRenderOptions();
         auto renderPage=new QWidget;auto renderBox=new QVBoxLayout(renderPage);renderBox->setContentsMargins(0,4,0,0);
         renderBox->addWidget(preview.detachRenderOptions());renderBox->addStretch();
@@ -645,9 +623,7 @@ public:
         // A folder the user opens during the scan replaces the restored one.
         connect(&tree,&QTreeWidget::currentItemChanged,this,[this]{if(scan)pendingFolder.clear();refilter();});
         connect(list.selectionModel(),SIGNAL(currentChanged(QModelIndex,QModelIndex)),this,SLOT(selection()));
-        // A click on the row that is the auto-picked default makes it an
-        // explicit pick (currentChanged does not fire for it), pinned past
-        // the filters and kept when the scan end re-sorts the list.
+        // Clicking the auto-picked default pins it (currentChanged won't fire for it).
         connect(&list,&QAbstractItemView::pressed,this,[this](const QModelIndex &index){
             if(!index.isValid() || defaultPath.isEmpty() || index!=list.currentIndex())return;
             if(index.sibling(index.row(),1).data(ModelBrowserPathRole).toString()!=defaultPath)return;

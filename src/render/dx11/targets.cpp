@@ -30,6 +30,7 @@ void Renderer::setScissor(const RECT &r) {
 }
 
 void Renderer::unbindReads() {
+    unbindCsm();
     ID3D11ShaderResourceView *empty[16]{};
     ctx->PSSetShaderResources(0,16,empty);
     ctx->VSSetShaderResources(0,4,empty);
@@ -48,6 +49,7 @@ void Renderer::touched(Image &image) {
 }
 
 void Renderer::bindTargets() {
+    unbindCsm();
     submit();
     // A texture can change from sampler to target without an explicit unbind
     // in the Source stream. Drop stale reads before binding the next pass.
@@ -260,9 +262,8 @@ HRESULT Renderer::blit(Target src,const RECT *from,ID3D11RenderTargetView *dest,
     float shape[4]={float(area.left)/desc.Width,float(area.top)/desc.Height,
         float(area.right-area.left)/desc.Width,float(area.bottom-area.top)/desc.Height};
     D3D11_VIEWPORT vp{float(to.left),float(to.top),float(to.right-to.left),float(to.bottom-to.top),0,1};
-    // A magnifying, filtered D3D9 StretchRect steps between the first and
-    // last texels. The default raster interpolation instead spans both
-    // outer edges. The difference is visible on screen-space refraction.
+    // Filtered magnifying D3D9 StretchRect spans first-to-last texel centers
+    // instead of outer edges (visible in screen-space refraction).
     if (stretch && linear) {
         auto scale=[](float &origin,float &extent,float srcSize,float dstSize,float size) {
             if (srcSize<dstSize && srcSize>1) {

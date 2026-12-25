@@ -2697,12 +2697,7 @@ lightcache_t *FindNearestCache( int x, int y, int z, int leafIndex )
 }
 
 
-//-----------------------------------------------------------------------------
-// SFM: a cell whose middle is blocked is lit from where the first object that
-// asked was, until its entry is reused. The film host empties the cache at every
-// cut of an export, so a shot looks the same whichever shots this process has
-// rendered before. Static props have entries of their own, which never change.
-//-----------------------------------------------------------------------------
+// Empties the model light cache between exported shots for deterministic lighting.
 extern "C" __declspec(dllexport) void SFMForgetModelLight()
 {
 	for ( int i = 0; i < MAX_CACHE_ENTRY; ++i )

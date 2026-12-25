@@ -8,9 +8,6 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
-// max size of ADPCM block in bytes
-#define MAX_BLOCK_SIZE	4096
-
 
 //-----------------------------------------------------------------------------
 // Purpose: Mixer for ADPCM encoded audio
@@ -38,6 +35,7 @@ private:
 	const ADPCMCOEFSET		*m_pCoefficients;
 
 	short					*m_pSamples;
+	char					*m_pBlock;			// gathers a block that arrives in more than one piece
 	int						m_sampleCount;
 	int						m_samplePosition;
 
@@ -50,10 +48,14 @@ private:
 
 CAudioMixerWaveADPCM::CAudioMixerWaveADPCM( IWaveData *data ) : CAudioMixerWave( data ) 
 {
+	m_pCoefficients = NULL;
 	m_pSamples = NULL;
+	m_pBlock = NULL;
 	m_sampleCount = 0;
 	m_samplePosition = 0;
+	m_blockSize = 0;
 	m_offset = 0;
+	m_totalBytes = 0;
 
 	CAudioSourceWave &source = reinterpret_cast<CAudioSourceWave &>(m_pData->Source());
 
@@ -63,6 +65,7 @@ CAudioMixerWaveADPCM::CAudioMixerWaveADPCM( IWaveData *data ) : CAudioMixerWave(
 	Assert( dynamic_cast<CAudioSourceWave *>(pSource) != NULL );
 #endif
 
+	// CreateWave only accepts complete headers with one or two channels
 	m_pFormat = (const ADPCMWAVEFORMAT *)source.GetHeader();
 	if ( m_pFormat )
 	{
@@ -75,7 +78,7 @@ CAudioMixerWaveADPCM::CAudioMixerWaveADPCM( IWaveData *data ) : CAudioMixerWave(
 		m_blockSize = ((m_pFormat->wSamplesPerBlock - 2) * m_pFormat->wfx.nChannels ) / 2;
 		// size of channel header
 		m_blockSize += 7 * m_pFormat->wfx.nChannels;
-		Assert( m_blockSize < MAX_BLOCK_SIZE );
+		m_pBlock = new char[m_blockSize];
 
 		m_totalBytes = source.DataSize();
 	}
@@ -85,6 +88,7 @@ CAudioMixerWaveADPCM::CAudioMixerWaveADPCM( IWaveData *data ) : CAudioMixerWave(
 CAudioMixerWaveADPCM::~CAudioMixerWaveADPCM( void )
 {
 	delete[] m_pSamples;
+	delete[] m_pBlock;
 }
 
 
@@ -314,10 +318,14 @@ void CAudioMixerWaveADPCM::DecompressBlockStereo( short *pOut, const char *pIn, 
 //-----------------------------------------------------------------------------
 bool CAudioMixerWaveADPCM::DecodeBlock( void )
 {
-	char	tmpBlock[MAX_BLOCK_SIZE];
 	char	*pData;
 	int		blockSize;
 	int		firstSample;
+
+	if ( !m_pFormat )
+	{
+		return false;
+	}
 
 	// fixup position with possible loop
 	CAudioSourceWave &source = reinterpret_cast<CAudioSourceWave &>(m_pData->Source());
@@ -349,11 +357,11 @@ bool CAudioMixerWaveADPCM::DecodeBlock( void )
 		int total = 0;
 		while ( available && total < blockSize )
 		{
-			memcpy( tmpBlock + total, pData, available );
+			memcpy( m_pBlock + total, pData, available );
 			total += available;
 			available = m_pData->ReadSourceData( (void **)(&pData), m_offset + total, blockSize - total, NULL );
 		}
-		pData     = tmpBlock;
+		pData     = m_pBlock;
 		available = total;
 	}
 
@@ -373,6 +381,27 @@ bool CAudioMixerWaveADPCM::DecodeBlock( void )
 
 	// short block?, fixup sample count (2 samples per byte, divided by number of channels per sample set)
 	m_sampleCount -= ((m_blockSize - available) * 2) / channelCount;
+
+	// a mono block has two samples per byte, an odd last one is not in the data
+	if ( channelCount == 1 )
+	{
+		m_sampleCount &= ~1;
+	}
+
+	// a block cut off inside its header has no samples
+	bool bValidBlock = ( m_sampleCount >= 2 );
+
+	// the header starts with the coefficients to use for each channel
+	for ( int i = 0; i < channelCount && bValidBlock; i++ )
+	{
+		bValidBlock = ( pData[i] >= 0 && pData[i] < m_pFormat->wNumCoef );
+	}
+
+	if ( !bValidBlock )
+	{
+		m_sampleCount = 0;
+		return false;
+	}
 
 	// new block, start at the first sample
 	m_samplePosition = firstSample;
@@ -435,6 +464,11 @@ void CAudioMixerWaveADPCM::SetSampleStart( int newPosition )
 {
 	// cascade to base wave to update sample counter
 	CAudioMixerWave::SetSampleStart( newPosition );
+
+	if ( !m_pFormat )
+	{
+		return;
+	}
 	
 	// which block is the desired starting sample in?
 	int blockStart = newPosition / m_pFormat->wSamplesPerBlock;

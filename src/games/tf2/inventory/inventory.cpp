@@ -102,7 +102,7 @@ void Open(const char *gameDirectory, bool offline, uint32_t appId, const char *l
     owner = account;
     local = {};
     nextAttempt = Clock::now() + std::chrono::seconds(10);
-    change(Request(appId, account, received) ? Status::Requesting : Status::Failed);
+    change(Request(appId, account, received) ? Status::Requesting : Status::NoTicket);
 #else
     change(Status::NoSdk);
 #endif

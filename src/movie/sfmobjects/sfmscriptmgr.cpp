@@ -224,6 +224,12 @@ void CSFMScriptContext::PushSelection()
 //-------------------------------------------------------------------------------------------------
 void CSFMScriptContext::PopSelection()
 {
+	if ( m_SelectionStack.Count() == 0 )
+	{
+		Warning( "PopSelection: there is no pushed selection to restore\n" );
+		return;
+	}
+
 	CUtlVector< CDmeDag * > &selectionList = m_SelectionStack.Top();
 	m_Selection = selectionList;
 	m_SelectionStack.Pop();
@@ -650,7 +656,21 @@ bool CSFMScriptMgr::ExecuteScript( const CUtlBuffer &scriptBuffer )
 
 		if ( PyErr_Occurred() )
 		{	
-			PyErr_Print();
+			if ( PyErr_ExceptionMatches( PyExc_SystemExit ) )
+			{
+				// The script called sys.exit(), for which PyErr_Print() would end the whole process.
+				PyObject *pType, *pValue, *pTraceback;
+				PyErr_Fetch( &pType, &pValue, &pTraceback );
+				PyErr_NormalizeException( &pType, &pValue, &pTraceback );
+				PyErr_Display( pType, pValue, pTraceback );
+				Py_XDECREF( pType );
+				Py_XDECREF( pValue );
+				Py_XDECREF( pTraceback );
+			}
+			else
+			{
+				PyErr_Print();
+			}
 			success = false;
 		}
 
@@ -850,6 +870,9 @@ CDmeDag* CSFMScriptMgr::FindDag( const char *pchAnimSetDagPath, CDmeAnimationSet
 	// Separate the dag name from the path and find the animation set using the path
 	char animSetPath[ MAX_PATH ];
 	const char *pDagName = SeparatePath( pchAnimSetDagPath, animSetPath, sizeof( animSetPath ) );
+	if ( pDagName == NULL )
+		return NULL;
+
 	CDmeAnimationSet *pFoundAnimSet = FindAnimationSet( animSetPath, m_Context.ActiveAnimationSet() );
 	if ( pAnimationSet )
 	{
@@ -941,6 +964,8 @@ bool CSFMScriptMgr::Select( const char *pchPath, CSFMScriptContext::SelectMode_t
 	// Separate the dag name from the path and find the animation set using the path
 	char animSetPath[ MAX_PATH ];
 	const char *pchName = SeparatePath( pchPath, animSetPath, sizeof( animSetPath ) );
+	if ( pchName == NULL )
+		return false;
 	
 	CDmeAnimationSet *pAnimationSet = NULL;
 	bool selectAnimSet = false;
@@ -1074,6 +1099,8 @@ CDmeRigHandle *CSFMScriptMgr::CreateRigHandle( char const *pchAnimSetDagPath, ch
 {
 	char animSetPath[ MAX_PATH ];
 	const char *pchHandleName = SeparatePath( pchAnimSetDagPath, animSetPath, sizeof( animSetPath ) );
+	if ( pchHandleName == NULL )
+		return NULL;
 
 	CDmeAnimationSet *pAnimSet = FindAnimationSet( animSetPath, m_Context.ActiveAnimationSet() );
 	if ( pAnimSet == NULL )

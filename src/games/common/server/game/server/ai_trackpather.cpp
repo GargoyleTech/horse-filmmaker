@@ -23,10 +23,10 @@ BEGIN_DATADESC( CAI_TrackPather )
 	DEFINE_FIELD( m_vecDesiredPosition,		FIELD_POSITION_VECTOR ),
 	DEFINE_FIELD( m_vecGoalOrientation,		FIELD_VECTOR ),
 
-	DEFINE_FIELD( m_pCurrentPathTarget,		FIELD_CLASSPTR ),
-	DEFINE_FIELD( m_pDestPathTarget,		FIELD_CLASSPTR ),
-	DEFINE_FIELD( m_pLastPathTarget,		FIELD_CLASSPTR ),
-	DEFINE_FIELD( m_pTargetNearestPath,		FIELD_CLASSPTR ),
+	DEFINE_FIELD( m_pCurrentPathTarget,		FIELD_EHANDLE ),
+	DEFINE_FIELD( m_pDestPathTarget,		FIELD_EHANDLE ),
+	DEFINE_FIELD( m_pLastPathTarget,		FIELD_EHANDLE ),
+	DEFINE_FIELD( m_pTargetNearestPath,		FIELD_EHANDLE ),
 	
 	DEFINE_FIELD( m_strCurrentPathName,		FIELD_STRING ),
 	DEFINE_FIELD( m_strDestPathName,		FIELD_STRING ),
@@ -115,7 +115,7 @@ void CAI_TrackPather::OnRestore( void )
 	// Restore current path
 	if ( m_strCurrentPathName != NULL_STRING )
 	{
-		m_pCurrentPathTarget = (CPathTrack *) gEntList.FindEntityByName( NULL, m_strCurrentPathName );
+		m_pCurrentPathTarget = dynamic_cast<CPathTrack *>( gEntList.FindEntityByName( NULL, m_strCurrentPathName ) );
 	}
 	else
 	{
@@ -125,7 +125,7 @@ void CAI_TrackPather::OnRestore( void )
 	// Restore destination path
 	if ( m_strDestPathName != NULL_STRING )
 	{
-		m_pDestPathTarget = (CPathTrack *) gEntList.FindEntityByName( NULL, m_strDestPathName );
+		m_pDestPathTarget = dynamic_cast<CPathTrack *>( gEntList.FindEntityByName( NULL, m_strDestPathName ) );
 	}
 	else
 	{
@@ -135,7 +135,7 @@ void CAI_TrackPather::OnRestore( void )
 	// Restore last path
 	if ( m_strLastPathName != NULL_STRING )
 	{
-		m_pLastPathTarget = (CPathTrack *) gEntList.FindEntityByName( NULL, m_strLastPathName );
+		m_pLastPathTarget = dynamic_cast<CPathTrack *>( gEntList.FindEntityByName( NULL, m_strLastPathName ) );
 	}
 	else
 	{
@@ -145,7 +145,7 @@ void CAI_TrackPather::OnRestore( void )
 	// Restore target nearest path
 	if ( m_strTargetNearestPathName != NULL_STRING )
 	{
-		m_pTargetNearestPath = (CPathTrack *) gEntList.FindEntityByName( NULL, m_strTargetNearestPathName );
+		m_pTargetNearestPath = dynamic_cast<CPathTrack *>( gEntList.FindEntityByName( NULL, m_strTargetNearestPathName ) );
 	}
 	else
 	{
@@ -218,7 +218,7 @@ inline CPathTrack *CAI_TrackPather::PreviousAlongCurrentPath( CPathTrack *pPath 
 
 inline CPathTrack *CAI_TrackPather::AdjustForMovementDirection( CPathTrack *pPath ) const
 {
-	if ( !m_bMovingForward && CPathTrack::ValidPath( pPath->GetPrevious( ) ) )
+	if ( pPath && !m_bMovingForward && CPathTrack::ValidPath( pPath->GetPrevious( ) ) )
 	{
 		pPath = CPathTrack::ValidPath( pPath->GetPrevious() );
 	}
@@ -448,7 +448,10 @@ void CAI_TrackPather::VisualizeDebugInfo( const Vector &vecNearestPoint, const V
 		NDebugOverlay::Cross3D( vecNearestPoint, -Vector(16,16,16), Vector(16,16,16), 255, 0, 0, true, 0.1f );
 		NDebugOverlay::Cross3D( m_pCurrentPathTarget->GetAbsOrigin(), -Vector(16,16,16), Vector(16,16,16), 0, 255, 0, true, 0.1f );
 		NDebugOverlay::Cross3D( m_vecDesiredPosition, -Vector(16,16,16), Vector(16,16,16), 0, 0, 255, true, 0.1f );
-		NDebugOverlay::Cross3D( m_pDestPathTarget->GetAbsOrigin(), -Vector(16,16,16), Vector(16,16,16), 255, 255, 255, true, 0.1f );
+		if ( m_pDestPathTarget )
+		{
+			NDebugOverlay::Cross3D( m_pDestPathTarget->GetAbsOrigin(), -Vector(16,16,16), Vector(16,16,16), 255, 255, 255, true, 0.1f );
+		}
 
 		if ( m_pTargetNearestPath )
 		{
@@ -602,7 +605,8 @@ float CAI_TrackPather::ComputeDistanceToLeadingPosition()
 //-----------------------------------------------------------------------------
 float CAI_TrackPather::ComputeDistanceToTargetPosition()
 {
-	Assert( m_pTargetNearestPath );
+	if ( !m_pTargetNearestPath || !m_pCurrentPathTarget )
+		return 0.0f;
 
 	CPathTrack *pDest = m_bMovingForward ? m_pTargetNearestPath.Get() : m_pTargetNearestPath->GetPrevious();
 	if ( !pDest )
@@ -690,6 +694,7 @@ void CAI_TrackPather::CurrentPathDirection( Vector *pVecPathDir )
 void CAI_TrackPather::ComputePointAlongCurrentPath( float flDistance, float flPerpDist, Vector *pTarget )
 {
 	Vector vecPathDir;
+	CurrentPathDirection( &vecPathDir );
 	Vector vecStartPoint;
 	ClosestPointToCurrentPath( &vecStartPoint );
 	*pTarget = vecStartPoint;
@@ -992,28 +997,26 @@ void CAI_TrackPather::SelectNewDestTarget()
 	{
 		CPathTrack *pOldDest = m_pDestPathTarget;
 
-		// For patrolling, switch the polarity of movement
-		m_bMovingForward = !m_bMovingForward;
-
-		int loopCount = 0;
-		while ( true )
+		// Try the other direction too, we may be at the first point on the path
+		for ( int i = 0; i < 2 && m_pDestPathTarget == pOldDest; ++i )
 		{
-			CPathTrack *pNextTrack = NextAlongCurrentPath( m_pDestPathTarget );
-			if ( !pNextTrack )
-				break;
-			if ( ++loopCount > 1024 )
+			// For patrolling, switch the polarity of movement
+			m_bMovingForward = !m_bMovingForward;
+
+			int loopCount = 0;
+			while ( true )
 			{
-				DevMsg(1,"WARNING: Looping path for %s\n", GetDebugName() );
-				break;
+				CPathTrack *pNextTrack = NextAlongCurrentPath( m_pDestPathTarget );
+				if ( !pNextTrack )
+					break;
+				if ( ++loopCount > 1024 )
+				{
+					DevMsg(1,"WARNING: Looping path for %s\n", GetDebugName() );
+					break;
+				}
+
+				m_pDestPathTarget = pNextTrack;
 			}
-
-			m_pDestPathTarget = pNextTrack;
-		}
-
-		if ( m_pDestPathTarget == pOldDest )
-		{
-			// This can occur if we move to the first point on the path
-			SelectNewDestTarget();
 		}
 	}
 }
@@ -1320,11 +1323,11 @@ void CAI_TrackPather::UpdateTrackNavigation( void )
 		m_target = NULL_STRING;
 	}
 
+	if ( !m_pCurrentPathTarget )
+		return;
+
 	if ( !IsLeading() )
 	{
-		if ( !m_pCurrentPathTarget )
-			return;
-
 		// Updates our destination node if we're tracking something
 		UpdateTargetPosition();
 
@@ -1337,7 +1340,10 @@ void CAI_TrackPather::UpdateTrackNavigation( void )
 		UpdateTargetPositionLeading();
 
 		// Move along our path towards our current destination
-		UpdateCurrentTargetLeading();
+		if ( m_pCurrentPathTarget )
+		{
+			UpdateCurrentTargetLeading();
+		}
 	}
 }
 

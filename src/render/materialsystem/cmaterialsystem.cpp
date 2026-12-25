@@ -153,7 +153,6 @@ IShaderUtil *g_pShaderUtil = &g_MaterialSystem;
 //-----------------------------------------------------------------------------
 // Accessor to get at the CCocoaMgr (no you can't include that header here, so void* it is)
 //-----------------------------------------------------------------------------
-#include "appframework/ilaunchermgr.h"
 ILauncherMgr *g_pLauncherMgr = NULL;	// set in CMaterialSystem::Connect
 #endif
 
@@ -506,7 +505,8 @@ void CMaterialSystem::CleanUpDebugMaterials()
 		g_pErrorMaterial->DecrementReferenceCount();
 		m_pDrawFlatMaterial->DecrementReferenceCount();
 
-		RemoveMaterial( g_pErrorMaterial );
+		// Subrects without a valid page point at the error material, so it stays in the
+		// dictionary, whose Shutdown removes the subrects before all other materials
 		RemoveMaterial( m_pDrawFlatMaterial );
 
 		g_pErrorMaterial = NULL;
@@ -4623,6 +4623,22 @@ void CMaterialSystem::UnbindMaterial( IMaterial *pMaterial )
 	if ( m_HardwareRenderContext.GetCurrentMaterial() == pMaterial )
 	{
 		m_HardwareRenderContext.Bind( g_pErrorMaterial, NULL );
+	}
+}
+
+void CMaterialSystem::UnbindLocalCubemap( ITexture *pTexture )
+{
+	if ( m_HardwareRenderContext.GetLocalCubemap() == pTexture )
+	{
+		m_HardwareRenderContext.BindLocalCubemap( NULL );
+	}
+	for ( int i = 0; i < ARRAYSIZE( m_QueuedRenderContexts ); i++ )
+	{
+		if ( m_QueuedRenderContexts[i].GetLocalCubemap() == pTexture )
+		{
+			// Only the state of the context, without queuing a call
+			m_QueuedRenderContexts[i].CMatRenderContextBase::BindLocalCubemap( NULL );
+		}
 	}
 }
 

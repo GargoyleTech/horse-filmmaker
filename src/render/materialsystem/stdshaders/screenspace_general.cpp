@@ -12,13 +12,14 @@
 // NOTE: This has to be the last file included!
 #include "tier0/memdbgon.h"
 
-static void GetAdjustedShaderName( char *pOutputBuffer, char const *pShader20Name )
+static void GetAdjustedShaderName( char *pOutputBuffer, int nBufferSize, char const *pShader20Name )
 {
-	Q_strcpy( pOutputBuffer, pShader20Name );
+	Q_strncpy( pOutputBuffer, pShader20Name, nBufferSize );
 	if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 	{
 		size_t iLength = Q_strlen( pOutputBuffer );
-		if( ( iLength > 4 ) && 
+		// Appending the "b" needs one more character
+		if( ( iLength > 4 ) && ( iLength + 2 <= (size_t)nBufferSize ) &&
 			(
 				( Q_stricmp( pOutputBuffer + iLength - 5, "_ps20" ) == 0 ) || 
 				( Q_stricmp( pOutputBuffer + iLength - 5, "_vs20" ) == 0 )
@@ -248,7 +249,7 @@ BEGIN_VS_SHADER_FLAGS( screenspace_general_dx9, "Help for screenspace_general", 
 
 			if ( bCustomVertexShader )
 			{
-				GetAdjustedShaderName( szShaderNameBuf, params[VERTEXSHADER]->GetStringValue() );
+				GetAdjustedShaderName( szShaderNameBuf, sizeof( szShaderNameBuf ), params[VERTEXSHADER]->GetStringValue() );
 				pShaderShadow->SetVertexShader( params[VERTEXSHADER]->GetStringValue(), 0 ); //szShaderNameBuf, 0 );
 			}
 			else
@@ -270,7 +271,7 @@ BEGIN_VS_SHADER_FLAGS( screenspace_general_dx9, "Help for screenspace_general", 
 				pShaderShadow->AlphaFunc(SHADER_ALPHAFUNC_GREATER,0.0);
 			}
 
-			GetAdjustedShaderName( szShaderNameBuf, params[PIXSHADER]->GetStringValue() );
+			GetAdjustedShaderName( szShaderNameBuf, sizeof( szShaderNameBuf ), params[PIXSHADER]->GetStringValue() );
 			pShaderShadow->SetPixelShader( szShaderNameBuf, 0 );
 			if ( params[ ALPHA_BLEND_COLOR_OVERLAY ]->GetIntValue() )
 			{

@@ -1,5 +1,4 @@
-// The retail scale control is a normalized slider. Its expression
-// operator converts 0..1 to 0..10 before writing the transform.
+// Normalized 0..1 slider maps to 0..10 before writing the transform.
 bool QtHasScale(void *ptr){
     return ptr && static_cast<CDmeTransform*>(ptr)->HasAttribute("scale");
 }

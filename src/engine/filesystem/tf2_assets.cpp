@@ -178,10 +178,14 @@ struct Index {
                 WarnArchive(root+*stems.begin()+L"_dir.vpk","no configured archive directories could be indexed",nullptr,first,12);
             }
         };
+        // First key wins. Prefer the CS:GO version of shared asset names in the
+        // CSM mod, even when Steam has auto-detected other installed games.
+        const bool csm = !_stricmp(CommandLine()->ParmValue("-game", ""), "csm");
+        if (csm) mount(L"SFM_CSGO_CONTENT", {L"pak01"});
         mount(L"SFM_TF2_CONTENT", {L"tf2_misc",L"tf2_textures",L"tf2_sound_misc",L"tf2_sound_vo_english"}, true);
         mount(L"SFM_PORTAL2_CONTENT", {L"..\\portal2_dlc2\\pak01",L"..\\portal2_dlc1\\pak01",L"pak01"});
         mount(L"SFM_HL2_CONTENT", {L"hl2_pak",L"hl2_misc",L"hl2_textures",L"hl2_sound_misc",L"hl2_sound_vo_english"});
-        mount(L"SFM_CSGO_CONTENT", {L"pak01"});
+        if (!csm) mount(L"SFM_CSGO_CONTENT", {L"pak01"});
     }
     bool load(const std::wstring &stem, bool fromTF2);
 };

@@ -90,6 +90,12 @@ END_DATADESC()
 
 CBaseTeamObjectiveResource *g_pObjectiveResource = NULL;
 
+// Control points keep the index the map gave them until a control point master renumbers them
+static inline bool IsPointIndexInRange( int index )
+{
+	return index >= 0 && index < MAX_CONTROL_POINTS;
+}
+
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
@@ -223,6 +229,9 @@ void CBaseTeamObjectiveResource::SetNumControlPoints( int num )
 void CBaseTeamObjectiveResource::SetCPIcons( int index, int iTeam, int iIcon )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	m_iTeamIcons.Set( TEAM_ARRAY( index, iTeam ), iIcon );
 }
 
@@ -232,6 +241,9 @@ void CBaseTeamObjectiveResource::SetCPIcons( int index, int iTeam, int iIcon )
 void CBaseTeamObjectiveResource::SetCPOverlays( int index, int iTeam, int iIcon )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	m_iTeamOverlays.Set( TEAM_ARRAY( index, iTeam ), iIcon );
 }
 
@@ -250,6 +262,9 @@ void CBaseTeamObjectiveResource::SetTeamBaseIcons( int iTeam, int iBaseIcon )
 void CBaseTeamObjectiveResource::SetCPPosition( int index, const Vector& vPosition )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	m_vCPPositions.Set( index, vPosition );
 }
 
@@ -259,6 +274,9 @@ void CBaseTeamObjectiveResource::SetCPPosition( int index, const Vector& vPositi
 void CBaseTeamObjectiveResource::SetCPVisible( int index, bool bVisible )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	m_bCPIsVisible.Set( index, bVisible );
 }
 
@@ -268,6 +286,9 @@ void CBaseTeamObjectiveResource::SetCPVisible( int index, bool bVisible )
 void CBaseTeamObjectiveResource::SetWarnOnCap( int index, int iWarnLevel )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	m_iWarnOnCap.Set( index, iWarnLevel );
 }
 
@@ -277,6 +298,9 @@ void CBaseTeamObjectiveResource::SetWarnOnCap( int index, int iWarnLevel )
 void CBaseTeamObjectiveResource::SetWarnSound( int index, string_t iszSound )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	m_iszWarnSound.Set( index, iszSound );
 }
 
@@ -286,6 +310,9 @@ void CBaseTeamObjectiveResource::SetWarnSound( int index, string_t iszSound )
 void CBaseTeamObjectiveResource::SetCPRequiredCappers( int index, int iTeam, int iReqPlayers )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	m_iTeamReqCappers.Set( TEAM_ARRAY( index, iTeam ), iReqPlayers );
 }
 
@@ -295,6 +322,9 @@ void CBaseTeamObjectiveResource::SetCPRequiredCappers( int index, int iTeam, int
 void CBaseTeamObjectiveResource::SetCPCapTime( int index, int iTeam, float flTime )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	m_flTeamCapTime.Set( TEAM_ARRAY( index, iTeam ), flTime );
 }
 
@@ -304,6 +334,9 @@ void CBaseTeamObjectiveResource::SetCPCapTime( int index, int iTeam, float flTim
 void CBaseTeamObjectiveResource::SetCPCapPercentage( int index, float flTime )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	m_flCapPercentages[index] = flTime;
 }
 
@@ -313,6 +346,9 @@ void CBaseTeamObjectiveResource::SetCPCapPercentage( int index, float flTime )
 float CBaseTeamObjectiveResource::GetCPCapPercentage( int index )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return 0.0f;
+
 	return m_flCapPercentages[index];
 }
 
@@ -322,6 +358,9 @@ float CBaseTeamObjectiveResource::GetCPCapPercentage( int index )
 void CBaseTeamObjectiveResource::SetTeamCanCap( int index, int iTeam, bool bCanCap )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	m_bTeamCanCap.Set( TEAM_ARRAY( index, iTeam ), bCanCap );
 	UpdateCapHudElement();
 }
@@ -341,6 +380,9 @@ void CBaseTeamObjectiveResource::SetBaseCP( int index, int iTeam )
 void CBaseTeamObjectiveResource::SetPreviousPoint( int index, int iTeam, int iPrevIndex, int iPrevPoint )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	Assert( iPrevIndex >= 0 && iPrevIndex < MAX_PREVIOUS_POINTS );
 	int iIntIndex = iPrevIndex + (index * MAX_PREVIOUS_POINTS) + (iTeam * MAX_CONTROL_POINTS * MAX_PREVIOUS_POINTS);
 	m_iPreviousPoints.Set( iIntIndex, iPrevPoint );
@@ -352,6 +394,9 @@ void CBaseTeamObjectiveResource::SetPreviousPoint( int index, int iTeam, int iPr
 int CBaseTeamObjectiveResource::GetPreviousPointForPoint( int index, int team, int iPrevIndex )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return -1;
+
 	Assert( iPrevIndex >= 0 && iPrevIndex < MAX_PREVIOUS_POINTS );
 	int iIntIndex = iPrevIndex + (index * MAX_PREVIOUS_POINTS) + (team * MAX_CONTROL_POINTS * MAX_PREVIOUS_POINTS);
 	return m_iPreviousPoints[ iIntIndex ];
@@ -363,6 +408,9 @@ int CBaseTeamObjectiveResource::GetPreviousPointForPoint( int index, int team, i
 bool CBaseTeamObjectiveResource::TeamCanCapPoint( int index, int team )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return false;
+
 	return m_bTeamCanCap[ TEAM_ARRAY( index, team ) ];
 }
 
@@ -372,6 +420,9 @@ bool CBaseTeamObjectiveResource::TeamCanCapPoint( int index, int team )
 void CBaseTeamObjectiveResource::SetNumPlayers( int index, int team, int iNumPlayers )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	m_iNumTeamMembers.Set( TEAM_ARRAY( index, team ), iNumPlayers );
 	UpdateCapHudElement();
 }
@@ -382,6 +433,9 @@ void CBaseTeamObjectiveResource::SetNumPlayers( int index, int team, int iNumPla
 void CBaseTeamObjectiveResource::StartCap( int index, int team )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	if ( m_iCappingTeam.Get( index ) != team )
 	{
 		m_iCappingTeam.Set( index, team );
@@ -395,6 +449,9 @@ void CBaseTeamObjectiveResource::StartCap( int index, int team )
 void CBaseTeamObjectiveResource::SetOwningTeam( int index, int team )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	m_iOwner.Set( index, team );
 
 	// clear the capper
@@ -408,6 +465,9 @@ void CBaseTeamObjectiveResource::SetOwningTeam( int index, int team )
 void CBaseTeamObjectiveResource::SetCappingTeam( int index, int team )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	if ( m_iCappingTeam.Get( index ) != team )
 	{
 		m_iCappingTeam.Set( index, team );
@@ -421,6 +481,9 @@ void CBaseTeamObjectiveResource::SetCappingTeam( int index, int team )
 void CBaseTeamObjectiveResource::SetTeamInZone( int index, int team )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	if ( m_iTeamInZone.Get( index ) != team )
 	{
 		m_iTeamInZone.Set( index, team );
@@ -434,6 +497,9 @@ void CBaseTeamObjectiveResource::SetTeamInZone( int index, int team )
 void CBaseTeamObjectiveResource::SetCapBlocked( int index, bool bBlocked )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
+
 	if ( m_bBlocked.Get( index ) != bBlocked )
 	{
 		m_bBlocked.Set( index, bBlocked );
@@ -446,7 +512,7 @@ void CBaseTeamObjectiveResource::SetCapBlocked( int index, bool bBlocked )
 //-----------------------------------------------------------------------------
 int CBaseTeamObjectiveResource::GetOwningTeam( int index )
 {
-	if ( index >= m_iNumControlPoints )
+	if ( index < 0 || index >= m_iNumControlPoints )
 		return TEAM_UNASSIGNED;
 
 	return m_iOwner[index];
@@ -467,6 +533,8 @@ void CBaseTeamObjectiveResource::UpdateCapHudElement( void )
 void CBaseTeamObjectiveResource::SetTrainPathDistance( int index, float flDistance )
 {
 	AssertValidIndex(index);
+	if ( !IsPointIndexInRange( index ) )
+		return;
 
 	m_flPathDistance.Set( index, flDistance );
 }

@@ -15,7 +15,7 @@
 
 
 
-// UNDONE: These are really guesses.  Do we ever exceed these limits?
+// The lists have room for this many entries on the stack. They grow when a model needs more.
 const int MAX_TRANS_NODES = 256;
 const int MAX_TRANS_DECALS = 256;
 const int MAX_TRANS_BATCHES = 1024;
@@ -29,15 +29,15 @@ public:
 	// These structs contain ONLY the opaque surfaces of a brush model.
 	struct brushrendersurface_t
 	{
-		short	surfaceIndex;
-		short	planeIndex;
+		int		surfaceIndex;
+		int		planeIndex;
 	};
 
 	// a batch is a list of surfaces with the same material - they can be drawn with one call to the materialsystem
 	struct brushrenderbatch_t
 	{
-		short	firstSurface;
-		short	surfaceCount;
+		int		firstSurface;
+		int		surfaceCount;
 		IMaterial *pMaterial;
 		int		sortID;
 		int		indexCount;
@@ -46,8 +46,8 @@ public:
 	// a mesh is a list of batches with the same vertex format.
 	struct brushrendermesh_t
 	{
-		short		firstBatch;
-		short		batchCount;
+		int			firstBatch;
+		int			batchCount;
 	};
 
 	// This is the top-level struct containing all data necessary to render an opaque brush model in optimal order
@@ -71,20 +71,20 @@ public:
 		brushrendermesh_t		*pMeshes;			
 		brushrenderbatch_t		*pBatches;
 		brushrendersurface_t	*pSurfaces;
-		short planeCount;
-		short meshCount;
-		short batchCount;
-		short surfaceCount;
-		short totalIndexCount;
-		short totalVertexCount;
+		int planeCount;
+		int meshCount;
+		int batchCount;
+		int surfaceCount;
+		int totalIndexCount;
+		int totalVertexCount;
 	};
 
 	// Surfaces are stored in a list like this temporarily for sorting purposes only.  The compact structs do not store these.
 	struct surfacelist_t
 	{
 		SurfaceHandle_t surfID;
-		short	surfaceIndex;
-		short	planeIndex;
+		int		surfaceIndex;
+		int		planeIndex;
 	};
 
 	// Builds a transrender_t, then executes it's drawing commands
@@ -116,8 +116,8 @@ private:
 	// a batch is a list of surfaces with the same material - they can be drawn with one call to the materialsystem
 	struct transbatch_t
 	{
-		short	firstSurface;
-		short	surfaceCount;
+		int		firstSurface;
+		int		surfaceCount;
 		IMaterial *pMaterial;
 		int		sortID;
 		int		indexCount;
@@ -134,10 +134,10 @@ private:
 	// from the next node may be appended to this one to improve performance without causing sorting errors.
 	struct transnode_t
 	{
-		short			firstBatch;
-		short			batchCount;
-		short			firstDecalSurface;
-		short			decalSurfaceCount;
+		int				firstBatch;
+		int				batchCount;
+		int				firstDecalSurface;
+		int				decalSurfaceCount;
 	};
 
 	// This is the top-level struct containing all data necessary to render a translucent brush model in optimal order.
@@ -145,16 +145,12 @@ private:
 	// the view usually changes.
 	struct transrender_t
 	{
-		transnode_t		nodes[MAX_TRANS_NODES];
-		SurfaceHandle_t	surfaces[MAX_TRANS_SURFACES];
-		SurfaceHandle_t	decalSurfaces[MAX_TRANS_DECALS];
-		transbatch_t	batches[MAX_TRANS_BATCHES];
+		CUtlVectorFixedGrowable< transnode_t, MAX_TRANS_NODES >			nodes;
+		CUtlVectorFixedGrowable< SurfaceHandle_t, MAX_TRANS_SURFACES >	surfaces;
+		CUtlVectorFixedGrowable< SurfaceHandle_t, MAX_TRANS_DECALS >	decalSurfaces;
+		CUtlVectorFixedGrowable< transbatch_t, MAX_TRANS_BATCHES >		batches;
 		transbatch_t	*pLastBatch;	// These are used to append surfaces to existing batches across nodes.
 		transnode_t		*pLastNode;		// This improves performance.
-		short			nodeCount;
-		short			batchCount;
-		short			surfaceCount;
-		short			decalSurfaceCount;
 	};
 
 	struct BrushInstanceGroup_t

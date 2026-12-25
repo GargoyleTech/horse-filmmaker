@@ -34,6 +34,12 @@ enum
 	SHADOW_DECAL_HANDLE_INVALID = (ShadowDecalHandle_t)~0
 };
 
+//-----------------------------------------------------------------------------
+// Links between shadows (or flashlights) and the models they are on. There is one
+// for every light on every model, which is more than a 16-bit index can count.
+//-----------------------------------------------------------------------------
+typedef unsigned int ModelShadowIndex_t;
+
 
 //-----------------------------------------------------------------------------
 // This structure contains the vertex information for shadows
@@ -117,7 +123,7 @@ public:
 	virtual void ComputeRenderInfo( ShadowDecalRenderInfo_t* pInfo, ShadowHandle_t handle ) const = 0;
 
 	// Shadow state...
-	virtual unsigned short InvalidShadowIndex( ) = 0;
+	virtual ModelShadowIndex_t InvalidShadowIndex( ) = 0;
 	virtual void SetModelShadowState( ModelInstanceHandle_t instance ) = 0;
 
 	virtual void SetNumWorldMaterialBuckets( int numMaterialSortBins ) = 0;

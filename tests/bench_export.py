@@ -1,11 +1,7 @@
-"""Time unattended movie exports and record how busy the machine was.
+"""Time unattended movie exports and append JSON rows to build/bench/results.jsonl.
 
     python tests/bench_export.py --dist dist-base --backend dx9 --width 1280
     python tests/bench_export.py --dist dist --backend dx11 --width 1280 --detail
-
-Each run appends one JSON row to build/bench/results.jsonl. ``export`` runs from
-the first encoder folder to the finished movie. ``total`` adds startup, map load
-and exit. The movie, logs and profile stay in build/bench/<tag>.
 """
 import argparse
 import json
@@ -16,6 +12,8 @@ import subprocess
 import sys
 import threading
 import time
+
+import desktop
 
 ROOT = Path(__file__).resolve().parents[1]
 FILMS = {"soldier": 2276, "heavy": 2347, "engineer": 2204}
@@ -183,4 +181,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if desktop.wanted() and not desktop.on_test_desktop():
+        sys.exit(desktop.run([sys.executable, *sys.orig_argv[1:]]))
     raise SystemExit(main())

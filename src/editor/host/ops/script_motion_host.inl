@@ -192,11 +192,8 @@ struct Plan {
 };
 }
 
-// Pending scripts can query GetPosition/GetRotation before any edits commit.
-// As in QtScriptSelectionPose, average in world space, then use the last DAG
-// as the basis for parent/object queries.
-// Freeze each target or offset in the hierarchy as it stood when Python
-// issued the command. A later script seek must not change earlier edits.
+// Pending scripts query world-averaged poses in the last DAG's basis before edits commit.
+// Freeze targets/offsets at command issue time so later seeks cannot alter earlier edits.
 bool QtCaptureScriptMotion(ScriptMotion *ops,int count){
     if(!ops || count<1)return false;
     auto &edit=ops[count-1];

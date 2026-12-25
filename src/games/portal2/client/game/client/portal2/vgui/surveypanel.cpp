@@ -441,6 +441,7 @@ bool CSurveyPanel::WriteSurveyDataToFile( const char *file )
 	{
 		Warning( "No survey id or version information specified for survey '%s'. Not submitting data.\n", m_szSurveyName );
 		Assert( 0 );
+		g_pFullFileSystem->Close( handle );
 		return false;
 	}
 
@@ -462,8 +463,8 @@ bool CSurveyPanel::WriteSurveyDataToFile( const char *file )
 
 		char szOutputBuff[8192];
 		Q_snprintf( szOutputBuff, sizeof( szOutputBuff), ",\"%s\"", szAnswerBuff );
-		Msg( szOutputBuff );
-		g_pFullFileSystem->FPrintf( handle, szOutputBuff );
+		Msg( "%s", szOutputBuff );
+		g_pFullFileSystem->FPrintf( handle, "%s", szOutputBuff );
 	}
 
 	g_pFullFileSystem->FPrintf( handle, "\n" );

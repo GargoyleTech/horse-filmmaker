@@ -46,22 +46,6 @@ bool GetParticleDefinitionDependencies_1f0200( CDmElement *pDefinition, CUtlSymb
 bool GetModelDependencies_1f0320( const char *pModelName, CUtlSymbolTable *pModels, CUtlSymbolTable *pMaterials, CUtlSymbolTable *pTextures, bool bRecurse, bool bUnk );
 bool GetModelDependencies_1f0680( const char *pModelName, CUtlSymbolTable *pModels, CUtlSymbolTable *pMaterials, CUtlSymbolTable *pTextures, bool bRecurse, bool bUnk );
 bool GetPCFDependencies_1f07d0( const char *pPCFFile, CUtlSymbolTable *pMaterials, CUtlSymbolTable *pTextures, bool bRecurse, bool bUnk );
-// SFM's studioloddata_t is 0x1c bytes (portal2's studio.h has 0x20): the first four fields agree.
-struct SoftDepsLODData_t
-{
-	studiomeshdata_t *m_pMeshData;
-	float m_SwitchPoint;
-	int numMaterials;
-	IMaterial **ppMaterials;
-	int m_nUnk10[ 3 ];
-};
-struct SoftDepsHWData_t
-{
-	int m_RootLOD;
-	int m_NumLODs;
-	SoftDepsLODData_t *m_pLODs;
-	int m_NumStudioMeshes;
-};
 bool FindPCFForParticleSystem_1f0990( const char *pParticleSystemName, char *pPCFFile, int nMaxLen );
 class SoftDepsParticleDef : public CDmeParticleSystemDefinition
 {
@@ -768,12 +752,12 @@ bool GetModelDependencies_1f0320( const char *pModelName, CUtlSymbolTable *pMode
 
 	if ( pMaterials || pTextures )
 	{
-		SoftDepsHWData_t *pHardwareData = (SoftDepsHWData_t *)g_pMDLCache->GetHardwareData( hMDL );
+		studiohwdata_t *pHardwareData = g_pMDLCache->GetHardwareData( hMDL );
 		if ( pHardwareData )
 		{
 			for ( int nLod = 0; nLod < pHardwareData->m_NumLODs; ++nLod )
 			{
-				SoftDepsLODData_t *pLOD = &pHardwareData->m_pLODs[ nLod ];
+				studioloddata_t *pLOD = &pHardwareData->m_pLODs[ nLod ];
 				for ( int j = 0; j < pLOD->numMaterials; ++j )
 				{
 					IMaterial *pMaterial = pLOD->ppMaterials[ j ];

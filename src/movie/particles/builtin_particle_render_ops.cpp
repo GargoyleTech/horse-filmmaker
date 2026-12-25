@@ -383,12 +383,13 @@ const SheetSequenceSample_t *GetSampleForSequence( CSheet *pSheet, float flAge, 
 	if ( pSheet == NULL )
 		return NULL;
 
-	if ( pSheet->m_SheetInfo[nSequence].m_nNumFrames == 1 )
-		return (const SheetSequenceSample_t *) &pSheet->m_SheetInfo[nSequence].m_pSamples[0];
+	const CSheet::SheetInfo_t &sheetInfo = GetSheetInfo( pSheet, nSequence );
+	if ( sheetInfo.m_nNumFrames == 1 )
+		return (const SheetSequenceSample_t *) &sheetInfo.m_pSamples[0];
 
 	flAge *= flAgeScale;
 	unsigned int nFrame = flAge;
-	if ( pSheet->m_SheetInfo[nSequence].m_SeqFlags & SEQ_FLAG_CLAMP )
+	if ( sheetInfo.m_SeqFlags & SEQ_FLAG_CLAMP )
 	{
 		nFrame = MIN( nFrame, SEQUENCE_SAMPLE_COUNT-1 );
 	}
@@ -397,7 +398,7 @@ const SheetSequenceSample_t *GetSampleForSequence( CSheet *pSheet, float flAge, 
 		nFrame &= SEQUENCE_SAMPLE_COUNT-1;
 	}
 
-	return (const SheetSequenceSample_t *) &pSheet->m_SheetInfo[nSequence].m_pSamples[nFrame];
+	return (const SheetSequenceSample_t *) &sheetInfo.m_pSamples[nFrame];
 }
 
 int C_OP_RenderSprites::GetParticlesToRender( CParticleCollection *pParticles, 
@@ -522,7 +523,7 @@ void C_OP_RenderSprites::RenderNonSpriteCardCameraFacingOld( CParticleCollection
 					flAgeScale = m_flAnimationRate * SEQUENCE_SAMPLE_COUNT;
 					if ( m_bAnimateInFPS )
 					{
-						flAgeScale = flAgeScale / pSheet->m_SheetInfo[nSequence].m_flFrameSpan;
+						flAgeScale = flAgeScale / GetSheetInfo( pSheet, nSequence ).m_flFrameSpan;
 					}
 				}
 				pSample = GetSampleForSequence( pSheet,
@@ -631,7 +632,7 @@ void C_OP_RenderSprites::RenderNonSpriteCardCameraFacing( CParticleCollection *p
 				flAgeScale = m_flAnimationRate * SEQUENCE_SAMPLE_COUNT;
 				if ( m_bAnimateInFPS )
 				{
-					flAgeScale = flAgeScale / pSheet->m_SheetInfo[nSequence].m_flFrameSpan;
+					flAgeScale = flAgeScale / GetSheetInfo( pSheet, nSequence ).m_flFrameSpan;
 				}
 				pSample = GetSampleForSequence( pSheet,
 												pParticle->m_flAnimationTimeValue,
@@ -1021,7 +1022,7 @@ template<bool bPerParticleOutline, bool bDoNormals, class T> void C_OP_RenderSpr
 		int nSequence = pSortList->m_nSequenceID;
 		if ( m_bAnimateInFPS )
 		{
-			flAgeScale = flAgeScale / info.m_pParticles->m_Sheet()->m_SheetInfo[nSequence].m_flFrameSpan;
+			flAgeScale = flAgeScale / GetSheetInfo( info.m_pParticles->m_Sheet(), nSequence ).m_flFrameSpan;
 		}
 		pSample = GetSampleForSequence( info.m_pSheet,
 										pSortList->m_flAnimationTimeValue,
@@ -1118,7 +1119,7 @@ void C_OP_RenderSprites::RenderSpriteCard( CMeshBuilder &meshBuilder, SpriteRend
 		int nSequence = SubFloat( info.m_pSequenceNumber[ nGroup * info.m_nSequenceStride ], nOffset );
 		if ( m_bAnimateInFPS )
 		{
-			flAgeScale = flAgeScale / info.m_pParticles->m_Sheet()->m_SheetInfo[nSequence].m_flFrameSpan;
+			flAgeScale = flAgeScale / GetSheetInfo( info.m_pParticles->m_Sheet(), nSequence ).m_flFrameSpan;
 		}
 		pSample = GetSampleForSequence( info.m_pSheet,
 										info.m_pParticles->m_flCurTime - SubFloat( info.m_pCreationTimeStamp[ nGroup * info.m_nCreationTimeStride ], nOffset ), 
@@ -1205,8 +1206,8 @@ void C_OP_RenderSprites::RenderTwoSequenceSpriteCardNew(  CMeshBuilder &meshBuil
 
 		if ( m_bAnimateInFPS )
 		{
-			flAgeScale = flAgeScale / info.m_pParticles->m_Sheet()->m_SheetInfo[pSortList->m_nSequenceID].m_flFrameSpan;
-			flAgeScale2 = flAgeScale2 / info.m_pParticles->m_Sheet()->m_SheetInfo[pSortList->m_nSequenceID1].m_flFrameSpan;;
+			flAgeScale = flAgeScale / GetSheetInfo( info.m_pParticles->m_Sheet(), pSortList->m_nSequenceID ).m_flFrameSpan;
+			flAgeScale2 = flAgeScale2 / GetSheetInfo( info.m_pParticles->m_Sheet(), pSortList->m_nSequenceID1 ).m_flFrameSpan;;
 		}
 		pSample = GetSampleForSequence( 
 			info.m_pSheet,
@@ -2301,6 +2302,9 @@ struct RopeRenderInfo_t
 };
 
 
+// One rope segment has to fit in the dynamic vertex and index buffers
+#define MAX_ROPE_SUBDIVISIONS 1024
+
 struct RenderRopeContext_t
 {
 	float m_flRenderedRopeLength;
@@ -2349,10 +2353,7 @@ class C_OP_RenderRope : public CParticleOperatorInstance
 
 	virtual void InitParams( CParticleSystemDefinition *pDef )
 	{
-		if ( m_nSubdivCount <= 0 )
-		{
-			m_nSubdivCount = 1;
-		}
+		m_nSubdivCount = clamp( m_nSubdivCount, 1, MAX_ROPE_SUBDIVISIONS );
 		if ( m_flTexelSizeInUnits <= 0 )
 		{
 			m_flTexelSizeInUnits = 1.0f;
@@ -2648,8 +2649,9 @@ void C_OP_RenderRope::RenderSpriteCard_Internal( T *pVertices, CCachedParticleBa
 			int nNumVerticesPerSegment = 2 * m_nSubdivCount;
 
 			pMesh->DrawModulated( vecDiffuseModulation );
-			meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, 2 + nNumSegmentsIWillRenderPerBatch * nNumVerticesPerSegment,
-				nNumIndicesPerSegment * nNumSegmentsIWillRenderPerBatch );
+			// The copied points below and the last piece of the rope come on top of the segments
+			meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, 4 + nNumSegmentsIWillRenderPerBatch * nNumVerticesPerSegment,
+				6 + nNumIndicesPerSegment * nNumSegmentsIWillRenderPerBatch );
 
 			pIndices = (uint32*)( meshBuilder.BaseIndexData() + meshBuilder.GetCurrentIndex() );
 			nIndexOffset = meshBuilder.GetIndexOffset();
@@ -2766,9 +2768,11 @@ void C_OP_RenderRope::RenderSpriteCard( CParticleCollection *pParticles, const V
 	int nNumIndicesPerSegment = 6 * m_nSubdivCount;
 	int nNumVerticesPerSegment = 2 * m_nSubdivCount;
 
-	int nNumSegmentsPerBatch = MIN( ( nMaxVertices - 2 )/nNumVerticesPerSegment,
-									( nMaxIndices ) / nNumIndicesPerSegment );
-	
+	int nNumSegmentsPerBatch = MIN( ( nMaxVertices - 4 )/nNumVerticesPerSegment,
+									( nMaxIndices - 6 ) / nNumIndicesPerSegment );
+	if ( nNumSegmentsPerBatch < 1 )
+		return;
+
 	int nNumSegmentsIWillRenderPerBatch = MIN( nNumSegmentsPerBatch, nSegmentsToRender );
 	int nSegmentsAvailableInBuffer = nNumSegmentsIWillRenderPerBatch;
 
@@ -2839,7 +2843,10 @@ void C_OP_RenderRope::RenderSpriteCard( CParticleCollection *pParticles, const V
 			}
 			else
 			{
-				Assert( 0 );
+				ExecuteOnce( Warning( "Can't render a rope with material \"%s\", it needs $splinetype\n", pMaterial->GetName() ) );
+				meshBuilder.End();
+				// The mesh is empty, but the next user of the dynamic mesh relies on it having been drawn
+				pMesh->DrawModulated( vecDiffuseModulation );
 			}
 		}
 	}
@@ -3438,8 +3445,8 @@ void C_OP_RenderModels::Render( IMatRenderContext *pRenderContext, CParticleColl
 		float flScale = SubFloat( pRadius[ nGroup * nRadStride ], nOffset );
 
 		float rot = SubFloat( pRot[ nGroup * nRotStride ], nOffset );
-		float yaw = SubFloat( pYaw[ nGroup * nRotStride ], nOffset );
-		float pitch = SubFloat( pPitch[ nGroup * nRotStride ], nOffset );
+		float yaw = SubFloat( pYaw[ nGroup * nYawStride ], nOffset );
+		float pitch = SubFloat( pPitch[ nGroup * nPitchStride ], nOffset );
 
 		matrix3x4_t matRotate, matDir, matFinal;
 

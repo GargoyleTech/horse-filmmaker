@@ -14222,11 +14222,7 @@ static const SfmNativeProgram sfmNative[]={
 {"worldtwotextureblend_ps20b",81,"ps_2_b","SHADER_MODEL_PS_2_B",8192,16,13,{{"DETAILTEXTURE",0,2,16},{"BUMPMAP",0,2,32},{"VERTEXCOLOR",0,2,64},{"SELFILLUM",0,2,128},{"DETAIL_ALPHA_MASK_BASE_TEXTURE",0,2,256},{"FLASHLIGHT",0,2,512},{"SEAMLESS",0,2,1024},{"FLASHLIGHTDEPTHFILTERMODE",0,4,2048},{"SHADER_SRGB_READ",0,1,8192},{"WRITEWATERFOGTODESTALPHA",0,2,1},{"PIXELFOGTYPE",0,2,2},{"WRITE_DEPTH_TO_DESTALPHA",0,2,4},{"FLASHLIGHTSHADOWS",0,2,8}}},
 {"worldtwotextureblend_ps30",81,"ps_3_0","SHADER_MODEL_PS_3_0",12288,32,14,{{"DETAILTEXTURE",0,2,32},{"BUMPMAP",0,2,64},{"VERTEXCOLOR",0,2,128},{"SELFILLUM",0,2,256},{"DETAIL_ALPHA_MASK_BASE_TEXTURE",0,2,512},{"FLASHLIGHT",0,2,1024},{"SEAMLESS",0,2,2048},{"FLASHLIGHTDEPTHFILTERMODE",0,3,4096},{"SHADER_SRGB_READ",0,1,12288},{"WRITEWATERFOGTODESTALPHA",0,2,1},{"PIXELFOGTYPE",0,2,2},{"WRITE_DEPTH_TO_DESTALPHA",0,2,4},{"FLASHLIGHTSHADOWS",0,2,8},{"UBERLIGHT",0,2,16}}},
 };
-// D3DCompile of one combo can take a few hundred milliseconds, which shows
-// up as a stall the first time a material is drawn (for example while
-// scrubbing into a new shot). Keep compiled bytecode in the write path,
-// keyed by everything that feeds the compiler: the embedded sources, the
-// profile, the flags and every macro.
+// Disk cache for D3DCompile bytecode, keyed by sources, profile, flags, and macros.
 namespace SfmNativeCache {
 static uint64 Mix(uint64 h,const void *data,size_t bytes)
 {
@@ -14358,6 +14354,7 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
         }
         if (lookup.m_nStaticIndex<0 || lookup.m_nStaticIndex>=spec.total || lookup.m_nStaticIndex%spec.dynamicCount) {
             Warning("Invalid native shader static permutation %s %d\n",pName,lookup.m_nStaticIndex);
+            lookup.m_Flags|=SHADER_FAILED_LOAD;
             return false;
         }
         lookup.sfmNativeIndex=n;
@@ -14397,6 +14394,7 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
 		{
 			// shouldn't happen
 			Assert( 0 );
+			lookup.m_Flags |= SHADER_FAILED_LOAD;
 			return false;
 		}
 	}
@@ -14513,6 +14511,7 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
 		if( !g_pFullFileSystem->Read( lookup.m_pComboDictionary, pHeader->m_nDynamicCombos * sizeof( ShaderDictionaryEntry_t ), hFile ) )
 		{
 			g_pFullFileSystem->Close( hFile );
+			lookup.m_Flags |= SHADER_FAILED_LOAD;
 			if( !IsCert() )
 			{
 				const char *pShaderName;
@@ -14544,6 +14543,7 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
 		if ( !nStartingOffset )
 		{
 			g_pFullFileSystem->Close( hFile );
+			lookup.m_Flags |= SHADER_FAILED_LOAD;
 			const char *pShaderName;
 			pShaderName = m_ShaderSymbolTable.String( pFileCache->m_Filename );
 			Warning( "Shader '%s' - All dynamic combos skipped. This is bad!\n", pShaderName );
@@ -15104,6 +15104,10 @@ VertexShader_t CShaderManager::CreateVertexShader( const char *pFileName, int nS
 			return INVALID_SHADER;
 		}
 	}
+	else if ( m_VertexShaderDict[shader].m_Flags & SHADER_FAILED_LOAD )
+	{
+		return INVALID_SHADER;
+	}
 	m_VertexShaderDict[shader].IncRefCount();
 	return shader;
 }
@@ -15132,6 +15136,10 @@ PixelShader_t CShaderManager::CreatePixelShader( const char *pFileName, int nSta
 		{
 			return INVALID_SHADER;
 		}
+	}
+	else if ( m_PixelShaderDict[shader].m_Flags & SHADER_FAILED_LOAD )
+	{
+		return INVALID_SHADER;
 	}
 	m_PixelShaderDict[shader].IncRefCount();
 	return shader;
@@ -15301,6 +15309,19 @@ void CShaderManager::SetVertexShader( VertexShader_t shader )
             ++table.m_nNumDynamicCombosAfterSkips;
         }
     }
+	// Check to see if we're out of range
+	if ( vshIndex >= vshLookup.m_ShaderStaticCombos.m_nCount )
+	{
+		SetVertexShaderState( 0 );
+		static bool s_bWarned = false;
+		if ( !s_bWarned )
+		{
+			s_bWarned = true;
+			Warning( "***** Invalid vertex shader index (out of range): %s static: %d dynamic: %d\n",
+				m_ShaderSymbolTable.String( vshLookup.m_Name ), vshLookup.m_nStaticIndex, vshIndex );
+		}
+		return;
+	}
     HardwareShader_t dxshader = vshLookup.m_ShaderStaticCombos.m_pHardwareShaders[vshIndex];
 #endif
 
@@ -15401,7 +15422,7 @@ void CShaderManager::SetPixelShader( PixelShader_t shader )
 			PixelShader_t variant = m_PixelShaderDict.Find( lookup );
 			if ( variant == m_PixelShaderDict.InvalidIndex() )
 				variant = CreatePixelShader( pVariant, lookup.m_nStaticIndex );
-			if ( variant != INVALID_SHADER )
+			if ( variant != INVALID_SHADER && !( m_PixelShaderDict[variant].m_Flags & SHADER_FAILED_LOAD ) )
 				shader = variant;
 		}
 	}
@@ -15415,11 +15436,16 @@ void CShaderManager::SetPixelShader( PixelShader_t shader )
 #endif
 
 	// Check to see if we're out of range
-	if ( pshIndex > pshLookup.m_ShaderStaticCombos.m_nCount )
+	if ( pshIndex >= pshLookup.m_ShaderStaticCombos.m_nCount )
 	{
 		SetPixelShaderState( 0 );
-		Warning( "***** Invalid pixel shader index (out of range)." );
-		Assert( 0 );
+		static bool s_bWarned = false;
+		if ( !s_bWarned )
+		{
+			s_bWarned = true;
+			Warning( "***** Invalid pixel shader index (out of range): %s static: %d dynamic: %d\n",
+				m_ShaderSymbolTable.String( pshLookup.m_Name ), pshLookup.m_nStaticIndex, pshIndex );
+		}
 		return;
 	}
 	

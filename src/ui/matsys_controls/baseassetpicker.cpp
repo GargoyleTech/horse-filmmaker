@@ -1487,7 +1487,9 @@ void CBaseAssetPicker::OnCommand( const char *pCommand )
 		KeyValues *pKeyValues = new KeyValues( "AssetPickerFind" );
 
 		int nLength = m_pFullPath->GetTextLength();
-		char *pPath = (char *)stackalloc( ( nLength + 1 ) * sizeof( char ) );
+		CUtlVector< char > path;
+		path.SetCount( nLength + 1 );
+		char *pPath = path.Base();
 		if ( nLength > 0 )
 		{
 			m_pFullPath->GetText( pPath, nLength + 1 );
@@ -1623,7 +1625,9 @@ void CBaseAssetPicker::OnTextChanged( KeyValues *pKeyValues )
 	if ( pSource == m_pFilter )
 	{
 		int nLength = m_pFilter->GetTextLength();
-		char *pNewFilter = (char*)stackalloc( (nLength+1) * sizeof(char) );
+		CUtlVector< char > newFilter;
+		newFilter.SetCount( nLength + 1 );
+		char *pNewFilter = newFilter.Base();
 		if ( nLength > 0 )
 		{
 			m_pFilter->GetText( pNewFilter, nLength+1 );

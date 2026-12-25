@@ -194,15 +194,10 @@ void CStoryBoardClipImagePanel::Update()
 	}
 	else
 	{
-		int nLen = Q_strlen( m_hClip->GetClipText() ) + 1;
-		char *pClipText = (char*)_alloca( nLen );
-		Q_strncpy( pClipText, m_hClip->GetClipText(), nLen );
-		char *pCr = strchr( pClipText, '\n' );
-		if ( pCr )
-		{
-			*pCr = 0;
-		}
-		m_pClipText->SetText( pClipText );
+		const char *pClipText = m_hClip->GetClipText();
+		CUtlString firstLine;
+		firstLine.SetDirect( pClipText, (int)strcspn( pClipText, "\n" ) );
+		m_pClipText->SetText( firstLine.Get() );
 	}
 }
 
@@ -223,15 +218,10 @@ void CStoryBoardClipImagePanel::SetClipInfo( const StoryBoardClipDescription_t &
 	}
 	else
 	{
-		int nLen = Q_strlen( m_hClip->GetClipText() ) + 1;
-		char *pClipText = (char*)_alloca( nLen );
-		Q_strncpy( pClipText, m_hClip->GetClipText(), nLen );
-		char *pCr = strchr( pClipText, '\n' );
-		if ( pCr )
-		{
-			*pCr = 0;
-		}
-		m_pClipText->SetText( pClipText );
+		const char *pClipText = m_hClip->GetClipText();
+		CUtlString firstLine;
+		firstLine.SetDirect( pClipText, (int)strcspn( pClipText, "\n" ) );
+		m_pClipText->SetText( firstLine.Get() );
 	}
 }
 

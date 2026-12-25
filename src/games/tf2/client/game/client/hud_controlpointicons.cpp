@@ -854,7 +854,11 @@ void CHudControlPointIcons::PerformLayout( void )
 
 					if ( iIconIndex != -1 )
 					{
-						iCapPointLines[iLine][iCapIndex] = iIconIndex+1;
+						// Points can be repeated, so a map can ask for more icons than there are points
+						if ( iLine < MAX_CONTROL_POINTS && iCapIndex < MAX_CONTROL_POINTS )
+						{
+							iCapPointLines[iLine][iCapIndex] = iIconIndex+1;
+						}
 						*pszChar = cOrg;
 						if ( *pszChar == ',' )
 						{
@@ -879,7 +883,10 @@ void CHudControlPointIcons::PerformLayout( void )
 			{
 				if ( m_Icons[i]->GetCapIndex() == iCPIndex )
 				{
-					iCapPointLines[iLine][iCapIndex] = i+1;
+					if ( iLine < MAX_CONTROL_POINTS && iCapIndex < MAX_CONTROL_POINTS )
+					{
+						iCapPointLines[iLine][iCapIndex] = i+1;
+					}
 					break;
 				}
 			}
@@ -890,7 +897,7 @@ void CHudControlPointIcons::PerformLayout( void )
 	{
 		// By default, put all the caps on a single line
 		int iCPIndex = 0;
-		for (int iIcon = 0; iIcon < m_Icons.Count(); iIcon++)
+		for (int iIcon = 0; iIcon < m_Icons.Count() && iIcon < MAX_CONTROL_POINTS; iIcon++)
 		{
 			iCapPointLines[0][iCPIndex] = iIcon+1;
 			iCPIndex++;
@@ -1315,11 +1322,14 @@ void CControlPointProgressBar::Paint( void )
 //-----------------------------------------------------------------------------
 void CControlPointProgressBar::SetupForPoint( CControlPointIcon *pIcon )
 {
+	m_pAttachedToIcon = pIcon;
+
 	C_BasePlayer *pPlayer = C_BasePlayer::GetLocalPlayer();
 	if ( !pPlayer )
+	{
+		SetVisible( false );
 		return;
-
-	m_pAttachedToIcon = pIcon;
+	}
 
 	bool bInWinState = TeamplayRoundBasedRules() ? TeamplayRoundBasedRules()->RoundHasBeenWon() : false;
 

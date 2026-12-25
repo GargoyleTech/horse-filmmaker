@@ -14,17 +14,8 @@
 namespace dx11 {
 struct Renderer;
 
-// Commands for the render thread. One producer, the thread that owns the
-// Source device interface, and one consumer. Positions only ever grow. Memory
-// is a ring, and a command never straddles its end.
-//
-// A locked buffer hands out stream memory, and the command that consumes it is
-// recorded later, at the unlock. Retain keeps those bytes from being reused
-// while the consumer is between the two. The ring fits in the L3 cache.
-//
-// The consumer can hold a range of commands and run it twice. Its memory stays
-// taken until the second run. The producer has to end the range before it waits
-// for anything, and gives up on a range that would fill the ring.
+// SPSC command ring (monotone positions, no wrap mid-command; retain() pins lock memory until unlock).
+// Rehearsed ranges stay pinned until run twice; producer ends them before waiting or on overflow.
 class Stream {
 public:
     static constexpr uint64_t Capacity = 16u << 20, Retain = 4u << 20;

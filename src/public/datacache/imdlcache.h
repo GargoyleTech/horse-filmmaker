@@ -101,6 +101,8 @@ enum MDLCacheFlush_t
 	MDLCACHE_FLUSH_ALL              = 0xFFFFFFFF
 };
 
+typedef void (*MDLCacheFlushFunc_t)();
+
 
 //-----------------------------------------------------------------------------
 // The main MDL cacher 
@@ -213,6 +215,11 @@ public:
 	virtual void ReloadVCollide( MDLHandle_t handle ) = 0;
 
 	virtual bool ReleaseAnimBlockAllocator() = 0;
+
+	// Called on the main thread before a flush of studiohdrs. A flush skips the
+	// headers that are still locked, so release them here to get the new ones.
+	virtual void AddFlushFunc( MDLCacheFlushFunc_t func ) = 0;
+	virtual void RemoveFlushFunc( MDLCacheFlushFunc_t func ) = 0;
 };
 
 DECLARE_TIER3_INTERFACE( IMDLCache, g_pMDLCache );

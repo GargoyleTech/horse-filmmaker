@@ -292,12 +292,8 @@ public:
         commitTimeSelection(range,next?tr("Jump Time Selection To Next Bookmark"):
                                       tr("Jump Time Selection To Previous Bookmark"),frame);
     }
-    // CClipEditorTimelinePage::OnCopyBookmarks / OnPasteBookmarks.
-    // Preserve movie time across tracks, including a shot's offset and scale.
-    // PasteBookmarks_b2dc0: with no bookmark items on the clipboard, add a
-    // bookmark at every key time of the copied "Curve" items. The Qt curve
-    // clipboard pastes relative to the head, so the key times land there
-    // too, keeping the spacing between curves. Sampled values are not keys.
+    // Preserve movie time across tracks (including shot offset/scale). With no
+    // bookmarks on the clipboard, paste bookmarks at copied "Curve" key times.
     QVector<double> curveBookmarkFrames(int *curves=nullptr)const{
         QVector<double> frames;
         if(curves)*curves=0;
@@ -458,14 +454,9 @@ public:
         std::stable_sort(marks.begin(),marks.end(),[](const Mark &a,const Mark &b){return a.tick<b.tick;});
         editMarks(t,next,index<0?tr("Add Bookmark At Time"):tr("Edit bookmark"));
     }
-    // CQTimestripWidget::OnCustomContextMenuRequested (0x19c6e0) titles the
-    // bookmark row menu and appends Time Code Display. The toolbar dropdown
-    // (CQTimestripEditor::OnAboutToShowBookmarkMenu 0x19e590) passes ruler
-    // false and shows only CQBookmarkManager::AddBookmarkItems_b25e0.
+    // Toolbar dropdown (ruler=false) shows only bookmark items; ruler/row adds title & Time Code.
     void markMenu(int index,double frame,QPoint pos,bool ruler=true){
-        // Graph mode is the x64 key mode: a row click away from any
-        // bookmark, with none selected, shows the retail "Keys" items.
-        // A bookmark hit or the toolbar dropdown keeps the bookmark menu.
+        // In Graph mode, empty row clicks show the "Keys" menu when nothing is selected.
         if(mode==2 && ruler && index<0 && selectedMark.isEmpty() && curve){keyRowMenu(pos);return;}
         auto t=currentMarks();
         if(!t){

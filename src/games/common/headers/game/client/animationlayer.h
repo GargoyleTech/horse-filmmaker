@@ -96,6 +96,7 @@ inline C_AnimationLayer::C_AnimationLayer()
 	m_pOwner = NULL;
 	m_nInvalidatePhysicsBits = 0;
 #endif
+	m_nOrder = 0;
 
 	Reset();
 }

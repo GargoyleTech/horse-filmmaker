@@ -139,13 +139,22 @@ void CCachedRenderData::SetupComputation( mstudiomesh_t *pMesh, bool flexComputa
 	if (dict.m_Tag != m_CurrentTag)
 	{
 		dict.m_FirstIndex = m_IndexCount;
-		dict.m_IndexCount = pMesh->numvertices;
+		dict.m_IndexCount = clamp( pMesh->numvertices, 0, MAXSTUDIOVERTS );
 		dict.m_Tag = m_CurrentTag;
 		m_IndexCount += dict.m_IndexCount;
 	}
 
 	if (flexComputation)
 		dict.m_FlexTag = m_CurrentTag;
+
+	// Mesh vertex indices are 16 bit, so with this much room none of them can go out of bounds
+	int nNewEntries = dict.m_FirstIndex + MAXSTUDIOVERTS - m_pFlexIndex.Count();
+	if ( nNewEntries > 0 )
+	{
+		memset( &m_pFlexIndex[ m_pFlexIndex.AddMultipleToTail( nNewEntries ) ], 0, nNewEntries * sizeof( CacheIndex_t ) );
+		memset( &m_pThinFlexIndex[ m_pThinFlexIndex.AddMultipleToTail( nNewEntries ) ], 0, nNewEntries * sizeof( CacheIndex_t ) );
+		memset( &m_pWorldIndex[ m_pWorldIndex.AddMultipleToTail( nNewEntries ) ], 0, nNewEntries * sizeof( CacheIndex_t ) );
+	}
 
 	m_pFirstFlexIndex = &m_pFlexIndex[dict.m_FirstIndex];
 	m_pFirstThinFlexIndex = &m_pThinFlexIndex[dict.m_FirstIndex];
@@ -230,8 +239,11 @@ CachedPosNorm_t* CCachedRenderData::CreateWorldVertex( int vertex )
 	Assert( m_pFirstWorldIndex );
 	if ( m_pFirstWorldIndex[vertex].m_Tag != m_CurrentTag )
 	{
+		// Out of cache space, hand out the spare entry without remembering it
+		if ( m_WorldVertexCount >= MAXSTUDIOVERTS )
+			return &m_pWorldVerts[MAXSTUDIOVERTS];
+
 		// Point the world list to the new world vertex
-		Assert( m_WorldVertexCount < MAXSTUDIOVERTS );
 		m_pFirstWorldIndex[vertex].m_Tag = m_CurrentTag;
 		m_pFirstWorldIndex[vertex].m_VertexIndex = m_WorldVertexCount;
 

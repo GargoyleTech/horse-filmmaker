@@ -104,6 +104,9 @@ void CAnimationLayer::Init( CBaseAnimatingOverlay *pOverlay )
 	m_flCycle = 0;
 	m_flPrevCycle = 0;
 	m_bSequenceFinished = false;
+	m_bLooping = false;
+	m_flBlendIn = 0;
+	m_flBlendOut = 0;
 	m_nActivity = ACT_INVALID;
 	m_nSequence = 0;
 	m_nPriority = 0;
@@ -111,6 +114,7 @@ void CAnimationLayer::Init( CBaseAnimatingOverlay *pOverlay )
 	m_flKillRate = 100.0;
 	m_flKillDelay = 0.0;
 	m_flPlaybackRate = 1.0;
+	m_flLastEventCheck = 0;
 	m_flLastAccess = gpGlobals->curtime;
 	m_flLayerAnimtime = 0;
 	m_flLayerFadeOuttime = 0;
@@ -519,6 +523,11 @@ void CBaseAnimatingOverlay::OnRestore( )
 {
 	int i;
 
+	if ( m_AnimOverlay.Count() > 0 )
+	{
+		m_AnimOverlay.EnsureCapacity( MAX_OVERLAYS );
+	}
+
 	// force order of unused layers to current MAX_OVERLAYS
 	// and Tracker 48843 (Alyx skating after restore) restore the owner entity ptr (otherwise the network layer won't get NetworkStateChanged signals until the layer is re-Init()'ed
 	for (i = 0; i < m_AnimOverlay.Count(); i++)
@@ -727,6 +736,9 @@ int CBaseAnimatingOverlay::AllocateLayer( int iPriority )
 			iNumOpen++;
 		}
 	}
+
+	// Animation events are fired from inside a layer and can add layers, so the storage must never move
+	m_AnimOverlay.EnsureCapacity( MAX_OVERLAYS );
 
 	if (iOpenLayer == -1)
 	{
@@ -1164,6 +1176,7 @@ void CBaseAnimatingOverlay::SetNumAnimOverlays( int num )
 {
 	if ( m_AnimOverlay.Count() < num )
 	{
+		m_AnimOverlay.EnsureCapacity( MAX_OVERLAYS );
 		m_AnimOverlay.AddMultipleToTail( num - m_AnimOverlay.Count() );
 		NetworkStateChanged();
 	}

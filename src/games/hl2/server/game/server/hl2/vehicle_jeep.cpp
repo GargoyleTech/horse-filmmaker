@@ -211,6 +211,9 @@ void CPropJeep::Spawn( void )
 	SetVehicleType( VEHICLE_TYPE_CAR_WHEELS );
 
 	BaseClass::Spawn();
+	if ( IsMarkedForDeletion() )
+		return;		// no script or model
+
 	m_flHandbrakeTime = gpGlobals->curtime + 0.1;
 	m_bInitialHandbrake = false;
 

@@ -924,6 +924,8 @@ void Host_Disconnect( bool bShowMainMenu )
 		g_pQueuedLoader->EndMapLoading( false );
 	}
 
+	Host_AllowQueuedMaterialSystem( false );
+
 #ifndef DEDICATED
 	if ( !sv.IsDedicated() )
 	{
@@ -937,7 +939,6 @@ void Host_Disconnect( bool bShowMainMenu )
 	}
 #endif
 
-	Host_AllowQueuedMaterialSystem( false );
 	HostState_GameShutdown();
 }
 

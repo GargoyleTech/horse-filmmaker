@@ -17,6 +17,7 @@
 #include "datamodel/dmattribute.h"
 #include "tier1/utlrbtree.h"
 #include "tier1/utlhash.h"
+#include "tier1/generichash.h"
 
 
 //-----------------------------------------------------------------------------
@@ -61,7 +62,7 @@ public:
 	void Clear();
 
 	// iteration through elements
-	DmElementDictHandle_t FirstElement() { return 0; }
+	DmElementDictHandle_t FirstElement() { return m_Dict.Count() ? 0 : ELEMENT_DICT_HANDLE_INVALID; }
 	DmElementDictHandle_t NextElement( DmElementDictHandle_t h )
 	{
 		return m_Dict.IsValidIndex( h+1 ) ? h+1 : ELEMENT_DICT_HANDLE_INVALID;
@@ -104,7 +105,7 @@ private:
 		}
 		static unsigned int HashKey( const DmIdPair_t& that )
 		{
-			return *( unsigned int* )&that.m_oldId.m_Value;
+			return MurmurHash2( &that.m_oldId, sizeof( that.m_oldId ), 0 );
 		}
 		static bool Compare( const DmIdPair_t& a, const DmIdPair_t& b )
 		{
@@ -174,8 +175,8 @@ private:
 		CDmElement* m_pElement;
 	};
 
-	// Creates the list of all things to serialize
-	void BuildElementList_R( CDmElement *pRoot, bool bFlatMode, bool bIsRoot );
+	// Adds an element, returns false if there is nothing to follow from here
+	bool AddElement( CDmElement *pElement, bool bFlatMode, bool bIsRoot );
 	static bool LessFunc( const ElementInfo_t &lhs, const ElementInfo_t &rhs );
 
 	CUtlBlockRBTree< ElementInfo_t, DmElementDictHandle_t > m_Dict;

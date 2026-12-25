@@ -209,6 +209,9 @@ void CDispInfo::AddDynamicLights( dlight_t *pLights, unsigned int mask )
 CDispDecalFragment* CDispInfo::AllocateDispDecalFragment( DispDecalHandle_t h, int nVerts )
 {
 	DispDecalFragmentHandle_t f = s_DispDecalFragments.Alloc(true);
+	if ( f == s_DispDecalFragments.InvalidIndex() )
+		return NULL;
+
 	s_DispDecalFragments.LinkBefore( s_DispDecals[h].m_FirstFragment, f ); 
 	s_DispDecals[h].m_FirstFragment = f;
 	CDispDecalFragment* pf = &s_DispDecalFragments[f];
@@ -325,17 +328,24 @@ void CDispInfo::NotifyRemoveDecal( DispDecalHandle_t h )
 //-----------------------------------------------------------------------------
 // Allocates fragments...
 //-----------------------------------------------------------------------------
-CDispShadowFragment* CDispInfo::AllocateShadowDecalFragment( DispShadowHandle_t h, int nCount )
+ShadowVertex_t* CDispInfo::AllocateShadowDecalFragment( DispShadowHandle_t h, int nCount )
 {
 	s_ShadowFragmentAllocLock.Lock();
 	DispShadowFragmentHandle_t f = s_DispShadowFragments.Alloc(true);
+	if ( f == s_DispShadowFragments.InvalidIndex() )
+	{
+		s_ShadowFragmentAllocLock.Unlock();
+		return NULL;
+	}
+
 	s_DispShadowFragments.LinkBefore( s_DispShadowDecals[h].m_FirstFragment, f ); 
 	s_DispShadowDecals[h].m_FirstFragment = f;
 	CDispShadowFragment* pf = &s_DispShadowFragments[f];
 	pf->m_nVerts = nCount;
-	pf->m_ShadowVerts = new ShadowVertex_t[nCount];
+	ShadowVertex_t *pVerts = new ShadowVertex_t[nCount];
+	pf->m_ShadowVerts = pVerts;
 	s_ShadowFragmentAllocLock.Unlock();
-	return pf;
+	return pVerts;
 }
 
 
@@ -616,28 +626,19 @@ void CDispInfo::SetTag()
 #pragma optimize( "g", off )
 #pragma optimize( "", on )
 
-void DispInfo_BuildPrimLists( int nSortGroup, SurfaceHandle_t *pList, int listCount, bool bDepthOnly,
-	CDispInfo *visibleDisps[MAX_MAP_DISPINFO], int &nVisibleDisps )
+static void DispInfo_BuildPrimLists( SurfaceHandle_t *pList, int listCount )
 {
 	VPROF("DispInfo_BuildPrimLists");
 
-	nVisibleDisps = 0;
 	for( int i = 0; i < listCount; i++ )
 	{
 		CDispInfo *pDisp = static_cast<CDispInfo*>( pList[i]->pDispInfo );
-		if( !pDisp->Render( pDisp->m_pMesh, false ) )
-			continue;
-
-		// Add it to the list of visible displacements.
-		if( nVisibleDisps < MAX_MAP_DISPINFO )
-		{
-			visibleDisps[nVisibleDisps++] = pDisp;
-		}
+		pDisp->Render( pDisp->m_pMesh, false );
 	}
 }
 
 void DispInfo_GetVisibleDispsAndAddOverlayFragmentsToRenderList( int nSortGroup, SurfaceHandle_t *pList, int listCount,
-	CDispInfo *visibleDisps[MAX_MAP_DISPINFO], int &nVisibleDisps )
+	CDispInfo **visibleDisps, int &nVisibleDisps )
 {
 	VPROF( "DispInfo_GetVisibleDispsAndAddOverlayFragmentsToRenderList" );
 
@@ -647,11 +648,7 @@ void DispInfo_GetVisibleDispsAndAddOverlayFragmentsToRenderList( int nSortGroup,
 	{
 		CDispInfo *pDisp = static_cast<CDispInfo*>( pList[i]->pDispInfo );
 
-		// Add it to the list of visible displacements.
-		if( nVisibleDisps < MAX_MAP_DISPINFO )
-		{
-			visibleDisps[nVisibleDisps++] = pDisp;
-		}
+		visibleDisps[nVisibleDisps++] = pDisp;
 
 		OverlayMgr()->AddFragmentListToRenderList( nSortGroup, MSurf_OverlayFragmentList( pList[i] ), true );
 	}
@@ -983,7 +980,8 @@ void DispInfo_DrawDecalsGroup( int iGroup, int iTreeType )
 					nCount = fragment.m_nVerts;
 
 					// Overflow - new mesh, batch.
-					if ( ( ( nVertCount + nCount ) >= nDecalSortMaxVerts ) || ( nIndexCount + ( nCount - 2 ) >= nDecalSortMaxIndices ) )
+					bool bBatchesFull = bBatchInit && ( meshList.m_aBatches.Count() >= meshList.m_aBatches.NumAllocated() );
+					if ( !bMeshInit && ( bBatchesFull || ( ( nVertCount + nCount ) >= nDecalSortMaxVerts ) || ( nIndexCount + ( nCount - 2 ) >= nDecalSortMaxIndices ) ) )
 					{
 						// Finish this batch.
 						if ( pBatch )
@@ -1359,10 +1357,7 @@ void DispInfo_RenderListWorld( int nSortGroup, SurfaceHandle_t *pList, int listC
 	g_bDispOrthoRender = bOrtho;
 
 	// Build up the CPrimLists for all the displacements.
-	CDispInfo *visibleDisps[MAX_MAP_DISPINFO];
-	int nVisibleDisps;
-
-	DispInfo_BuildPrimLists( nSortGroup, pList, listCount, depthMode != DEPTH_MODE_NORMAL, visibleDisps, nVisibleDisps );
+	DispInfo_BuildPrimLists( pList, listCount );
 
 	// Draw..
 	DispInfo_DrawPrimLists( (ERenderDepthMode)depthMode );
@@ -1382,7 +1377,9 @@ void DispInfo_RenderListDecalsAndOverlays( int nSortGroup, SurfaceHandle_t *pLis
 	g_bDispOrthoRender = bOrtho;
 
 	// Build up the CPrimLists for all the displacements.
-	CDispInfo *visibleDisps[MAX_MAP_DISPINFO];
+	// CS:GO lists can exceed the legacy 2048-displacement limit.
+	CUtlMemory<CDispInfo *> storage( 0, listCount );
+	CDispInfo **visibleDisps = storage.Base();
 	int nVisibleDisps;
 
 	DispInfo_GetVisibleDispsAndAddOverlayFragmentsToRenderList( nSortGroup, pList, listCount, visibleDisps, nVisibleDisps );

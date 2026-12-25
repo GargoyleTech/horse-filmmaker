@@ -221,11 +221,7 @@ static QByteArray rewrite(const QByteArray &before,QString filmId,QString groupI
     return out.encode();
 }
 
-// CDragTrackGroupOperation::OnMouseMove 0x195c50 and CDragTrackOperation::
-// OnMouseMove 0x196100 remove the dragged row and add it again next to a
-// sibling: groups within the clip's trackGroups, tracks within their own
-// group (retail refuses a target in another group). Move the one reference
-// beside the anchor and keep every other slot, hidden ones included.
+// Reorder groups within a clip or tracks within their own group, keeping hidden slots.
 static QByteArray reorderRow(const QByteArray &before,QString filmId,QString groupId,QString trackId,
                              QString anchorId,bool after){
     dmx::Document src(dmx::Bytes(before.begin(),before.end()));

@@ -31,8 +31,8 @@
 
 enum
 {
-	// maximum size of text buffer
-	BUFFER_SIZE=999999,
+	// ends the list of line breaks, larger than any index into the text
+	BUFFER_SIZE=0x7ffffffe,
 };
 
 using namespace vgui;
@@ -59,6 +59,8 @@ TextEntry::TextEntry(Panel *parent, const char *panelName) : BaseClass(parent, p
 	_editable = false;
 	_verticalScrollbar = false;
 	_cursorPos = 0;
+	_undoCursorPos = 0;
+	_currentStartLine = 0;
 	_currentStartIndex = 0;
 	_horizScrollingAllowed = true;
 	_cursorIsAtEnd = false;
@@ -1395,8 +1397,8 @@ void TextEntry::CreateEditMenu()
 
 			for ( int i = 0; i < count; ++i )
 			{
-				int id = subMenu->AddCheckableMenuItem( "SentenceMode", UnlocalizeUnicode( sentencemodes[ i ].menuname ), new KeyValues( "DoConversionModeChanged", "handle", modes[ i ].handleValue ), this );
-				if ( modes[ i ].active )
+				int id = subMenu->AddCheckableMenuItem( "SentenceMode", UnlocalizeUnicode( sentencemodes[ i ].menuname ), new KeyValues( "DoSentenceModeChanged", "handle", sentencemodes[ i ].handleValue ), this );
+				if ( sentencemodes[ i ].active )
 				{
 					subMenu->SetMenuItemChecked( id, true );
 				}
@@ -2102,19 +2104,21 @@ void TextEntry::OnCreateDragData( KeyValues *msg )
 {
 	BaseClass::OnCreateDragData( msg );
 
-	char txt[ 256 ];
-	GetText( txt, sizeof( txt ) );
-
 	int r0, r1;
 	if ( GetSelectedRange( r0, r1 ) && r0 != r1 )
 	{
 		int len = r1 - r0;
-		if ( len > 0 && r0 < 1024 )
+		if ( len > 0 )
 		{
-			char selection[ 512 ];
-			Q_strncpy( selection, &txt[ r0 ], len + 1 );
-			selection[ len ] = 0;
-			msg->SetString( "text", selection );
+			CUtlVector< wchar_t > selection;
+			selection.SetCount( len + 1 );
+			GetTextRange( selection.Base(), r0, len );
+
+			// a wide character takes at most three bytes in UTF-8
+			CUtlVector< char > txt;
+			txt.SetCount( len * 3 + 1 );
+			g_pVGuiLocalize->ConvertUnicodeToANSI( selection.Base(), txt.Base(), txt.Count() );
+			msg->SetString( "text", txt.Base() );
 		}
 	}
 }
@@ -3409,8 +3413,13 @@ void TextEntry::Paste()
 //-----------------------------------------------------------------------------
 void TextEntry::Undo()
 {
-	_cursorPos = _undoCursorPos;
 	m_TextStream.CopyArray(m_UndoTextStream.Base(), m_UndoTextStream.Count());
+	_cursorPos = clamp(_undoCursorPos, 0, m_TextStream.Count());
+	
+	// the line breaks belong to the replaced text
+	_recalculateBreaksIndex = 0;
+	m_LineBreaks.RemoveAll();
+	m_LineBreaks.AddToTail(BUFFER_SIZE);
 	
 	InvalidateLayout();
 	Repaint();
@@ -3486,45 +3495,40 @@ int TextEntry::GetStartDrawIndex(int &lineBreakIndexIndex)
 		{
 			// check to see if cursor is off the right side of screen-single line case
 			// get cursor's x coordinate in pixel space
-			bool done = false;
-			while ( !done )
+			int numChars = m_TextStream.Count();
+			int x = DRAW_OFFSET_X;
+			int i;
+			for (i = _currentStartIndex; i < numChars && i != _cursorPos; i++)
 			{
-				done = true;
-				int x = DRAW_OFFSET_X;
-				for (int i = _currentStartIndex; i < m_TextStream.Count(); i++)
+				// add to the current position
+				x += getCharWidth(font, _hideText ? L'*' : m_TextStream[i]);
+			}
+
+			// scroll one character at a time, long texts are too slow to measure again for each of them
+			while (x >= GetWide())
+			{
+				int first = _currentStartIndex++;
+				if (first >= numChars)
+					break;
+
+				if (first != _cursorPos)
 				{
-					done = false;
-					wchar_t ch = m_TextStream[i];			
-					if (_hideText)
-					{
-						ch = '*';
-					}
-					
-					// if we've found the position, break
-					if (_cursorPos == i)
-					{
-						break;
-					}
-					
-					// add to the current position		
-					x += getCharWidth(font, ch);				
-				}
-				
-				if ( x >= GetWide() )
-				{
-					_currentStartIndex++;
-					// Keep searching...
+					x -= getCharWidth(font, _hideText ? L'*' : m_TextStream[first]);
 					continue;
 				}
-				
-				if ( x <= 0 )
-				{
-					// dont go past the Start of buffer
-					if (_currentStartIndex > 0)
-						_currentStartIndex--;
-				}
 
-				break;
+				// the cursor is off the left side now, what counts is the text up to the end
+				for (i = _currentStartIndex; i < numChars; i++)
+				{
+					x += getCharWidth(font, _hideText ? L'*' : m_TextStream[i]);
+				}
+			}
+
+			if (x <= 0)
+			{
+				// dont go past the Start of buffer
+				if (_currentStartIndex > 0)
+					_currentStartIndex--;
 			}
 		}
 	}
@@ -3554,19 +3558,21 @@ int TextEntry::GetStartDrawIndex(int &lineBreakIndexIndex)
 float TextEntry::GetValueAsFloat()
 {
 	int nTextLength = GetTextLength() + 1;
-	char* txt = ( char* )stackalloc( nTextLength * sizeof( char ) );
-	GetText( txt, nTextLength );
+	CUtlVector< char > txt;
+	txt.SetCount( nTextLength );
+	GetText( txt.Base(), nTextLength );
 
-	return V_atof( txt );
+	return V_atof( txt.Base() );
 }
 
 int TextEntry::GetValueAsInt()
 {
 	int nTextLength = GetTextLength() + 1;
-	char* txt = ( char* )stackalloc( nTextLength * sizeof( char ) );
-	GetText( txt, nTextLength );
+	CUtlVector< char > txt;
+	txt.SetCount( nTextLength );
+	GetText( txt.Base(), nTextLength );
 
-	return V_atoi( txt );
+	return V_atoi( txt.Base() );
 }
 
 //-----------------------------------------------------------------------------
@@ -4220,13 +4226,12 @@ void TextEntry::OnPanelDropped( CUtlVector< KeyValues * >& msglist )
 		int newLen = wcslen( newText );
 		int curLen = m_TextStream.Count();
 
-		size_t outsize = sizeof( wchar_t ) * ( newLen + curLen + 1 );
-		wchar_t *out = (wchar_t *)stackalloc( outsize );
-		Q_memset( out, 0, outsize );
-		wcsncpy( out, m_TextStream.Base(), curLen );
-		wcsncat( out, newText, wcslen( newText ) );
-		out[ newLen + curLen ] = L'\0';
-		SetText( out );
+		CUtlVector< wchar_t > out;
+		out.EnsureCapacity( newLen + curLen + 1 );
+		out.AddMultipleToTail( curLen, m_TextStream.Base() );
+		out.AddMultipleToTail( newLen, newText );
+		out.AddToTail( L'\0' );
+		SetText( out.Base() );
 		_dataChanged = true;
 		FireActionSignal();
 	}
@@ -4235,13 +4240,12 @@ void TextEntry::OnPanelDropped( CUtlVector< KeyValues * >& msglist )
 		int newLen = wcslen( newText );
 		int curLen = m_TextStream.Count();
 
-		size_t outsize = sizeof( wchar_t ) * ( newLen + curLen + 1 );
-		wchar_t *out = (wchar_t *)stackalloc( outsize );
-		Q_memset( out, 0, outsize );
-		wcsncpy( out, newText, wcslen( newText ) );
-		wcsncat( out, m_TextStream.Base(), curLen );
-		out[ newLen + curLen ] = L'\0';
-		SetText( out );
+		CUtlVector< wchar_t > out;
+		out.EnsureCapacity( newLen + curLen + 1 );
+		out.AddMultipleToTail( newLen, newText );
+		out.AddMultipleToTail( curLen, m_TextStream.Base() );
+		out.AddToTail( L'\0' );
+		SetText( out.Base() );
 		_dataChanged = true;
 		FireActionSignal();
 	}

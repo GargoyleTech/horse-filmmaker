@@ -645,14 +645,15 @@ public:
 		}
 #endif
 
+		NodeLink_t volatile *pTail = &m_Tail; // volatile keeps the two reads below in order
 		NodeLink_t oldTail;
 
 		pNode->pNext = End();
 
 		for (;;)
 		{
-			oldTail.value.sequence = m_Tail.value.sequence;
-			oldTail.value.pNode = m_Tail.value.pNode;
+			oldTail.value.sequence = pTail->value.sequence;
+			oldTail.value.pNode = pTail->value.pNode;
 			if ( InterlockedCompareExchangeNode( &(oldTail.value.pNode->pNext), pNode, End() ) == End() )
 			{
 				break;
@@ -675,7 +676,7 @@ public:
 	{
 		#define TSQUEUE_BAD_NODE_LINK ( (Node_t *)INT_TO_POINTER( 0xdeadbeef ) )
 		NodeLink_t * volatile		pHead = &m_Head;
-		NodeLink_t * volatile		pTail = &m_Tail;
+		NodeLink_t volatile *		pTail = &m_Tail;
 		Node_t * volatile *			pHeadNode = &m_Head.value.pNode;
 		volatile int * volatile		pHeadSequence = &m_Head.value.sequence;
 		Node_t * volatile * 		pTailNode = &pTail->value.pNode;
@@ -692,7 +693,7 @@ public:
 			ThreadMemoryBarrier(); // need a barrier to prevent reordering of these assignments
 			head.value.pNode	= *pHeadNode;
 			tailSequence		= pTail->value.sequence;
-         	pNext				= head.value.pNode->pNext;
+			pNext				= *(Node_t * volatile *)&head.value.pNode->pNext;
 
 			if ( pNext && head.value.sequence == *pHeadSequence ) // Checking pNext only to force optimizer to not reorder the assignment to pNext and the compare of the sequence
 			{
@@ -806,8 +807,10 @@ private:
 	Node_t *InterlockedCompareExchangeNode( Node_t * volatile *ppNode, Node_t *value, Node_t *comperand )
 	{
 		AUTO_LOCK( m_ExchangeMutex );
+		// Read once: a thread reusing this node sets its link to End() without the mutex, and storing
+		// the new link while still returning the old one would put the caller's node in the list twice
 		Node_t *retVal = *ppNode;
-		if ( *ppNode == comperand )
+		if ( retVal == comperand )
 			*ppNode = value;
 		return retVal;
 	}
@@ -815,9 +818,13 @@ private:
 	bool InterlockedCompareExchangeNodeLink( NodeLink_t volatile *pLink, const NodeLink_t &value, const NodeLink_t &comperand )
 	{
 		AUTO_LOCK( m_ExchangeMutex );
-		if ( pLink->value64 == comperand.value64 )
+		// value64 only covers the pointer here, so the sequence has to be handled on its own
+		if ( pLink->value.pNode == comperand.value.pNode && pLink->value.sequence == comperand.value.sequence )
 		{
-			pLink->value64  = value.value64;
+			// Push and Pop read the link without the mutex, sequence first. Writing the sequence last
+			// means an unchanged sequence proves the node they read has not been popped yet.
+			pLink->value.pNode = value.value.pNode;
+			pLink->value.sequence = value.value.sequence;
 			return true;
 		}
 		return false;

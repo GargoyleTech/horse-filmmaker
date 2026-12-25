@@ -1,24 +1,7 @@
-"""Push sfm.exe past the old 32-bit memory ceiling with a huge generated scene.
+"""Stress-test sfm.exe past 4 GiB private bytes using a generated multi-model session.
 
-    python tests/memory_stress.py             full run (launches sfm.exe several times)
-    python tests/memory_stress.py --dry-run   generate and check the sessions, no sfm.exe
-
-Not part of tests/run.py (the name does not match test_*.py): it takes long and needs several
-GiB of free memory. Requires Windows, psutil, pywin32, Pillow and the retail Source Filmmaker
-content.
-
-The scene is one shot holding every usable loose studio model of the retail content (tf,
-tf_movies, left4dead2_movies, hl2), laid out in front of the camera. Each stage is one editor
-run. It measures the private bytes of sfm.exe once they stop growing; when they are below the
-target the next, larger scene is generated: first the unique models alone, then position
-channels with dense logs (recorded animation) on every model, sized from the measured cost per
-key, and more model instances once the session file may not grow further. The stage that reaches
-the target renders a frame, saves the session under a new name, and a second sfm.exe reopens it.
-
-PASS: private bytes above --pass-gib (4) both after loading and after reopening, sfm.exe alive,
-non-black frames before and after the reopen that agree, the saved file exists, and no new
-sfm_crash_*.mdmp. Output (samples.csv, report.json, sessions, frames, logs) is in
-build/memory_stress.
+    python tests/memory_stress.py [--dry-run]
+Not in tests/run.py. Requires Windows, psutil, pywin32, Pillow and retail SFM content.
 """
 from __future__ import annotations
 
@@ -42,6 +25,7 @@ import win32con
 import win32gui
 import win32process
 
+import sandbox
 import game_mode_hooks as gm
 import live_game as lg
 import sfm_game as sg
@@ -57,8 +41,6 @@ KEY_BYTES = 16            # int32 time + 3 float values in the DMX
 SAVE_KEY, IMAGE_KEY = win32con.VK_F7, win32con.VK_F8
 # Keys the editor reads from ../qt-layout.ini ("ActionBindings/Desktop/<caption>").
 BINDINGS = {"ActionBindings": {r"Desktop\Save%20As...": "F7", r"Desktop\Image...": "F8"}}
-USER_SETTINGS = ("qt-layout.ini", "qt-options.ini", "sfm-options.ini", "vgui-layout.ini",
-                 "qt-scripts.ini", "qt-script-workspace.ini")
 ERROR_LINES = re.compile(
     r"(?i)out of memory|failed to allocate|unable to allocate|allocation .*fail|E_OUTOFMEMORY|"
     r"device[ _]removed|too many|overflow|datacache|mdlcache|precache|error mesh|\[SFM model\]|"
@@ -587,7 +569,6 @@ def run(args) -> int:
     dumps_before = crash_dumps()
     saved = OUTPUT / "saved.dmx"
     saved.unlink(missing_ok=True)
-    cfg = sg.DIST / sg.TF2.mod / "cfg"
     layout = sg.DIST.parent / "qt-layout.ini"
     history: list[tuple[dict, int]] = []
     editors: list[Editor] = []
@@ -608,7 +589,7 @@ def run(args) -> int:
         entry["errors"] = error_lines(editor.log())
 
     try:
-        with lg.prepared(sg.TF2), lg.restored(cfg / "config.cfg", *(sg.ROOT / n for n in USER_SETTINGS)):
+        with lg.prepared(sg.TF2):
             text = layout.read_text("utf-8", errors="replace") if layout.is_file() else ""
             layout.write_bytes(gm.with_settings(text, BINDINGS).encode("utf-8"))
 
@@ -712,4 +693,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sandbox.ensure()
     sys.exit(main())

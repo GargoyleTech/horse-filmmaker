@@ -1,7 +1,4 @@
-// Finish the model and rig first, then append scale controls once per
-// animation set. A recorded model can lack an animation set altogether.
-// AddScaleControl_8e800 files the new control in the control group that
-// refers to the dag's transform control. Returns -1 when there is none.
+// Returns the control group referencing the dag's transform control, or -1 if none.
 static int scaleControlGroup(const dmx::Document &src,int set,int transform){
     const int count=int(src.nodes.size());
     int control=-1;
@@ -89,10 +86,8 @@ static QByteArray writeScales(const QByteArray &bytes){
         int set=-1;
         for(int j:src[shot].refs("animationSets"))if(j>=0 && src[j].ref("gameModel")==model){set=j;break;}
         auto name=QByteArray(src[model].name.data(),int(src[model].name.size()));
-        // AddScaleControl_8e800 writes into the set's existing channels
-        // clip. The live logs use the shot's media time, so convert them to
-        // that clip's clock. Use a separate clip if the clock cannot hold
-        // every key in order.
+        // Prefer the set's existing channels clip (converting from media time);
+        // use a separate clip if its clock can't hold every key in order.
         int existing=set<0?-1:scaleChannelsClip(src,shot,set);
         ScaleClipClock clipClock;
         if(existing>=0){

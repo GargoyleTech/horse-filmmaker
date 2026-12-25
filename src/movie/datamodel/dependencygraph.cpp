@@ -86,11 +86,13 @@ void CDependencyGraph::Reset( const CUtlVector< IDmeOperator * > &operators )
 
 	CUtlVector< CDmAttribute * > attrs; // moved outside the loop to function as a temporary memory pool for performance
 	int on = operators.Count();
-	CUtlRBTree< IDmeOperator * > operatorDict( 0, on * 2, DefLessFunc(IDmeOperator *) );
+#ifdef _DEBUG
+	CUtlRBTree< IDmeOperator *, int > operatorDict( 0, on * 2, DefLessFunc(IDmeOperator *) );
 	for ( int i = 0; i < on; ++i )
 	{
 		operatorDict.Insert( operators[i] );
 	}
+#endif
 
 	m_opNodes.EnsureCapacity( on );
 	for ( int oi = 0; oi < on; ++oi )

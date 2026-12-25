@@ -753,7 +753,7 @@ void CAI_PassengerBehaviorZombie::HandleAnimEvent( animevent_t *pEvent )
 bool CAI_PassengerBehaviorZombie::AttachToVehicle( void )
 {
 	// Must be able to enter the vehicle
-	if ( m_hVehicle->NPC_CanEnterVehicle( GetOuter(), false ) == false )
+	if ( m_hVehicle == NULL || m_hVehicle->NPC_CanEnterVehicle( GetOuter(), false ) == false )
 		return false;
 
 	// Reserve the seat

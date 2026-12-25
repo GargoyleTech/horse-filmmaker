@@ -147,11 +147,13 @@ bool AnimationController::LoadScriptFile(const char *fileName)
 	// read the whole thing into memory
 	int size = g_pFullFileSystem->Size(f);
 	// read into temporary memory block
-	int nBufSize = size+1;
+	// ParseFile() steps past the terminator after a string with no closing quote, so add a second one
+	int nBufSize = size+2;
 	char *pMem = (char *)malloc(nBufSize);
 	int bytesRead = g_pFullFileSystem->ReadEx(pMem, nBufSize, size, f);
 	Assert(bytesRead <= size);
 	pMem[bytesRead] = 0;
+	pMem[bytesRead+1] = 0;
 	g_pFullFileSystem->Close(f);
 	// parse
 	bool success = ParseScriptFile(pMem, bytesRead);
@@ -295,7 +297,10 @@ bool AnimationController::ParseScriptFile(char *pMem, int length)
 	CExpressionEvaluator ExpressionHandler;
 
 	// start by getting the first token
-	char token[512];
+	// ParseFile() has no size limit, but no token can be longer than the script
+	CUtlVector<char> tokenBuffer;
+	tokenBuffer.SetCount(length + 1);
+	char *token = tokenBuffer.Base();
 	pMem = ParseFile(pMem, token, NULL);
 	while (token[0])
 	{
@@ -304,7 +309,8 @@ bool AnimationController::ParseScriptFile(char *pMem, int length)
 		// should be 'event'
 		if (stricmp(token, "event"))
 		{
-			Warning("Couldn't parse script file: expected 'event', found '%s'\n", token);
+			// a missing closing quote can make a token as long as the script, so the names in these messages are cut off
+			Warning("Couldn't parse script file: expected 'event', found '%.255s'\n", token);
 			return false;
 		}
 
@@ -337,7 +343,7 @@ bool AnimationController::ParseScriptFile(char *pMem, int length)
 
 		if (stricmp(token, "{"))
 		{
-			Warning("Couldn't parse script sequence '%s': expected '{', found '%s'\n", g_ScriptSymbols.String(seq.name), token);
+			Warning("Couldn't parse script sequence '%.255s': expected '{', found '%.255s'\n", g_ScriptSymbols.String(seq.name), token);
 			return false;
 		}
 
@@ -374,7 +380,9 @@ bool AnimationController::ParseScriptFile(char *pMem, int length)
 					SetupPosition( cmdAnimate, &cmdAnimate.target.a, token, screenWide );
 
 					// Get second token from "token"
-					char token2[32];
+					CUtlVector<char> tokenBuffer2;
+					tokenBuffer2.SetCount(Q_strlen(token) + 1);
+					char *token2 = tokenBuffer2.Base();
 					char *psz = ParseFile(token, token2, NULL);
 					psz = ParseFile(psz, token2, NULL);
 					psz = token2;
@@ -397,6 +405,13 @@ bool AnimationController::ParseScriptFile(char *pMem, int length)
 					// parse the floating point values right out
 					if (0 == sscanf(token, "%f %f %f %f", &cmdAnimate.target.a, &cmdAnimate.target.b, &cmdAnimate.target.c, &cmdAnimate.target.d))
 					{
+						// too long for the scheme lookup below, so not a name but a string with no closing quote
+						if (Q_strlen(token) > 255)
+						{
+							Warning("Couldn't parse script sequence '%.255s': value of '%.255s' is too long\n", g_ScriptSymbols.String(seq.name), g_ScriptSymbols.String(cmdAnimate.variable));
+							return false;
+						}
+
 						//=============================================================================
 						// HPE_BEGIN:
 						// [pfreese] Improved handling colors not defined in scheme 
@@ -586,7 +601,7 @@ bool AnimationController::ParseScriptFile(char *pMem, int length)
 			}
 			else
 			{
-				Warning("Couldn't parse script sequence '%s': expected <anim command>, found '%s'\n", g_ScriptSymbols.String(seq.name), token);
+				Warning("Couldn't parse script sequence '%.255s': expected <anim command>, found '%.255s'\n", g_ScriptSymbols.String(seq.name), token);
 				return false;
 			}
 			

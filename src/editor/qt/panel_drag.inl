@@ -3,29 +3,23 @@
     QRubberBand *band=0;
     QLabel *dragTab=nullptr;
     QPoint tabHotspot;
-    // CQTabbedWindowDragWindow m_pSourceTabBar/m_nSourceIndex/m_sourceRect
-    // (drag.cpp:69-99) and m_pPreviewTabBar (drag2.cpp:11-53). x64 keeps the
-    // page in its source group during the drag: the source tab is moved live,
-    // and other bars get a placeholder tab whose data is PreviewTab.
+    // Source tab moves live during drag; other bars get a PreviewTab placeholder.
     QPointer<PanelTabs> dragSource,previewGroup;
     int sourceIndex=-1;
     QRect sourceRect;
     enum { PreviewTab=-2 };
     // QApplication::focusChanged hookup for the active-pane border.
     QMetaObject::Connection focusWatch;
-    // CQTabbedWindowDragOverlayWindow buttons 1-4 (0x719290): 32x32
-    // targets 30 px inside each edge dock the tab along the whole window.
+    // 32x32 outer-edge dock targets, 30 px inside each window edge.
     QLabel *edgeTargets[4]={nullptr,nullptr,nullptr,nullptr};
     QRect edgeArea;
     int edgeHover=-1;
-    // Buttons 3c (centre), 2c/30/34/38 (left/above/right/below) of the same
-    // overlay: a compass centred on the hovered tabbed window, 5 px apart.
+    // Compass overlay targets (center, left/above/right/below), 5 px apart.
     QLabel *compassTargets[5]={nullptr,nullptr,nullptr,nullptr,nullptr};
     QRect compassArea;
     bool compassEdges=false;
     int compassHover=-1;
-    // Set while a compass side drop runs movePage: split() then gives the
-    // new group the retail quarter (drag3.cpp) instead of the menu's half.
+    // Gives compass side drops a 25/75 split instead of 50/50.
     bool quarterDock=false;
     static QRect compassTarget(QRect area,int i){
         // Update_719290 positions, including QRect::right()/bottom() + 5.
@@ -149,8 +143,7 @@
         }else bar->setTabData(bar->insertTab(at,title(pressed)),int(PreviewTab));
         previewGroup=g;
     }
-    // MovePreviewTab_717d10: swap with the hovered tab once the dragged tab
-    // (pointer minus hotspot, drag window width) straddles its centre.
+    // Swap with hovered tab once the dragged tab straddles its center.
     void moveTabPreview(PanelTabs *g,QPoint global){
         auto bar=g->bar;
         const QPoint pos=bar->mapFromGlobal(global);
@@ -163,8 +156,7 @@
             QSignalBlocker block(bar);bar->moveTab(current,hovered);
         }
     }
-    // FloatAt_718450: a 400x300 secondary window placed so the tab stays under
-    // the pointer (pointer - hotspot - SM_CXBORDER, SM_CYCAPTION).
+    // 400x300 floating window placed so the tab stays under the pointer.
     QRect floatRect(QPoint global)const{
         const int caption=qMax(0,QApplication::style()->pixelMetric(QStyle::PM_TitleBarHeight));
         return QRect(global-tabHotspot-QPoint(1,caption),QSize(400,300));
@@ -183,9 +175,7 @@
         if(dragTab){
             QLabel *ghost=dragTab;dragTab=nullptr;
             if(revert && !home && ghost->isVisible() && sourceRect.isValid()){
-                // RevertDragging (drag.cpp:69-99): a 150 ms geometry animation back
-                // to the source tab, then FinalizeDraggingAfterRevertAnimation
-                // reselects the page in its source window.
+                // 150 ms geometry animation back to the source tab before reselecting it.
                 auto animation=new QPropertyAnimation(ghost,"geometry",ghost);
                 animation->setDuration(150);
                 animation->setStartValue(ghost->geometry());animation->setEndValue(sourceRect);
@@ -200,9 +190,7 @@
         dragSource=nullptr;sourceIndex=-1;sourceRect=QRect();
         if(band){band->hide();delete band;band=0;}
     }
-    // CQSFMController::OnFocusChanged (sfm_controller_r4.cpp:127-170): the
-    // tabbed window holding the focus widget is the active one; focus outside
-    // every tabbed window clears it. Popups (menus, combo lists) are ignored.
+    // Track active tabbed window from focus changes; ignore popups.
     void followFocus(QWidget *now){
         if(now && now->window() && (now->window()->windowType()==Qt::Popup ||
                                     now->window()->windowType()==Qt::ToolTip))return;
@@ -213,11 +201,7 @@
         }
         for(auto g:groups)g->highlight(g==found);
     }
-    // Retail CQTabbedToolButton (toolbutton.cpp:13) is StrongFocus, so a
-    // click on a panel bar button makes OnFocusChanged activate that panel.
-    // x64 focuses the button itself, as retail does (unless focus is already
-    // in the group): the panel's own bindings stay live, and focus never
-    // lands in a filter field that would swallow single-key global shortcuts.
+    // Focus clicked tool button so panel bindings stay active without entering filter edits.
     void focusFromToolButton(QWidget *widget){
         auto button=qobject_cast<QToolButton*>(widget);
         if(!button || !button->isEnabled() || (button->focusPolicy()&Qt::ClickFocus))return;
@@ -225,9 +209,7 @@
         for(QWidget *v=button->parentWidget();v;v=v->parentWidget()){
             auto g=qobject_cast<PanelTabs*>(v);
             if(g && groups.contains(g)){group=g;break;}
-            // Qt's own NoFocus buttons (line edit clear/action icons, tab bar
-            // scroll arrows, spin box and scroll area parts) and dialog
-            // buttons are not panel tool buttons: leave focus where it is.
+            // Ignore Qt internal NoFocus buttons and dialog buttons.
             if(qobject_cast<QLineEdit*>(v) || qobject_cast<QTabBar*>(v) || qobject_cast<QAbstractSpinBox*>(v) ||
                qobject_cast<QDialog*>(v) || v->isWindow())return;
             // Panel content (preset pages, trees) lives in the viewport; only
@@ -239,8 +221,7 @@
         if(focus && group->isAncestorOf(focus))return;
         button->setFocus(Qt::MouseFocusReason);
     }
-    // ShowObject_69de80 ends with pWidget->setFocus. Pages are containers, so
-    // the focus goes to the page's focus proxy or first tab-focusable child.
+    // Focus the page's focus proxy or first tab-focusable child.
     static void focusPageWidget(QWidget *page){
         if(!page)return;
         if(page->focusProxy() || page->focusPolicy()!=Qt::NoFocus){page->setFocus(Qt::OtherFocusReason);return;}
@@ -251,8 +232,7 @@
         }
         page->setFocus(Qt::OtherFocusReason);
     }
-    // Retail CQTabbedWindowTabBar::mouseMoveEvent (0x716d00). Keep
-    // the source tab under the pointer alongside our docking outline.
+    // Keep the source tab under the pointer while showing the dock outline.
     void startTabPreview(PanelTabs *source){
         auto bar=source->bar;
         auto rect=bar->tabRect(source->index(pressed));
@@ -284,14 +264,12 @@
         d.preview=floatRect(point);
         QWidget *w=QApplication::widgetAt(point);
         edgeArea=QRect();edgeHover=-1;
-        // Retail hides the window-edge targets over a tab bar.
+        // Hide window-edge targets over a tab bar.
         auto root=rootAt(w);
         bool overBar=false;
         for(auto g:groups)if(w && (g->bar==w || g->bar->isAncestorOf(w) ||
             (g->isAncestorOf(w) && g->mapFromGlobal(point).y()<=32)))overBar=true;
-        // Update_719290: the compass centre shows over a tabbed window unless
-        // the pointer is on a tab bar. The sides need pages in that window and
-        // a window splitter with more than one child.
+        // Center shows over a tab window except on its tab bar; sides need pages and >1 splitter child.
         compassArea=QRect();compassHover=-1;compassEdges=false;
         PanelTabs *under=nullptr;
         for(QWidget *v=w;v;v=v->parentWidget()){
@@ -349,9 +327,7 @@
             else d.preview=QRect(r.topLeft(),QSize(r.width(),32));
             return d;
         }
-        // DropAt (drag2.cpp:100-114): away from the overlay buttons and the tab
-        // bars a drop floats the tab (FloatAt_718450). The former x64 quarter
-        // zones of the pane body are gone.
+        // Drops outside overlay targets and tab bars float the tab.
         return d;
     }
     void tabMenu(PanelTabs *g,int id,QPoint pos){
@@ -434,9 +410,7 @@
                     band->setAttribute(Qt::WA_ShowWithoutActivating);
                 }
                 auto d=hit(mouse->globalPos());
-                // Slot50_717fb0: over a tab bar the page is previewed in the bar
-                // itself (insert, then move across tab centres); elsewhere the
-                // preview tab is removed.
+                // Preview tab in bar when over a tab bar; otherwise remove preview tab.
                 if(d.bar && d.target){
                     if(previewGroup==d.target)moveTabPreview(d.target,mouse->globalPos());
                     else insertTabPreview(d.target,mouse->globalPos());

@@ -196,11 +196,11 @@ void CHudTournament::PreparePanel( void )
 	
 	
 	g_pVGuiLocalize->ConvertANSIToUnicode( TFGameRules()->GetTournamentTeamName( TF_TEAM_BLUE ) , szTeamString, sizeof( szTeamString ) );
-	_snwprintf( szTeamName, ARRAYSIZE( szTeamName), L"%s:", szTeamString );
+	V_snwprintf( szTeamName, ARRAYSIZE( szTeamName), L"%s:", szTeamString );
 	SetDialogVariable( "bluenamelabel", szTeamName );
 
 	g_pVGuiLocalize->ConvertANSIToUnicode( TFGameRules()->GetTournamentTeamName( TF_TEAM_RED ) , szTeamString, sizeof( szTeamString ) );
-	_snwprintf( szTeamName, ARRAYSIZE( szTeamName), L":%s", szTeamString );
+	V_snwprintf( szTeamName, ARRAYSIZE( szTeamName), L":%s", szTeamString );
 	SetDialogVariable( "rednamelabel", szTeamName );
 
 	SetDialogVariable( "bluestate", TFGameRules()->IsTeamReady( TF_TEAM_BLUE ) ? g_pVGuiLocalize->Find( "Tournament_TeamReady" ) : g_pVGuiLocalize->Find( "Tournament_TeamNotReady" ) );
@@ -220,7 +220,7 @@ void CHudTournament::PreparePanel( void )
 	m_bTeamReady[TF_TEAM_RED] = TFGameRules()->IsTeamReady( TF_TEAM_RED );
 
 	wchar_t szWindConditions[1024];
-	_snwprintf( szWindConditions, sizeof( szWindConditions ), L"%s", g_pVGuiLocalize->Find( "Tournament_WinConditions" ) );
+	V_snwprintf( szWindConditions, ARRAYSIZE( szWindConditions ), L"%s", g_pVGuiLocalize->Find( "Tournament_WinConditions" ) );
 	
 	if ( mp_timelimit.GetInt() > 0 || mp_winlimit.GetInt() > 0 || mp_maxrounds.GetInt() )
 	{
@@ -228,7 +228,7 @@ void CHudTournament::PreparePanel( void )
 
 		if ( mp_timelimit.GetInt() > 0 )
 		{
-			_snwprintf( szWindConditions, sizeof( szWindConditions ), L"%s%d %s", szWindConditions, mp_timelimit.GetInt(), mp_timelimit.GetInt() == 1 ? g_pVGuiLocalize->Find( "Tournament_WinConditionsMinute" ) : g_pVGuiLocalize->Find( "Tournament_WinConditionsMinutes" ) );
+			V_snwprintf( szWindConditions, ARRAYSIZE( szWindConditions ), L"%s%d %s", szWindConditions, mp_timelimit.GetInt(), mp_timelimit.GetInt() == 1 ? g_pVGuiLocalize->Find( "Tournament_WinConditionsMinute" ) : g_pVGuiLocalize->Find( "Tournament_WinConditionsMinutes" ) );
 			bPrev = true;
 		}
 
@@ -236,10 +236,10 @@ void CHudTournament::PreparePanel( void )
 		{
 			if ( bPrev == true )
 			{
-				_snwprintf( szWindConditions, sizeof( szWindConditions ), L"%s, ", szWindConditions );
+				V_snwprintf( szWindConditions, ARRAYSIZE( szWindConditions ), L"%s, ", szWindConditions );
 			}
 
-			_snwprintf( szWindConditions, sizeof( szWindConditions ), L"%s%d %s", szWindConditions, mp_winlimit.GetInt(), mp_winlimit.GetInt() == 1 ? g_pVGuiLocalize->Find( "Tournament_WinConditionsWin" ) : g_pVGuiLocalize->Find( "Tournament_WinConditionsWins" ) );
+			V_snwprintf( szWindConditions, ARRAYSIZE( szWindConditions ), L"%s%d %s", szWindConditions, mp_winlimit.GetInt(), mp_winlimit.GetInt() == 1 ? g_pVGuiLocalize->Find( "Tournament_WinConditionsWin" ) : g_pVGuiLocalize->Find( "Tournament_WinConditionsWins" ) );
 			bPrev = true;
 		}
 
@@ -247,15 +247,15 @@ void CHudTournament::PreparePanel( void )
 		{
 			if ( bPrev == true )
 			{
-				_snwprintf( szWindConditions, sizeof( szWindConditions ), L"%s, ", szWindConditions );
+				V_snwprintf( szWindConditions, ARRAYSIZE( szWindConditions ), L"%s, ", szWindConditions );
 			}
 
-			_snwprintf( szWindConditions, sizeof( szWindConditions ), L"%s%d %s", szWindConditions, mp_maxrounds.GetInt(), mp_maxrounds.GetInt() == 1 ? g_pVGuiLocalize->Find( "Tournament_WinConditionsRound" ) : g_pVGuiLocalize->Find( "Tournament_WinConditionsRounds" ) );
+			V_snwprintf( szWindConditions, ARRAYSIZE( szWindConditions ), L"%s%d %s", szWindConditions, mp_maxrounds.GetInt(), mp_maxrounds.GetInt() == 1 ? g_pVGuiLocalize->Find( "Tournament_WinConditionsRound" ) : g_pVGuiLocalize->Find( "Tournament_WinConditionsRounds" ) );
 		}
 	}
 	else
 	{
-		_snwprintf( szWindConditions, sizeof( szWindConditions ), L"%s%s", szWindConditions, g_pVGuiLocalize->Find( "Tournament_WinConditionsNone" ) );
+		V_snwprintf( szWindConditions, ARRAYSIZE( szWindConditions ), L"%s%s", szWindConditions, g_pVGuiLocalize->Find( "Tournament_WinConditionsNone" ) );
 	}
 
 	SetDialogVariable( "winconditions", szWindConditions );

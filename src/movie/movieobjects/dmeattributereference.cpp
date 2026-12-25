@@ -121,7 +121,11 @@ const void *CDmeAttributeReference::GetAttributeValue( DmAttributeType_t &type )
 	if ( IsArrayType( type ) )
 	{
 		CDmrGenericArray array( pAttribute );
-		pValue = array.GetUntyped( m_AttributeIndex.Get() );
+		int nIndex = m_AttributeIndex.Get();
+		if ( nIndex < 0 || nIndex >= array.Count() )
+			return NULL;
+
+		pValue = array.GetUntyped( nIndex );
 		type = ArrayTypeToValueType( type );
 	}
 	else

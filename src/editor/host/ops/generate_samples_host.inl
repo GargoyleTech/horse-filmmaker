@@ -156,9 +156,7 @@ const char *QtGenerateSamples(void *filmPtr,void *shotPtr,double fps,int headFra
     return nullptr;
 }
 
-// Sample a single ordinary DAG chain without publishing any animation edits.
-// A non-null offset samples that point in the DAG's local space, scaled like
-// a child position (the retail plot point, CDmeTransformPath::SetAbsOrigin).
+// Sample a DAG chain without publishing edits (non-null offset = local plot point).
 const char *QtTransformPath(void *filmPtr,void *shotPtr,void *dagPtr,double fps,const int *frames,int count,float *xyz,bool relative,const float *offset){
     auto film=static_cast<CDmeFilmClip*>(filmPtr),shot=static_cast<CDmeFilmClip*>(shotPtr);
     auto dag=static_cast<CDmeDag*>(dagPtr);

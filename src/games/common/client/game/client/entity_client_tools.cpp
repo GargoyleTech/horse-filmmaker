@@ -385,13 +385,20 @@ void CClientTools::AddClientRenderable( IClientRenderable *pRenderable, bool bRe
 {
 	Assert( pRenderable );
 
-	cl_entitylist->AddNonNetworkableEntity( pRenderable->GetIClientUnknown() );
+	CBaseHandle hEntity = cl_entitylist->AddNonNetworkableEntity( pRenderable->GetIClientUnknown() );
 
 	ClientRenderHandle_t handle = pRenderable->RenderHandle();
 	if ( INVALID_CLIENT_RENDER_HANDLE == handle )
 	{
 		// create new renderer handle
 		ClientLeafSystem()->AddRenderable( pRenderable, bRenderWithViewModels, nType, nModelType );
+
+		// The renderable list can be full. Callers treat an invalid render handle as not registered
+		// at all, so don't leave the object in the entity list.
+		if ( pRenderable->RenderHandle() == INVALID_CLIENT_RENDER_HANDLE && hEntity.IsValid() )
+		{
+			cl_entitylist->RemoveEntity( hEntity );
+		}
 	}
 	else
 	{

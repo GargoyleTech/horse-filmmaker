@@ -984,6 +984,7 @@ CMovieDoc::CMovieDoc( const char *pFullPath, bool bNewMovie ) :
 	m_bSnapping( true ),
 	m_bFrameSnapping( true ),
 	m_SFMMapLoadState( MLS_NO_MAP_LOADED ),	// SFM: was m_timeDisplayMode( TDM_TIMECODE_FRAMES ) (ctor 0x2b9b90 +0x62)
+	m_timeDisplayMode( TDM_TIMECODE_FRAMES ),
 	m_bIsRenderingPoster( false ),
 	m_PosterTime( DmeTime_t::InvalidTime() ),
 	m_lastRenderTime( DmeTime_t::InvalidTime() ),
@@ -1319,6 +1320,17 @@ void CMovieDoc::Release()
 	// Clear out the entire operator list
 	CUtlVector< IDmeOperator* > nullOperators;
 	g_pDmElementFramework->SetOperators( nullOperators );
+
+	// Copied samples use this document as their cleanup object, so they can't outlive it
+	if ( g_pDataModel->HasClipboardData() )
+	{
+		CUtlVector< KeyValues * > clipboard;
+		g_pDataModel->GetClipboardData( clipboard );
+		if ( !V_stricmp( clipboard[ 0 ]->GetName(), "ControlLayers" ) )
+		{
+			g_pDataModel->EmptyClipboard();
+		}
+	}
 
 	m_Session.Shutdown();
 
@@ -3389,7 +3401,8 @@ void CMovieDoc::SelectScratchSoundClips_2acfd0( CDmeTrack *pTrack )
 		if ( !pSoundClip )
 			continue;
 
-		if ( !V_strstr( pSoundClip->m_Sound->m_SoundName.Get(), "sfm_scratch" ) )
+		CDmeSound *pSound = pSoundClip->m_Sound;
+		if ( !pSound || !V_strstr( pSound->m_SoundName.Get(), "sfm_scratch" ) )
 			continue;
 
 		list.AddToTail( pSoundClip );
@@ -4064,8 +4077,10 @@ void CMovieDoc::MoveTrackGroupsToNewFile( CDmeFilmClip **pFilmClipArray, int nFi
 
 const CUtlVector< DmElementHandle_t >& CMovieDoc::GetCameraBin()
 {
+	static const CUtlVector< DmElementHandle_t > s_EmptyBin;
+
 	CDmrElementArray<> array( m_Session.Root(), "cameraBin" );
-	return array.Get();
+	return array.IsValid() ? array.Get() : s_EmptyBin;
 }
 
 bool CMovieDoc::IsWorkCameraActive() const
@@ -5011,8 +5026,10 @@ CDmeClip *CMovieDoc::GetClipBinClip( int index )
 
 const CUtlVector< DmElementHandle_t >& CMovieDoc::GetClipBin()
 {
+	static const CUtlVector< DmElementHandle_t > s_EmptyBin;
+
 	CDmrElementArray<> array( m_Session.Root(), "clipBin" );
-	return array.Get();
+	return array.IsValid() ? array.Get() : s_EmptyBin;
 }
 
 bool CMovieDoc::IsClipInClipBin( CDmeClip *clip )
@@ -9412,9 +9429,9 @@ void CMovieDoc::PrepareToPlayChannels()
 	m_recordedFlashlights.RemoveAll();
 }
 
-ConVar *FindConVar( const char *pVarString, char *pName, char *pValue )
+ConVar *FindConVar( const char *pVarString, char *pName, int nNameSize, const char **ppValue )
 {
-	V_strcpy( pName, pVarString );
+	V_strncpy( pName, pVarString, nNameSize );
 	const char *pWS = strpbrk( pVarString, " \n\t\v\r\f" );
 	if ( !pWS )
 	{
@@ -9422,13 +9439,13 @@ ConVar *FindConVar( const char *pVarString, char *pName, char *pValue )
 		return NULL;
 	}
 
-	V_strncpy( pName, pVarString, pWS - pVarString + 1 );
+	V_strncpy( pName, pVarString, MIN( pWS - pVarString + 1, nNameSize ) );
 	while ( iswspace( *++pWS ) )
 		;
 
-	if ( pValue )
+	if ( ppValue )
 	{
-		V_strcpy( pValue, pWS );
+		*ppValue = pWS;
 	}
 
 	ConVar *pConVar = ( ConVar * )cvar->FindVar( pName );
@@ -9453,8 +9470,8 @@ void CMovieDoc::RunConCommands( CDmeFilmClip *pClip, CDmeFilmClip *pPrevClip /*=
 		for ( int i = 0; i < nConVars; ++i )
 		{
 			const char *pVar = pPrevClip->GetConVar( i );
-			char pName[ 256 ], pValue[ 256 ];
-			ConVar *pConVar = FindConVar( pVar, pName, pValue );
+			char pName[ 256 ];
+			ConVar *pConVar = FindConVar( pVar, pName, sizeof( pName ), NULL );
 			if ( !pConVar )
 				continue;
 
@@ -9478,8 +9495,9 @@ void CMovieDoc::RunConCommands( CDmeFilmClip *pClip, CDmeFilmClip *pPrevClip /*=
 		for ( int i = 0; i < nConVars; ++i )
 		{
 			const char *pVar = pClip->GetConVar( i );
-			char pName[ 256 ], pValue[ 256 ];
-			ConVar *pConVar = FindConVar( pVar, pName, pValue );
+			char pName[ 256 ];
+			const char *pValue;
+			ConVar *pConVar = FindConVar( pVar, pName, sizeof( pName ), &pValue );
 			if ( !pConVar )
 				continue;
 
@@ -9971,7 +9989,11 @@ void CMovieDoc::MsgFunc_Deleted( HTOOLHANDLE hEntity, KeyValues *msg )
 	LogTimeHelper( pLog->hCameraChannelsClip, m_hRecordingClip, m_hCurrentMovie, time, m_bRecordingIntoClip );
 	LogTimeHelper( pLog->hMonitorChannelsClip, m_hRecordingClip, m_hCurrentMovie, time, m_bRecordingIntoClip );
 
-	pLog->hModel->SetVisible( false );
+	// Entities that are only recorded as a camera have no model
+	if ( pLog->hModel.Get() )
+	{
+		pLog->hModel->SetVisible( false );
+	}
 
 	pLog->hEntity = 0;
 	m_entityLog.Reinsert( index );

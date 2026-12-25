@@ -878,7 +878,13 @@ void CTFGameRules::SetupOnRoundStart( void )
 			CTFTeamSpawn *pTFSpawn = assert_cast<CTFTeamSpawn*>(pSpot);
 			if ( pTFSpawn->GetControlPoint() )
 			{
-				m_bControlSpawnsPerTeam[ pTFSpawn->GetTeamNumber() ][ pTFSpawn->GetControlPoint()->GetPointIndex() ] = true;
+				// Without a control point master the index is still the raw map value
+				int iTeam = pTFSpawn->GetTeamNumber();
+				int iPoint = pTFSpawn->GetControlPoint()->GetPointIndex();
+				if ( iTeam >= 0 && iTeam < MAX_TEAMS && iPoint >= 0 && iPoint < MAX_CONTROL_POINTS )
+				{
+					m_bControlSpawnsPerTeam[iTeam][iPoint] = true;
+				}
 				pTFSpawn->SetDisabled( true );
 			}
 
@@ -3479,7 +3485,7 @@ int CTFGameRules::SetCurrentRoundStateBitString( void )
 	{
 		CTeamControlPoint *pPoint = pMaster->GetControlPoint( i );
 
-		if ( pPoint->GetOwner() == TF_TEAM_BLUE )
+		if ( pPoint && pPoint->GetOwner() == TF_TEAM_BLUE )
 		{
 			// Set index to 1 for the point being owned by blue
 			iState |= ( 1<<i );

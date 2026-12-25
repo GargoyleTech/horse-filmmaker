@@ -297,35 +297,38 @@ void CDmxElement::AddElementsToDelete( CUtlVector< CDmxElement * >& elementsToDe
 	if ( m_bIsMarkedForDeletion )
 		return;
 
+	// Elements can refer to each other in a chain of any length, so this doesn't call itself
+	int nFirst = elementsToDelete.AddToTail( this );
 	m_bIsMarkedForDeletion = true;
-	elementsToDelete.AddToTail( this );
-
-	int nCount = AttributeCount();
-	for ( int i = 0; i < nCount; ++i )
+	for ( int e = nFirst; e < elementsToDelete.Count(); ++e )
 	{
-		CDmxAttribute *pAttribute = GetAttribute(i);
-		if ( pAttribute->GetType() == AT_ELEMENT )
+		CDmxElement *pElement = elementsToDelete[ e ];
+		int nCount = pElement->AttributeCount();
+		for ( int i = 0; i < nCount; ++i )
 		{
-			CDmxElement *pElement = pAttribute->GetValue< CDmxElement* >();
-			if ( pElement )
+			CDmxAttribute *pAttribute = pElement->GetAttribute( i );
+			CDmxElement *pSingle = NULL;
+			CDmxElement * const *ppChildren = &pSingle;
+			int nChildren = 0;
+			if ( pAttribute->GetType() == AT_ELEMENT )
 			{
-				pElement->AddElementsToDelete( elementsToDelete );
+				pSingle = pAttribute->GetValue< CDmxElement* >();
+				nChildren = 1;
 			}
-			continue;
-		}
-
-		if ( pAttribute->GetType() == AT_ELEMENT_ARRAY )
-		{
-			const CUtlVector< CDmxElement * > &elements = pAttribute->GetArray< CDmxElement* >();
-			int nElementCount = elements.Count();
-			for ( int j = 0; j < nElementCount; ++j )
+			else if ( pAttribute->GetType() == AT_ELEMENT_ARRAY )
 			{
-				if ( elements[j] )
+				const CUtlVector< CDmxElement * > &elements = pAttribute->GetArray< CDmxElement* >();
+				ppChildren = elements.Base();
+				nChildren = elements.Count();
+			}
+			for ( int j = 0; j < nChildren; ++j )
+			{
+				if ( ppChildren[j] && !ppChildren[j]->m_bIsMarkedForDeletion )
 				{
-					elements[j]->AddElementsToDelete( elementsToDelete );
+					ppChildren[j]->m_bIsMarkedForDeletion = true;
+					elementsToDelete.AddToTail( ppChildren[j] );
 				}
 			}
-			continue;
 		}
 	}
 }
@@ -494,7 +497,8 @@ void CDmxElement::UnpackIntoStructure( void *pData, const DmxElementUnpackStruct
 				// Copy from the attribute into a fixed-size array:
 				float *pfDest = (float *)pDest;
 				const CUtlVector< float > &floatVector = pAttribute->GetArray< float >();
-				for ( int i = 0; i < pUnpack->m_nArrayLength; i++ )
+				int nArrayLength = MIN( floatVector.Count(), pUnpack->m_nArrayLength );
+				for ( int i = 0; i < nArrayLength; i++ )
 				{
 					for ( int j = 0; j < 4; j++ ) memcpy( pfDest++, &floatVector[ i ], sizeof( float ) );
 				}

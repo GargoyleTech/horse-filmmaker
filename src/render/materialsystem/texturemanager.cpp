@@ -1452,6 +1452,7 @@ void CTextureManager::RemoveUnusedTextures( void )
 #endif
 		if ( m_TextureList[i]->GetReferenceCount() <= 0 )
 		{
+			MaterialSystem()->UnbindLocalCubemap( m_TextureList[i] );
 			ITextureInternal::Destroy( m_TextureList[i] );
 			m_TextureList.RemoveAt( i );
 		}
@@ -1467,6 +1468,7 @@ void CTextureManager::RemoveTexture( ITextureInternal *pTexture )
 		// search by object
 		if ( m_TextureList[i] == pTexture )
 		{
+			MaterialSystem()->UnbindLocalCubemap( m_TextureList[i] );
 			ITextureInternal::Destroy( m_TextureList[i] );
 			m_TextureList.RemoveAt( i );
 			break;
@@ -1525,7 +1527,7 @@ void CTextureManager::DebugPrintUsedTextures( void )
 			// an excluded texture is valid, but forced tiny
 			if ( IsTextureLoaded( pName ) )
 			{
-				Msg( buff );
+				Msg( "%s", buff );
 			}
 			else
 			{

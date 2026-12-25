@@ -233,6 +233,11 @@ void CNPCSimpleTalker::RunTask( const Task_t *pTask )
 			// Get edict for one player
 			CBasePlayer *pPlayer = UTIL_GetLocalPlayer();
 			Assert( pPlayer );
+			if ( !pPlayer )
+			{
+				TaskFail( FAIL_NO_PLAYER );
+				return;
+			}
 
 			// fail out if the player looks away or moves away.
 			if ( ( pPlayer->GetAbsOrigin() - GetAbsOrigin() ).Length2D() > TALKER_STARE_DIST )

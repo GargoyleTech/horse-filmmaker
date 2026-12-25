@@ -1,11 +1,5 @@
-// Recorded portals are DmeGamePortal children of a recorded DmeGameModel (both
-// the legacy moviedoc and the Qt take writer use this layout). They go to the
-// client's shared portal renderer, CPortalRender::HandlePortalPlaybackMessage in
-// src/games/common, through the same "portals" tool message the legacy
-// CMovieDoc::UpdateGamePortalState sends, so they render the same in every game.
-// The message replaces the client's whole set of playback portals: an empty one
-// removes them. Nothing is sent while no portal was ever shown.
-// Included by models.cpp inside its anonymous namespace (needs MovieModel, active).
+// Sends recorded DmeGamePortal children via the shared "portals" tool message
+// (replaces client set; empty clears). Included by models.cpp inside anonymous namespace.
 struct MoviePortal {
     CDmeGamePortal *portal;
     CDmeGameModel *model;

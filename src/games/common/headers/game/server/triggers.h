@@ -292,7 +292,7 @@ private:
 	EHANDLE m_hTarget;
 
 	// used for moving the camera along a path (rail rides)
-	CBaseEntity *m_pPath;
+	EHANDLE m_pPath;
 	string_t m_sPath;
 	float m_flWait;
 	float m_flReturnTime;
@@ -364,7 +364,7 @@ public:
 private:
 	EHANDLE m_hPlayer;
 
-	CBaseEntity *m_pProxy;
+	EHANDLE m_pProxy;
 	string_t m_sProxy;
 	string_t m_sProxyAttachment;
 	int m_nParentAttachment;

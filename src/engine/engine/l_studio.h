@@ -14,6 +14,7 @@
 
 #include "engine/ivmodelrender.h"
 #include "datacache/imdlcache.h"
+#include "shadowmgr.h"
 
 
 //-----------------------------------------------------------------------------
@@ -27,7 +28,7 @@ void UpdateStudioRenderConfig( void );
 void InitStudioRender( void );
 void ShutdownStudioRender( void );
 bool HasStaticPropLightmap( ModelInstanceHandle_t handle );
-unsigned short& FirstShadowOnModelInstance( ModelInstanceHandle_t handle );
+ModelShadowIndex_t& FirstShadowOnModelInstance( ModelInstanceHandle_t handle );
 
 //-----------------------------------------------------------------------------
 // Converts world lights to materialsystem lights

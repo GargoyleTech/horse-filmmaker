@@ -372,9 +372,7 @@ struct Channel:Copy {
         // linear, even between two originally linear samples.
         grid+=falloffTicks(edge);
         int step=prepared?qMin(f.interval,20):frame;
-        // Slerping two masked quaternions can move the unselected Euler
-        // components between sparse keys. Keep a playback grid in the hold
-        // region as well, without changing the filter's own input stream.
+        // Masked quaternion slerp can drift unselected Euler axes; keep playback grid in hold region.
         if(width==4 && partial()){
             if((edge[2]-edge[1])/step>budget){budget=-1;return false;}
             for(qint64 t=qint64(edge[1])+step;t<edge[2];t+=step)grid.append(int(t));
@@ -476,10 +474,7 @@ struct Channel:Copy {
         }
         if(!changed)return false;
         if(partialTiming){
-            // CDmeTypedLog::BlendTimesUsingTimeSelection masks at the new
-            // times and also stamps the original peaks. A vector/quaternion
-            // log has only one clock for all three components. Reconstruct
-            // its union from the two immutable curves for every preview.
+            // Reconstruct the union clock from both immutable curves (BlendTimesUsingTimeSelection).
             Samples shifted;shifted.reserve(moved.size());
             for(const auto &k:moved)shifted.append(k);
             auto a=unshifted.constBegin(),b=shifted.constBegin();

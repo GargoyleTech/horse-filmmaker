@@ -9,10 +9,8 @@ static QTextDocument *consoleDocument=nullptr;
 // console_commands.inl: commands accepted only from this input line.
 bool QtConsoleWatchFile(const QString &line);
 
-// Retail fires OnBackquoteHasBeenPressed (sfm_controller_r2d.cpp:55-64) from
-// the backquote key, which toggles the Console, while Windows > Console only
-// calls OnShowConsoleWidget. The x64 menu action carries the key, so the
-// QShortcutEvent it receives before triggering marks a key activation.
+// Backquote toggles the Console; Windows > Console only shows it.
+// A QShortcutEvent before action trigger distinguishes key from menu activation.
 static bool consoleBackquote=false;
 class ConsoleBackquoteFilter:public QObject {
 public:
@@ -27,9 +25,7 @@ static QAction *consoleBackquoteAction(QAction *action){
     action->setAutoRepeat(false);action->installEventFilter(new ConsoleBackquoteFilter(action));return action;
 }
 static bool takeConsoleBackquote(){bool pressed=consoleBackquote;consoleBackquote=false;return pressed;}
-// Retail console fonts (console.cpp:211, 279-292): Courier 9 for the output,
-// fixed-pitch Courier 8 for the command line and the completion popup. Courier
-// New stands in where the bitmap Courier cannot be rendered.
+// Console fonts: Courier 9 (output), fixed-pitch Courier 8 (input/completer).
 static QFont consoleFont(int points){
     QFont font;font.setFamilies({QStringLiteral("Courier"),QStringLiteral("Courier New")});
     font.setPointSize(points);font.setStyleHint(QFont::TypeWriter);font.setFixedPitch(true);return font;
@@ -70,11 +66,7 @@ class ConsolePanel:public QWidget {
     bool redraw=false;
     // Window whose moves and deactivation close the floating completion list.
     QPointer<QWidget> matchFrame;
-    // OnShowConsoleWidget state (sfm_controller_r1c.cpp:12-24) that a later
-    // backquote restores (RestoreConsole_9a570). The x64 build returns focus to
-    // the widget that had it instead of only to the engine window.
-    // A floating shell that was closed only hides with its tabs (panels.h
-    // hiddenShell), so a backquote hides it again instead of dropping the page.
+    // Saved focus/floating-shell state restored on closing backquote.
     bool wasClosed=false,wasMinimized=false,wasHiddenShell=false;
     QPointer<QWidget> priorFocus;
     static void addHint(void *ctx,const char *name,const char *value,const char *help){
@@ -83,9 +75,7 @@ class ConsolePanel:public QWidget {
                                     help?QString::fromLocal8Bit(help).simplified().left(300):QString(),value!=nullptr});
     }
     void remember(QString line,bool record){
-        // Retail QComboBox InsertAtBottom with duplicates disabled: Return adds a
-        // new line at the end and leaves a repeated one where it was (the match
-        // is case-insensitive, like its completer). Submit records nothing.
+        // Append unique history entries (case-insensitive); Submit records nothing.
         if(record && !consoleHistory.contains(line,Qt::CaseInsensitive))consoleHistory.append(line);
         position=consoleHistory.size();draft.clear();
         history->blockSignals(true);history->clear();history->addItems(consoleHistory);
@@ -155,11 +145,8 @@ class ConsolePanel:public QWidget {
         // QLineEdit::event (no filter) and accepts it. Ignore it here too.
         if(watched==history && event->type()==QEvent::ShortcutOverride &&
            static_cast<QKeyEvent*>(event)->key()==Qt::Key_QuoteLeft){event->ignore();return true;}
-        // The editable combo is its line edit's focus proxy, so the combo is the
-        // focus widget and gets the ShortcutOverride and KeyPress first; it then
-        // hands KeyPress straight to QLineEdit::event, past this filter. Handle
-        // the keys at either widget, or Return reaches neither (unaccepted, the
-        // override climbs to window shortcuts) and never runs the command.
+        // Editable combo is its line edit's focus proxy and forwards KeyPress
+        // directly to QLineEdit::event; filter both or Return escapes as a shortcut.
         if(watched!=input && watched!=history)return QWidget::eventFilter(watched,event);
         if(event->type()==QEvent::FocusOut)dropMatchesLater();
         if(event->type()==QEvent::ShortcutOverride){
@@ -362,9 +349,7 @@ private:
         QString line=input->text().trimmed();
         if(!consoleService.submit || line.isEmpty())return;
         auto raw=line.toLocal8Bit();
-        // Retail CQCommandLineEdit keeps the QLineEdit default length and the
-        // combo has no maxCount (console.cpp:271-351): any length goes to the
-        // engine, whose command buffer reports its own overflow.
+        // Keep default QLineEdit length and unlimited combo history; engine reports overflow.
         if(raw.contains('\0') || raw.contains('\r') || raw.contains('\n')){
             append("Enter one command line.\n",248,182,96);return;
         }

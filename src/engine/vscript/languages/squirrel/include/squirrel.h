@@ -89,7 +89,11 @@ typedef long SQRawObjectVal; //must be 64bits
 #define SQ_OBJECT_RAWINIT() { _unVal.raw = 0; }
 #else
 typedef SQUnsignedInteger SQRawObjectVal; //is 32 bits on 32 bits builds and 64 bits otherwise
+#if defined(_SQ64) && !defined(SQUSEDOUBLE)
+#define SQ_OBJECT_RAWINIT() { _unVal.raw = 0; } //a float is only half of the value
+#else
 #define SQ_OBJECT_RAWINIT()
+#endif
 #endif
 
 typedef void* SQUserPointer;
@@ -138,6 +142,8 @@ typedef wchar_t SQChar;
 #define scatoi		_wtoi
 #define scstrtoul	wcstoul
 #define scvsprintf	vswprintf
+#define scvsnprintf	vswprintf
+#define scvscprintf	_vscwprintf
 #define scstrstr	wcsstr
 #define scisspace	iswspace
 #define scisdigit	iswdigit
@@ -158,6 +164,8 @@ typedef char SQChar;
 #define scatoi		atoi
 #define scstrtoul	strtoul
 #define scvsprintf	vsprintf
+#define scvsnprintf	vsnprintf
+#define scvscprintf	_vscprintf
 #define scstrstr	strstr
 #define scisspace	isspace
 #define scisdigit	isdigit

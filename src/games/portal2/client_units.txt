@@ -27,7 +27,6 @@ game/shared/beam_shared.cpp
 common/blackbox_helper.cpp
 public/bone_accessor.cpp
 game/client/bone_merge_cache.cpp
-game/client/c_ai_basehumanoid.cpp
 game/client/c_ai_basenpc.cpp
 game/client/c_baseanimating.cpp
 game/client/sfm_weapon_paint.cpp
@@ -132,6 +131,8 @@ game/client/cliententitylist.cpp
 game/client/clientleafsystem.cpp
 game/client/clientmode_shared.cpp
 game/client/clientshadowmgr.cpp
+game/client/sfm_csm_sun.cpp
+game/client/sfm_csm_fit.cpp
 game/client/clientsideeffects.cpp
 game/client/clientsideeffects_test.cpp
 game/client/clientsteamcontext.cpp
@@ -199,7 +200,6 @@ game/shared/igamesystem.cpp
 game/client/in_camera.cpp
 game/client/in_joystick.cpp
 game/client/in_main.cpp
-game/client/initializer.cpp
 public/tier1/interpolatedvar.cpp
 game/client/isnpcproxy.cpp
 game/client/lampbeamproxy.cpp
@@ -257,7 +257,6 @@ game/client/proxypupil.cpp
 game/client/ragdoll.cpp
 game/shared/ragdoll_shared.cpp
 game/client/recvproxy.cpp
-game/client/replaycamera.cpp
 game/shared/rope_helpers.cpp
 game/shared/saverestore.cpp
 game/shared/sceneentity_shared.cpp
@@ -435,7 +434,6 @@ game/client/game_controls/teammenu.cpp
 game/client/game_controls/vguitextwindow.cpp
 game/client/game_controls/iconpanel.cpp
 game/client/nextbot/c_nextbot.cpp
-game/shared/sharedfunctorutils.cpp
 game/client/mp3player.cpp
 public/tools/bonelist.cpp
 game/client/entity_client_tools.cpp
@@ -536,7 +534,6 @@ game/client/portal2/hud_challenge_stats_panel.cpp
 game/client/portal2/c_portal_race_checkpoint.cpp
 game/client/portal2/c_portal_pointpush.cpp
 game/client/portal2/c_env_portal_laser.cpp
-game/client/portal2/c_perfmonitor.cpp
 game/client/portal2/radialbutton.cpp
 game/client/portal2/c_fizzler_multiorigin_sound_player.cpp
 game/shared/portal/baseprojectedentity_shared.cpp
@@ -618,7 +615,6 @@ blobulator/implicit/volumetricparticlecache.cpp
 blobulator/implicit/sideprojectingparticlecache.cpp
 blobulator/implicit/sweeprenderer.cpp
 blobulator/implicit/volumetricsweeprenderer.cpp
-blobulator/implicit/syncro.cpp
 blobulator/implicit/userfunctions.cpp
 blobulator/bucket_implementation/cbucket_blob_renderer.cpp
 blobulator/section_implementation/csection_blob_renderer.cpp
@@ -640,8 +636,6 @@ blobulator/physics/physparticlecache.cpp
 blobulator/physics/phystiler.cpp
 blobulator/vertexbuffers/indextristripvertexbuffer.cpp
 blobulator/vertexbuffers/indextrivertexbuffer.cpp
-blobulator/vertexbuffers/localbuffer.cpp
-blobulator/vertexbuffers/mtindextrivertexbuffer.cpp
 blobulator/vertexbuffers/sortedindextrivertexbuffer.cpp
 blobulator/vertexbuffers/tristripvertexbuffer.cpp
 blobulator/common/blobrender.cpp

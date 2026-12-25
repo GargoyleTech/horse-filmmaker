@@ -1,35 +1,8 @@
-"""Live check of the Game Mode hooks (sfm_game_mode_hooks.h) in each staged profile.
+"""Live check of Game Mode hooks (sfm_game_mode_hooks.h) across staged profiles.
 
-Starts sfm.exe hidden with -sfm_trace_hooks, enters Game Mode with F11 and posts the TF key
-fallback keys (F, H, M) to the Game Mode window, then leaves with F11. client.dll and server.dll
-each write an "[SFM hooks] enter|leave client|server impl=<name> <hook>=<n> ..." line to
-sfm-movie.log on entering and leaving (SfmGameModeHooksReport). ``check`` asserts that the
-registered implementation is the profile's and that each hook behaved as designed.
-
-Hooks whose effect needs more than the round trip are exercised as well:
- - GetSoundSpatialization (Portal 2 and HL2): the engine runs its sound system on the silent
-   device (-sfm_silent_audio: channels start and spatialize, the mix is discarded and no audio
-   endpoint is opened, so nothing is ever heard). Portal 2 places a linked portal pair, whose
-   opening sounds run Portal 2's operator stacks; the hook must add listener origins through
-   the portals (GetSoundSpatialization.origins). The HL2 default adds none.
- - RemapViewModelParticleEvent (tf2): sfm_tf_scene_weapons gives the Scout Mad Milk, and switching
-   to it plays the draw animation whose shared "energydrink_splash" event the TF hook rewrites to
-   "energydrink_milk_splash" (tf.drink_from / tf.drink_to).
- - GetRecordedItemTint (tf2): a second Game Mode session is a Record Game take (Record > Record
-   Game..., bound to F7 for the run). It stops during its pre-roll, so the session keeps no take,
-   but the entity recorder has run the common recording path for the player and its items.
-   sfm_tf_scene_wearables gives the Scout a painted cosmetic offline, so the TF hook returns its
-   paint and the take records it as sfm_item_tint.
-
-The editor also reports how the engine's client started the sounds the server sent
-("[SFM hooks] <when> engine engine.server_entries=..."; cl_main.cpp SfmEngineSoundTrace).
-Soundentries travel as their 32-bit name hash, so Portal 2's portal opening sounds, whose emitter
-indices are past the old 13-bit limit (8192), start as soundentries with operator stacks and are
-heard through the portals instead of falling back to a wave.
-
-Messages only go to windows of the process this test starts (live_game.py). Run directly
-(``python tests/game_mode_hooks.py``, SFM_TEST_GAMES selects profiles) or through
-test_game_mode_hooks.py. Requires Windows, psutil and pywin32.
+    python tests/game_mode_hooks.py     SFM_TEST_GAMES selects profiles
+Runs sfm.exe with -sfm_trace_hooks and verifies hook traces, soundentries, and Record Game tint.
+Requires Windows and pywin32.
 """
 from __future__ import annotations
 
@@ -41,6 +14,7 @@ from pathlib import Path
 import win32con
 import win32gui
 
+import sandbox
 import live_game as lg
 import sfm_game as sg
 
@@ -49,13 +23,9 @@ OUTPUT = sg.ROOT / "build/game_mode_hooks"
 # The implementation each profile registers in client.dll and server.dll.
 IMPLEMENTATION = {"tf2": "tf", "tf_movies": "tf_movies", "portal2": "portal2", "hl2": "default"}
 
-# Console commands for the run go in cfg/valve.rc: the engine executes it right after config.cfg
-# (Host_Init), and dist/ ships none, so "+command" arguments other than cvars never run. The TF
-# fallbacks act only on unbound keys; the TF client's default config binds M to open_charinfo.
-# A TF listen server greets the player with the MOTD, then the team and class menus, which take
-# every key but the console key (CEngineVGui::Key_Event). The first console-key press joins a team
-# and class, the second closes the class menu the server opened, as a player would with the mouse.
-# valve.rc and config.cfg (which sfm.exe rewrites) are put back after the run (live_game.restored).
+# Startup commands go in cfg/valve.rc because dist/ ships none and "+cmd" non-cvars don't run.
+# In TF2, the first two console-key presses dismiss the MOTD/team and class menus.
+# valve.rc and config.cfg are restored after the run via live_game.restored.
 RC_LINES = ("unbind m", "unbind f", "unbind h")
 TF_RC_LINES = ()
 # TF joins through the Game Mode Console (the team and class menus take the keyboard, so a bound
@@ -71,10 +41,7 @@ WEARABLE_TINT = 15185211  # 0xE7B53B, the same on both teams
 TF2_RC_LINES = (f'sfm_tf_scene_weapons "-1 {DRINK_DEFINITION}"',
                 f'sfm_tf_scene_wearables "{WEARABLE_DEFINITION}:{WEARABLE_TINT}"',
                 "hud_fastswitch 1", 'bind "2" "slot2"')
-# The stage map is a box with walls at x=+-320 (tests/ui/rounds/round315.py): J opens a linked
-# pair facing each other there (the server emits Portal.open_red / Portal.open_blue, entries the
-# Portal 2 hook appends past index 8192), K plays a Portal 2 sound script entry with operator
-# stacks on the client.
+# Stage map has walls at x=+-320: J opens linked portals (entries > 8192), K plays an operator-stack sound.
 SOUND_KEYS = (("J", ord("J")), ("K", ord("K")))
 # The silent device already discards every mix (and live_game refuses an engine without it);
 # master volume 0 as well, so even a real device would play nothing.
@@ -87,10 +54,7 @@ KEYS = (("F", ord("F")), ("H", ord("H")), ("M", ord("M")))
 BUTTON = {name: 11 + ord(name) - ord("A") for name, _ in KEYS}
 VK_BACKQUOTE = 0xC0  # VK_OEM_3
 
-# The Record Game take (tf2). Settings the editor reads from ../qt-layout.ini, written for the
-# run and put back afterwards: F7 opens Record > Record Game..., the dialog records the players
-# and props in first person with the longest pre-roll, so F11 stops the take before its first
-# frame and the session is left as it was. Sounds stay off (SFM_QT_SILENT disables them anyway).
+# Record Game take (tf2) via F7 with longest pre-roll; F11 stops before frame 1. Restored after run.
 QT_LAYOUT = sg.DIST.parent / "qt-layout.ini"
 VK_RECORD_GAME = win32con.VK_F7
 RECORD_SETTINGS = {
@@ -442,12 +406,7 @@ def verify(obs: Observation) -> list[str]:
     return failures
 
 
-# The startup background each profile shows (sys_getmodes.cpp SetupStartupGraphic writes
-# "[SFM startup] graphic=<file>[ (fallback, <requested> missing)] from=<resolved>"). Portal 2's
-# chapterbackgrounds.txt names "background_menu", which has no console texture, so the mod's own
-# scripts/ChapterBackgrounds.txt picks a Portal 2 product shot; HL2's own chapterbackgrounds.txt
-# picks one of its backgrounds. Both must resolve in the retail game, which outranks the bundled
-# TF rows: TF ships console/background01 of its own, the fallback these profiles used to show.
+# Verify startup graphic resolves from the game's own content, not the bundled TF fallback.
 STARTUP_GRAPHIC = {
     "portal2": r"materials/console/portal2_product_[12](_widescreen)?\.vtf",
     "hl2": r"materials/console/(ep[12]_)?background\d+[a-z]?(_widescreen)?\.vtf",  # e.g. ep2_background02a
@@ -489,11 +448,7 @@ def verify_startup_graphic(obs: Observation, expect) -> None:
 
 
 def verify_server_sounds(obs: Observation, expect) -> None:
-    """How the engine's client started the sounds the server sent (cl_main.cpp SfmEngineSoundTrace).
-
-    Every soundentry hash the server sent resolves in the client's emitter. In Portal 2 the portal
-    opening sounds (emitter index >= 8192) start as soundentries, not as a wave fallback, and the
-    Portal 2 GetSoundSpatialization adds listener origins through the portals for them."""
+    """Verify server-sent soundentry hashes resolve (and Portal 2 >=8192 entries keep operator stacks)."""
     key = obs.profile.key
     for session in range(obs.expected_sessions):
         engine = obs.get("leave", "engine", session)
@@ -539,11 +494,7 @@ def verify_drink(obs: Observation, expect) -> None:
 
 
 def verify_take(obs: Observation, expect) -> None:
-    """The Record Game take ran the common recording path through GetRecordedItemTint.
-
-    -nosteam: the live inventory is offline, but sfm_tf_scene_wearables gave the Scout a painted
-    cosmetic, so the TF hook returns its paint (WEARABLE_TINT) for that prop and the recorded
-    messages carry it as sfm_item_tint."""
+    """Verify the Record Game take recorded offline painted wearable tint as sfm_item_tint."""
     expect(obs.delta("client", "GetRecordedItemTint") == 0, "GetRecordedItemTint was called outside a recording")
     expect(obs.delta("client", "GetRecordedItemTint.tinted") == 0, "a tint was recorded outside a recording")
     calls = obs.delta("client", "GetRecordedItemTint", 1)
@@ -581,6 +532,7 @@ def verify_take(obs: Observation, expect) -> None:
 
 
 if __name__ == "__main__":
+    sandbox.ensure()
     import sys
     failed = []
     for profile in sg.selected():

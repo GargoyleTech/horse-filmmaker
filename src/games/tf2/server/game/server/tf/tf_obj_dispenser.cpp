@@ -225,7 +225,10 @@ void CObjectDispenser::OnGoActive( void )
 	if ( m_iszCustomTouchTrigger != NULL_STRING )
 	{
 		m_hTouchTrigger = dynamic_cast<CDispenserTouchTrigger *> ( gEntList.FindEntityByName( NULL, m_iszCustomTouchTrigger ) );
-		m_hTouchTrigger->SetOwnerEntity( this );	//owned
+		if ( m_hTouchTrigger.Get() != NULL )
+		{
+			m_hTouchTrigger->SetOwnerEntity( this );	//owned
+		}
 	}
 
 	if ( m_hTouchTrigger.Get() == NULL )

@@ -1,7 +1,5 @@
-// An export that helper processes share (abi/export_team.h). The film is cut
-// into segments of whole shots. Every process renders one segment at a time
-// into its own part file, and the exporting process joins the parts.
-// Included by MovieExport.
+// Shared multi-process export (abi/export_team.h): splits the film into
+// whole-shot segments rendered into part files, then joined. Included by MovieExport.
 std::vector<ExportFramePlan> plan;
 bool planned=false;
 // Changes with every segment, so the host starts it like a new shot.

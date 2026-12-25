@@ -128,11 +128,7 @@ void CDmeOperator::GatherInputOperators( CUtlVector< CDmeOperator * > &operatorL
 			CDmAttribute *pOuputAttr = outputAttributes[ iAttr ];
 			if ( inputAttributes.Find( pOuputAttr ) != inputAttributes.InvalidIndex() )
 			{
-				if ( operatorList.Find( pOperator ) == operatorList.InvalidIndex() )
-				{
-					pOperator->GatherInputOperators( operatorList );
-					operatorList.AddToTail( pOperator );
-				}
+				GatherOperatorAndInputs( pOperator, operatorList );
 				break;
 			}
 		}
@@ -180,10 +176,22 @@ void GatherOperatorsForElement( CDmElement *pRootElement, CUtlVector< CDmeOperat
 		if ( pOperator == NULL )
 			continue;
 				
-		if ( operatorList.Find( pOperator ) == operatorList.InvalidIndex() )
-		{
-			pOperator->GatherInputOperators( operatorList );
-			operatorList.AddToTail( pOperator );
-		}
+		GatherOperatorAndInputs( pOperator, operatorList );
 	}
+}
+
+// Append operator after its dependencies (guarding against cycles).
+void GatherOperatorAndInputs( CDmeOperator *pOperator, CUtlVector< CDmeOperator * > &operatorList )
+{
+	static CUtlVector< CDmeOperator * > s_PendingOperators;
+
+	if ( operatorList.Find( pOperator ) != operatorList.InvalidIndex() ||
+		 s_PendingOperators.Find( pOperator ) != s_PendingOperators.InvalidIndex() )
+		return;
+
+	s_PendingOperators.AddToTail( pOperator );
+	pOperator->GatherInputOperators( operatorList );
+	s_PendingOperators.Remove( s_PendingOperators.Count() - 1 );
+
+	operatorList.AddToTail( pOperator );
 }

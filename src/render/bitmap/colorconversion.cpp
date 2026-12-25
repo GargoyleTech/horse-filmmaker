@@ -534,6 +534,7 @@ static void ConvertFromDXT1( const uint8 *src, CDestPixel *dst, int width, int h
 	int realWidth = 0;
 	int realHeight = 0;
 	CDestPixel *realDst = NULL;
+	CUtlMemory< CDestPixel > paddedDst;
 
 	// Deal with the case where we have a dimension smaller than 4.
 	if ( width < 4 || height < 4 )
@@ -544,8 +545,8 @@ static void ConvertFromDXT1( const uint8 *src, CDestPixel *dst, int width, int h
 		width = ( width + 3 ) & ~3;
 		height = ( height + 3 ) & ~3;
 		realDst = dst;
-		dst = ( CDestPixel * )stackalloc( width * height * sizeof( CDestPixel ) );
-		Assert( dst );
+		paddedDst.EnsureCapacity( width * height );
+		dst = paddedDst.Base();
 	}
 	Assert( !( width % 4 ) );
 	Assert( !( height % 4 ) );
@@ -596,6 +597,7 @@ static void ConvertFromDXT5( const uint8 *src, CDestPixel *dst, int width, int h
 	int realWidth = 0;
 	int realHeight = 0;
 	CDestPixel *realDst = NULL;
+	CUtlMemory< CDestPixel > paddedDst;
 
 	// Deal with the case where we have a dimension smaller than 4.
 	if ( width < 4 || height < 4 )
@@ -606,8 +608,8 @@ static void ConvertFromDXT5( const uint8 *src, CDestPixel *dst, int width, int h
 		width = ( width + 3 ) & ~3;
 		height = ( height + 3 ) & ~3;
 		realDst = dst;
-		dst = ( CDestPixel * )stackalloc( width * height * sizeof( CDestPixel ) );
-		Assert( dst );
+		paddedDst.EnsureCapacity( width * height );
+		dst = paddedDst.Base();
 	}
 	Assert( !( width % 4 ) );
 	Assert( !( height % 4 ) );
@@ -676,6 +678,7 @@ static void ConvertFromDXT5IgnoreAlpha( const uint8 *src, CDestPixel *dst, int w
 	int realWidth = 0;
 	int realHeight = 0;
 	CDestPixel *realDst = NULL;
+	CUtlMemory< CDestPixel > paddedDst;
 
 	// Deal with the case where we have a dimension smaller than 4.
 	if ( width < 4 || height < 4 )
@@ -686,8 +689,8 @@ static void ConvertFromDXT5IgnoreAlpha( const uint8 *src, CDestPixel *dst, int w
 		width = ( width + 3 ) & ~3;
 		height = ( height + 3 ) & ~3;
 		realDst = dst;
-		dst = ( CDestPixel * )stackalloc( width * height * sizeof( CDestPixel ) );
-		Assert( dst );
+		paddedDst.EnsureCapacity( width * height );
+		dst = paddedDst.Base();
 	}
 	Assert( !( width % 4 ) );
 	Assert( !( height % 4 ) );
@@ -748,6 +751,7 @@ static void ConvertFromATIxN( const uint8 *src, CDestPixel *dst, int width, int 
 	int realWidth = 0;
 	int realHeight = 0;
 	CDestPixel *realDst = NULL;
+	CUtlMemory< CDestPixel > paddedDst;
 
 	// Deal with the case where we have a dimension smaller than 4.
 	if ( width < 4 || height < 4 )
@@ -758,8 +762,8 @@ static void ConvertFromATIxN( const uint8 *src, CDestPixel *dst, int width, int 
 		width = ( width + 3 ) & ~3;
 		height = ( height + 3 ) & ~3;
 		realDst = dst;
-		dst = ( CDestPixel * )stackalloc( width * height * sizeof( CDestPixel ) );
-		Assert( dst );
+		paddedDst.EnsureCapacity( width * height );
+		dst = paddedDst.Base();
 	}
 	Assert( !( width % 4 ) );
 	Assert( !( height % 4 ) );

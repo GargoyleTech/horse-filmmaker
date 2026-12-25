@@ -34,7 +34,7 @@ using ScriptArgs = std::vector<ScriptScalar>;
 using ScriptCallFn = ScriptResult (*)(const std::string &cmd, const ScriptArgs &args, std::string &err);
 
 bool executePython(const std::string &source, const std::string &filename, int firstLine, ScriptCallFn callback);
-// Only during synchronous execution while the UI thread holds the GIL.
+// Only during synchronous execution, on the UI thread.
 bool scriptWidgetSignal(int id, const char *name, const ScriptArgs &args);
 void shutdownPython();
 

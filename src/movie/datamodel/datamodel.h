@@ -21,6 +21,7 @@
 #include "tier1/utlstring.h"
 #include "tier1/utlhandletable.h"
 #include "tier1/utlhash.h"
+#include "tier1/generichash.h"
 #include "tier2/tier2.h"
 #include "clipboardmanager.h"
 #include "undomanager.h"
@@ -63,6 +64,7 @@ enum
 
 //-----------------------------------------------------------------------------
 // hash map of id->element, with the id storage optimized out
+// All 16 bytes of the id count: a bucket holds 65535 elements, and ids can start alike
 //-----------------------------------------------------------------------------
 class CElementIdHash : public CUtlHash< DmElementHandle_t >
 {
@@ -93,11 +95,11 @@ protected:
 		if ( !pElement )
 			return 0;
 
-		return *( unsigned int* )&pElement->GetId();
+		return IdKeyFunc( pElement->GetId() );
 	}
 	static unsigned int IdKeyFunc( DmObjectId_t const &src )
 	{
-		return *(unsigned int*)&src;
+		return MurmurHash2( &src, sizeof( src ), 0 );
 	}
 
 protected:
@@ -414,7 +416,7 @@ private:
 		}
 		static unsigned int HashKey( const ElementIdHandlePair_t& that )
 		{
-			return *( unsigned int* )&that.m_id.m_Value;
+			return MurmurHash2( &that.m_id, sizeof( that.m_id ), 0 );
 		}
 		static bool Compare( const ElementIdHandlePair_t& a, const ElementIdHandlePair_t& b )
 		{

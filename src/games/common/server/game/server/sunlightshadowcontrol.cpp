@@ -152,7 +152,7 @@ bool CSunlightShadowControl::KeyValue( const char *szKeyName, const char *szValu
 	}
 	else if ( FStrEq( szKeyName, "texturename" ) )
 	{
-		Q_strcpy( m_TextureName.GetForModify(), szValue );
+		Q_strncpy( m_TextureName.GetForModify(), szValue, MAX_PATH );
 	}
 
 	return BaseClass::KeyValue( szKeyName, szValue );
@@ -221,7 +221,7 @@ void CSunlightShadowControl::InputDisable( inputdata_t &inputdata )
 
 void CSunlightShadowControl::InputSetTexture( inputdata_t &inputdata )
 {
-	Q_strcpy( m_TextureName.GetForModify(), inputdata.value.String() );
+	Q_strncpy( m_TextureName.GetForModify(), inputdata.value.String(), MAX_PATH );
 }
 
 void CSunlightShadowControl::InputSetEnableShadows( inputdata_t &inputdata )

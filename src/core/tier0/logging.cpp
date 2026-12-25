@@ -609,6 +609,7 @@ LoggingResponse_t LoggingSystem_Log( LoggingChannelID_t channelID, LoggingSeveri
 	va_list args;
 	va_start( args, pMessageFormat );
 	Tier0Internal_vsntprintf( formattedMessage, MAX_LOGGING_MESSAGE_LENGTH, pMessageFormat, args );
+	formattedMessage[MAX_LOGGING_MESSAGE_LENGTH - 1] = 0;
 	va_end( args );
 
 	return GetGlobalLoggingSystem()->LogDirect( channelID, severity, UNSPECIFIED_LOGGING_COLOR, formattedMessage );
@@ -622,6 +623,7 @@ LoggingResponse_t LoggingSystem_Log( LoggingChannelID_t channelID, LoggingSeveri
 	va_list args;
 	va_start( args, pMessageFormat );
 	Tier0Internal_vsntprintf( formattedMessage, MAX_LOGGING_MESSAGE_LENGTH, pMessageFormat, args );
+	formattedMessage[MAX_LOGGING_MESSAGE_LENGTH - 1] = 0;
 	va_end( args );
 
 	return GetGlobalLoggingSystem()->LogDirect( channelID, severity, spewColor, formattedMessage );
@@ -640,6 +642,7 @@ LoggingResponse_t LoggingSystem_LogAssert( const char *pMessageFormat, ... )
 	va_list args;
 	va_start( args, pMessageFormat );
 	Tier0Internal_vsntprintf( formattedMessage, MAX_LOGGING_MESSAGE_LENGTH, pMessageFormat, args );
+	formattedMessage[MAX_LOGGING_MESSAGE_LENGTH - 1] = 0;
 	va_end( args );
 
 	return GetGlobalLoggingSystem()->LogDirect( LOG_ASSERT, LS_ASSERT, UNSPECIFIED_LOGGING_COLOR, formattedMessage );

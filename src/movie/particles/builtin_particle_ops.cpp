@@ -2387,6 +2387,7 @@ class C_OP_RemapSpeedtoCP : public CParticleOperatorInstance
 		// Safety for bogus input->output feedback loop
 		if ( m_nInControlPointNumber == m_nOutControlPointNumber )
 			m_nOutControlPointNumber = -1;
+		m_nField = clamp( m_nField, 0, 2 );
 	}
 
 	virtual void Operate( CParticleCollection *pParticles, float flStrength,  void *pContext ) const;
@@ -8653,7 +8654,8 @@ void C_OP_LockToSavedSequentialPath::Operate( CParticleCollection *pParticles, f
 		flCreationFrameBias *=  ( 1 / pParticles->m_flDt );
 
 		float t= vecSavedPos.x;
-		int nStartCP = int ( MAX( 0, vecSavedPos.y - m_PathParams.m_nStartControlPointNumber ) );
+		// The saved CP number can be anything, and only the first m_nPathCount paths are set up
+		int nStartCP = clamp( int( vecSavedPos.y - m_PathParams.m_nStartControlPointNumber ), 0, m_nPathCount - 1 );
 		
 		Vector PrevL0 = pCtx->m_vecPrevStartPnt[nStartCP]+t*PrevDelta0[nStartCP];
 		Vector PrevL1 = pCtx->m_vecPrevMidP[nStartCP]+t*PrevDelta1[nStartCP];

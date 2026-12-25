@@ -584,7 +584,7 @@ void CAntlionGrub::IdleThink( void )
 
 	// See how close the player is
 	CBasePlayer *pPlayerEnt = AI_GetSinglePlayer();
-	float flDistToPlayerSqr = ( GetAbsOrigin() - pPlayerEnt->GetAbsOrigin() ).LengthSqr();
+	float flDistToPlayerSqr = pPlayerEnt ? ( GetAbsOrigin() - pPlayerEnt->GetAbsOrigin() ).LengthSqr() : FLT_MAX;
 
 	bool bFlinching = ( m_flFlinchTime > gpGlobals->curtime );
 

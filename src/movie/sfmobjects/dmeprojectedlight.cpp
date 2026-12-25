@@ -9,8 +9,10 @@ void CDmeProjectedLight::SetFOV(float x,float y) {
     m_flHorizontalFOV=x;
     m_flVerticalFOV=y;
 }
+void RemoveLoopingChildren( CDmeDag *pDag ); // dmedag.cpp
 void CDmeProjectedLight::Resolve()
 {
+	RemoveLoopingChildren( this );
     if (!materials) return;
 	// SFM: no BaseClass::Resolve call in stock
 	if ( !m_Projection.IsValid() || Q_stricmp( m_Projection->GetName(), m_Texture ) )
@@ -104,7 +106,8 @@ void CDmeProjectedLight::GetFlashlightState(FlashlightState_t &state,CTextureRef
 	if ( pTexture && pTexture->GetNumAnimationFrames() > 0 )
 	{
 		int numFrames = pTexture->GetNumAnimationFrames();
-		state.m_nSpotlightTextureFrame = ( int )( m_flFrameRate.Get() * m_AnimationTime.GetSeconds() ) % numFrames;
+		int nFrame = ( int )( m_flFrameRate.Get() * m_AnimationTime.GetSeconds() ) % numFrames;
+		state.m_nSpotlightTextureFrame = ( nFrame < 0 ) ? nFrame + numFrames : nFrame;
 	}
 	else
 	{

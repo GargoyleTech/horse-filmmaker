@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "vertexlitgeneric_dx9_helper.h"
+#include "shaderlib/commandbuilder.h"
 
 //-----------------------------------------------------------------------------
 // Forward declarations
@@ -19,6 +20,21 @@ class CBaseVSShader;
 class IMaterialVar;
 class IShaderDynamicAPI;
 class IShaderShadow;
+
+//-----------------------------------------------------------------------------
+// A material can switch between the vertex lit and the phong path from one draw
+// to the next (its $phong var changed), so both paths share one context
+//-----------------------------------------------------------------------------
+class CVertexLitGeneric_DX9_Context : public CBasePerMaterialContextData
+{
+public:
+	CVertexLitGeneric_DX9_Context() : m_hEnvmap( (ShaderAPITextureHandle_t)-1 ) {}
+
+	CCommandBufferBuilder< CFixedCommandStorageBuffer< 800 > > m_SemiStaticCmdsOut;
+
+	// The envmap that the phong path recorded, -1 if it did not record yet
+	ShaderAPITextureHandle_t m_hEnvmap;
+};
 
 void InitParamsPhong_DX9( CBaseVSShader *pShader, IMaterialVar** params, const char *pMaterialName, VertexLitGeneric_DX9_Vars_t &info );
 void InitPhong_DX9( CBaseVSShader *pShader, IMaterialVar** params, VertexLitGeneric_DX9_Vars_t &info );

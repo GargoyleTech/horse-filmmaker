@@ -188,7 +188,7 @@ public:
 	virtual int	ObjectCaps( void ) { return BaseClass::ObjectCaps() | FCAP_DONT_SAVE; }
 	void SpawnInsideTrigger( CFuncPlat *pPlatform );
 	void Touch( CBaseEntity *pOther );
-	CFuncPlat *m_pPlatform;
+	CHandle<CFuncPlat> m_pPlatform;
 };
 
 void CFuncPlat::Setup( void )
@@ -327,6 +327,10 @@ void CPlatTrigger::Touch( CBaseEntity *pOther )
 	if (!pOther->IsAlive())
 		return;
 	
+	// The platform doesn't take this trigger with it when it's removed
+	if (!m_pPlatform)
+		return;
+
 	// Make linked platform go up/down.
 	if (m_pPlatform->m_toggle_state == TS_AT_BOTTOM)
 		m_pPlatform->GoUp();
@@ -748,10 +752,13 @@ void CFuncTrain::Wait( void )
 {
 	//If we're moving passed a path track, then trip its output
 	variant_t emptyVariant;
-	m_hCurrentTarget->AcceptInput( "InPass", this, this, emptyVariant, 0 );
+	if ( m_hCurrentTarget )
+	{
+		m_hCurrentTarget->AcceptInput( "InPass", this, this, emptyVariant, 0 );
+	}
 
 	// need pointer to LAST target.
-	if ( m_hCurrentTarget->HasSpawnFlags( SF_TRAIN_WAIT_RETRIGGER ) || HasSpawnFlags( SF_TRAIN_WAIT_RETRIGGER ) )
+	if ( ( m_hCurrentTarget && m_hCurrentTarget->HasSpawnFlags( SF_TRAIN_WAIT_RETRIGGER ) ) || HasSpawnFlags( SF_TRAIN_WAIT_RETRIGGER ) )
     {
 		AddSpawnFlags( SF_TRAIN_WAIT_RETRIGGER );
         
@@ -1093,7 +1100,7 @@ BEGIN_DATADESC( CFuncTrackTrain )
 	DEFINE_KEYFIELD( m_eVelocityType, FIELD_INTEGER, "velocitytype" ),
 	DEFINE_KEYFIELD( m_eOrientationType, FIELD_INTEGER, "orientationtype" ),
 
-	DEFINE_FIELD( m_ppath, FIELD_CLASSPTR ),
+	DEFINE_FIELD( m_ppath, FIELD_EHANDLE ),
 	DEFINE_FIELD( m_dir, FIELD_FLOAT ),
 	DEFINE_FIELD( m_controlMins, FIELD_VECTOR ),
 	DEFINE_FIELD( m_controlMaxs, FIELD_VECTOR ),
@@ -1520,10 +1527,10 @@ void CFuncTrackTrain::InputTeleportToPathNode( inputdata_t &inputdata )
 {
 	m_strPathTarget = MAKE_STRING( inputdata.value.String() );
 
-	CBaseEntity *pEntity = gEntList.FindEntityByName( NULL, inputdata.value.StringID() );
-	if (pEntity)
+	CPathTrack *pTrack = dynamic_cast<CPathTrack *>( gEntList.FindEntityByName( NULL, inputdata.value.StringID() ) );
+	if (pTrack)
 	{
-		m_ppath = (CPathTrack *)pEntity;
+		m_ppath = pTrack;
 		ArriveAtNode( m_ppath );
 		TeleportToPathTrack( m_ppath );
 	}
@@ -2459,26 +2466,29 @@ void CFuncTrackTrain::DeadEnd( void )
 	DevMsg( 2, "TRAIN(%s): Dead end ", GetDebugName() );
 	// Find the dead end path node
 	// HACKHACK -- This is bugly, but the train can actually stop moving at a different node depending on it's speed
-	// so we have to traverse the list to it's end.
+	// so we have to traverse the list to it's end. A circular path has none.
 	if ( pTrack )
 	{
+		BEGIN_PATH_TRACK_ITERATION();
 		if ( m_oldSpeed < 0 )
 		{
 			do
 			{
+				pTrack->Visit();
 				pNext = pTrack->ValidPath( pTrack->GetPrevious(), true );
 				if ( pNext )
 					pTrack = pNext;
-			} while ( pNext );
+			} while ( pNext && !pNext->HasBeenVisited() );
 		}
 		else
 		{
 			do
 			{
+				pTrack->Visit();
 				pNext = pTrack->ValidPath( pTrack->GetNext(), true );
 				if ( pNext )
 					pTrack = pNext;
-			} while ( pNext );
+			} while ( pNext && !pNext->HasBeenVisited() );
 		}
 	}
 
@@ -2893,10 +2903,10 @@ public:
 
 	DECLARE_DATADESC();
 
-	CPathTrack		*m_trackTop;
-	CPathTrack		*m_trackBottom;
+	CHandle<CPathTrack>	m_trackTop;
+	CHandle<CPathTrack>	m_trackBottom;
 
-	CFuncTrackTrain	*m_train;
+	CHandle<CFuncTrackTrain>	m_train;
 
 	string_t		m_trackTopName;
 	string_t		m_trackBottomName;
@@ -2910,9 +2920,9 @@ LINK_ENTITY_TO_CLASS( func_trackchange, CFuncTrackChange );
 
 BEGIN_DATADESC( CFuncTrackChange )
 
-	DEFINE_GLOBAL_FIELD( m_trackTop, FIELD_CLASSPTR ),
-	DEFINE_GLOBAL_FIELD( m_trackBottom, FIELD_CLASSPTR ),
-	DEFINE_GLOBAL_FIELD( m_train, FIELD_CLASSPTR ),
+	DEFINE_GLOBAL_FIELD( m_trackTop, FIELD_EHANDLE ),
+	DEFINE_GLOBAL_FIELD( m_trackBottom, FIELD_EHANDLE ),
+	DEFINE_GLOBAL_FIELD( m_train, FIELD_EHANDLE ),
 	DEFINE_GLOBAL_KEYFIELD( m_trackTopName, FIELD_STRING, "toptrack" ),
 	DEFINE_GLOBAL_KEYFIELD( m_trackBottomName, FIELD_STRING, "bottomtrack" ),
 	DEFINE_GLOBAL_KEYFIELD( m_trainName, FIELD_STRING, "train" ),
@@ -2973,26 +2983,15 @@ void CFuncTrackChange::Touch( CBaseEntity *pOther )
 void CFuncTrackChange::Find( void )
 {
 	// Find track entities
-	CBaseEntity *target;
-
-	target = gEntList.FindEntityByName( NULL, m_trackTopName );
-	if ( target )
+	m_trackTop = dynamic_cast<CPathTrack *>( gEntList.FindEntityByName( NULL, m_trackTopName ) );
+	if ( m_trackTop )
 	{
-		m_trackTop = (CPathTrack*) target;
-		target = gEntList.FindEntityByName( NULL, m_trackBottomName );
-		if ( target )
+		m_trackBottom = dynamic_cast<CPathTrack *>( gEntList.FindEntityByName( NULL, m_trackBottomName ) );
+		if ( m_trackBottom )
 		{
-			m_trackBottom = (CPathTrack*) target;
-			target = gEntList.FindEntityByName( NULL, m_trainName );
-			if ( target )
+			m_train = dynamic_cast<CFuncTrackTrain *>( gEntList.FindEntityByName( NULL, m_trainName ) );
+			if ( m_train )
 			{
-				m_train = (CFuncTrackTrain *)gEntList.FindEntityByName( NULL, m_trainName );
-				if ( !m_train )
-				{
-					Warning( "Can't find train for track change! %s\n", STRING(m_trainName) );
-					Assert(0);
-					return;
-				}
 				Vector center = WorldSpaceCenter();
 				m_trackBottom = m_trackBottom->Nearest( center );
 				m_trackTop = m_trackTop->Nearest( center );
@@ -3004,7 +3003,6 @@ void CFuncTrackChange::Find( void )
 			{
 				Warning( "Can't find train for track change! %s\n", STRING(m_trainName) );
 				Assert(0);
-				target = gEntList.FindEntityByName( NULL, m_trainName );
 			}
 		}
 		else
@@ -3027,8 +3025,10 @@ TRAIN_CODE CFuncTrackChange::EvaluateTrain( CPathTrack *pcurrent )
 	if ( !pcurrent || !m_train )
 		return TRAIN_SAFE;
 
-	if ( m_train->m_ppath == pcurrent || (pcurrent->m_pprevious && m_train->m_ppath == pcurrent->m_pprevious) ||
-		 (pcurrent->m_pnext && m_train->m_ppath == pcurrent->m_pnext) )
+	CPathTrack *pTrainPath = m_train->m_ppath;
+	CPathTrack *pPrevious = pcurrent->m_pprevious;
+	CPathTrack *pNext = pcurrent->m_pnext;
+	if ( pTrainPath == pcurrent || (pPrevious && pTrainPath == pPrevious) || (pNext && pTrainPath == pNext) )
 	{
 		if ( m_train->m_flSpeed != 0 )
 			return TRAIN_BLOCKING;
@@ -3099,7 +3099,7 @@ void CFuncTrackChange::GoDown( void )
 	// Otherwise, rotate first, move second
 
 	// If the train is moving with the platform, update it
-	if ( m_code == TRAIN_FOLLOWING )
+	if ( m_code == TRAIN_FOLLOWING && m_train )
 	{
 		UpdateTrain( m_start );
 		m_train->m_ppath = NULL;
@@ -3136,7 +3136,7 @@ void CFuncTrackChange::GoUp( void )
 	// Otherwise, move first, rotate second
 
 	// If the train is moving with the platform, update it
-	if ( m_code == TRAIN_FOLLOWING )
+	if ( m_code == TRAIN_FOLLOWING && m_train )
 	{
 		UpdateTrain( m_end );
 		m_train->m_ppath = NULL;
@@ -3210,7 +3210,7 @@ void CFuncTrackChange::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_T
 void CFuncTrackChange::HitBottom( void )
 {
 	BaseClass::HitBottom();
-	if ( m_code == TRAIN_FOLLOWING )
+	if ( m_code == TRAIN_FOLLOWING && m_train && m_trackBottom )
 	{
 //		UpdateTrain();
 		m_train->SetTrack( m_trackBottom );
@@ -3230,7 +3230,7 @@ void CFuncTrackChange::HitBottom( void )
 void CFuncTrackChange::HitTop( void )
 {
 	BaseClass::HitTop();
-	if ( m_code == TRAIN_FOLLOWING )
+	if ( m_code == TRAIN_FOLLOWING && m_train && m_trackTop )
 	{
 //		UpdateTrain();
 		m_train->SetTrack( m_trackTop );
@@ -3328,7 +3328,7 @@ void CFuncTrackAuto::TriggerTrackChange ( inputdata_t &inputdata )
 	{
 		if ( pTarget )
 			pTarget = pTarget->GetNext();
-		if ( pTarget && m_train->m_ppath != pTarget && ShouldToggle( USE_TOGGLE, m_targetState ) )
+		if ( pTarget && m_train && m_train->m_ppath != pTarget && ShouldToggle( USE_TOGGLE, m_targetState ) )
 		{
 			if ( m_targetState == TS_AT_TOP )
 				m_targetState = TS_AT_BOTTOM;
@@ -3355,7 +3355,7 @@ void CFuncTrackAuto::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYP
 	else
 		pTarget = NULL;
 
-	if ( FClassnameIs( pActivator, "func_tracktrain" ) )
+	if ( pActivator && FClassnameIs( pActivator, "func_tracktrain" ) )
 	{
 		m_code = EvaluateTrain( pTarget );
 		// Safe to fire?
@@ -3372,7 +3372,7 @@ void CFuncTrackAuto::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYP
 	{
 		if ( pTarget )
 			pTarget = pTarget->GetNext();
-		if ( pTarget && m_train->m_ppath != pTarget && ShouldToggle( useType, m_targetState ) )
+		if ( pTarget && m_train && m_train->m_ppath != pTarget && ShouldToggle( useType, m_targetState ) )
 		{
 			if ( m_targetState == TS_AT_TOP )
 				m_targetState = TS_AT_BOTTOM;

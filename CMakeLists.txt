@@ -59,7 +59,7 @@ endif()
 # Program version: <base>.<build> (<channel>), see cmake/SfmVersion.cmake.
 # sfm_version is the only code that holds it. sfm_version_bump runs on every
 # build and increments the build number kept in version_build.txt.
-set(SFM_VERSION_BASE "0.10.0")
+set(SFM_VERSION_BASE "0.10.1")
 set(SFM_VERSION_CHANNEL "alpha")
 set(_sfm_version_cpp "${CMAKE_BINARY_DIR}/generated/sfm_version.cpp")
 set(_sfm_version_args

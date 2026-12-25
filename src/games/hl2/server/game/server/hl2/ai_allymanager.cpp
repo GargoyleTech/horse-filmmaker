@@ -130,6 +130,9 @@ void CAI_AllyManager::CountAllies( int *pTotal, int *pMedics )
 		return;
 	}
 
+	if ( !UTIL_GetLocalPlayer() )
+		return;
+
 	const Vector &	vPlayerPos = UTIL_GetLocalPlayer()->GetAbsOrigin();
 	CAI_BaseNPC **	ppAIs 	= g_AI_Manager.AccessAIs();
 	int 			nAIs 	= g_AI_Manager.NumAIs();

@@ -22,7 +22,6 @@
 #endif
 
 #if defined(OSX) || defined(LINUX) || (defined( _WIN32) && defined( USE_SDL ))
-#include <appframework/ilaunchermgr.h>
 ILauncherMgr *g_pLauncherMgr = NULL;
 #endif
 
@@ -4075,7 +4074,7 @@ void CMatSystemSurface::SearchForWordBreak( vgui::HFont font, char *text, int& c
 	chars = pixels = 0;
 	while ( 1 )
 	{
-		char ch = text[ chars ];
+		unsigned char ch = text[ chars ];
 		int a, b, c;
 		GetCharABCwide( font, ch, a, b, c );
 
@@ -4143,10 +4142,18 @@ void CMatSystemSurface::DrawTextHeight( vgui::HFont font, int w, int& h, char *f
 			y += ystep;
 		}
 
+		// Step over tabs and other control characters
+		if ( chars <= 0 )
+		{
+			x += DrawTextLen( font, " " );
+			chars = 1;
+			continue;
+		}
+
 		for ( int j = 0 ; j < chars; j++ )
 		{
 			int a, b, c;
-			char ch = data[ i + j ];
+			unsigned char ch = data[ i + j ];
 
 			GetCharABCwide( font, ch, a, b, c );
 	
@@ -4222,9 +4229,16 @@ void CMatSystemSurface::DrawColoredTextRect( vgui::HFont font, int x, int y, int
 			break;
 
 
+		// Step over tabs and other control characters
 		if ( chars <= 0 )
+		{
+			x += DrawTextLen( font, " " );
+			chars = 1;
 			continue;
+		}
 
+		// A word that does not fit the buffer is drawn in pieces
+		chars = MIN( chars, (int)sizeof( word ) - 1 );
 		Q_strncpy( word, &data[ i ], chars + 1 );
 
 		DrawSetTextPos( x, y );
@@ -4234,7 +4248,7 @@ void CMatSystemSurface::DrawColoredTextRect( vgui::HFont font, int x, int y, int
 		DrawPrintText( szconverted, wcslen(szconverted ) );
 
 		// Leave room for space, too
-		x += DrawTextLen( font, word );
+		x += DrawTextLen( font, "%s", word );
 	}
 }
 
@@ -4258,7 +4272,7 @@ int	CMatSystemSurface::DrawTextLen( vgui::HFont font, char *fmt, ... )
 	for ( i = 0 ; i < len; i++ )
 	{
 		int a, b, c;
-		GetCharABCwide( font, data[i], a, b, c );
+		GetCharABCwide( font, (unsigned char)data[i], a, b, c );
 
 		// Ignore a
 		//	x += a;

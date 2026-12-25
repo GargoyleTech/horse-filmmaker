@@ -16,6 +16,7 @@
 #include "gl_rsurf.h"
 #include "gl_matsysiface.h"
 #include "zone.h"
+#include "host.h"
 #include "materialsystem/imesh.h"
 #include "materialsystem/ivballoctracker.h"
 #include "mathlib/vector.h"
@@ -160,7 +161,8 @@ static void BuildDispSurfInit(
 	pDispSurf->SetTAxis( vecT );
 
 	pDispSurf->SetFlags( surfFlag );
-	pDispSurf->FindSurfPointStartIndex();
+	if ( pDispSurf->FindSurfPointStartIndex() < 0 )
+		Host_Error( "DispInfo_LoadDisplacements: bad displacement start position" );
 	pDispSurf->AdjustSurfPointData();
 
 #ifndef DEDICATED
@@ -382,6 +384,38 @@ void DispInfo_CreateMaterialGroups( model_t *pWorld, const MaterialSystem_SortIn
 }
 
 
+//-----------------------------------------------------------------------------
+// Purpose: Make sure that the neighbors name other displacements of the map, and
+//			that walking along the edges stays inside of their vertices.
+//-----------------------------------------------------------------------------
+static void DispInfo_CheckNeighbors( const ddispinfo_t *pMapDisp, int nDisplacements )
+{
+	for ( int i=0; i < 4; i++ )
+	{
+		for ( int iSub=0; iSub < 2; iSub++ )
+		{
+			const CDispSubNeighbor &sub = pMapDisp->m_EdgeNeighbors[i].m_SubNeighbors[iSub];
+			if ( !sub.IsValid() )
+				continue;
+
+			if ( sub.m_iNeighbor >= nDisplacements || sub.m_NeighborOrientation > ORIENTATION_CCW_270 ||
+				 sub.m_Span > ( iSub ? MIDPOINT_TO_CORNER : CORNER_TO_MIDPOINT ) || sub.m_NeighborSpan > MIDPOINT_TO_CORNER )
+				Host_Error( "DispInfo_LoadDisplacements: bad edge neighbor" );
+		}
+
+		const CDispCornerNeighbors &corner = pMapDisp->m_CornerNeighbors[i];
+		if ( corner.m_nNeighbors > MAX_DISP_CORNER_NEIGHBORS )
+			Host_Error( "DispInfo_LoadDisplacements: bad corner neighbor count" );
+
+		for ( int iNeighbor=0; iNeighbor < corner.m_nNeighbors; iNeighbor++ )
+		{
+			if ( corner.m_Neighbors[iNeighbor] >= nDisplacements )
+				Host_Error( "DispInfo_LoadDisplacements: bad corner neighbor" );
+		}
+	}
+}
+
+
 void DispInfo_LinkToParentFaces( model_t *pWorld, const ddispinfo_t *pMapDisps, int nDisplacements )
 {
 	for ( int iDisp=0; iDisp < nDisplacements; iDisp++ )
@@ -390,11 +424,21 @@ void DispInfo_LinkToParentFaces( model_t *pWorld, const ddispinfo_t *pMapDisps, 
 		CDispInfo *pDisp = GetModelDisp( pWorld, iDisp );
 
 		// Set its parent.
+		if ( pMapDisp->m_iMapFace >= pWorld->brush.pShared->numsurfaces )
+			Host_Error( "DispInfo_LinkToParentFaces: bad face" );
+
 		SurfaceHandle_t surfID = SurfaceHandleFromIndex( pMapDisp->m_iMapFace );
-		Assert( pMapDisp->m_iMapFace < pWorld->brush.pShared->numsurfaces );
-		Assert( MSurf_Flags( surfID ) & SURFDRAW_HAS_DISP );
+		if ( !SurfaceHasDispInfo( surfID ) || MSurf_VertCount( surfID ) != 4 )
+			Host_Error( "DispInfo_LinkToParentFaces: face without displacement" );
 		surfID->pDispInfo = pDisp;
 		pDisp->SetParent( surfID );
+	}
+
+	for ( int iFace=0; iFace < pWorld->brush.pShared->numsurfaces; iFace++ )
+	{
+		SurfaceHandle_t surfID = SurfaceHandleFromIndex( iFace );
+		if ( SurfaceHasDispInfo( surfID ) && !surfID->pDispInfo )
+			Host_Error( "DispInfo_LinkToParentFaces: displacement without face" );
 	}
 }
 
@@ -565,7 +609,14 @@ bool DispInfo_LoadDisplacements( model_t *pWorld, bool bRestoring )
 {
 	const MaterialSystem_SortInfo_t *pSortInfos = materialSortInfoArray;
 
-	int nDisplacements = CMapLoadHelper::LumpSize( LUMP_DISPINFO ) / sizeof( ddispinfo_t );
+	// CS:GO uses a signed 16-bit displacement index and permits 32768
+	// records. Check the lump before allocating any per-displacement data.
+	const int nDispBytes = CMapLoadHelper::LumpSize( LUMP_DISPINFO );
+	const int nMaxDisps = MAX_MAP_DISPINFO;
+	ErrorIfNot( nDispBytes >= 0 && nDispBytes % sizeof( ddispinfo_t ) == 0 &&
+		nDispBytes <= nMaxDisps * sizeof( ddispinfo_t ),
+		( "DispInfo_LoadDisplacements: invalid displacement lump size (%d)", nDispBytes ) );
+	const int nDisplacements = nDispBytes / sizeof( ddispinfo_t );
 	int nLuxels = CMapLoadHelper::LumpSize( LUMP_DISP_LIGHTMAP_ALPHAS );
 	int nSamplePositionBytes = CMapLoadHelper::LumpSize( LUMP_DISP_LIGHTMAP_SAMPLE_POSITIONS );
 
@@ -601,28 +652,29 @@ bool DispInfo_LoadDisplacements( model_t *pWorld, bool bRestoring )
 		pWorld->brush.pShared->hDispInfos = DispInfo_CreateArray( pWorld->brush.pShared->numDispInfos );
 
 		// Load lightmap alphas.
-		g_DispLMAlpha.SetSize( nLuxels );
 		CMapLoadHelper lhDispLMAlphas( LUMP_DISP_LIGHTMAP_ALPHAS );
+		g_DispLMAlpha.SetSize( nLuxels );
 		lhDispLMAlphas.LoadLumpData( 0, nLuxels, g_DispLMAlpha.Base() );
 
 		// Load lightmap sample positions.
-		g_DispLightmapSamplePositions.SetSize( nSamplePositionBytes );
 		CMapLoadHelper lhDispLMPositions( LUMP_DISP_LIGHTMAP_SAMPLE_POSITIONS );
+		g_DispLightmapSamplePositions.SetSize( nSamplePositionBytes );
 		lhDispLMPositions.LoadLumpData( 0, nSamplePositionBytes, g_DispLightmapSamplePositions.Base() );
 	}
 
 	// Free old data.
 	DispInfo_ReleaseMaterialSystemObjects( pWorld );
 
-	// load the displacement info structures into temporary space
-	// using temporary storage that is not the stack for compatibility with console stack
-	ddispinfo_t tempDisps[MAX_MAP_DISPINFO];
-	ErrorIfNot(
-		nDisplacements <= MAX_MAP_DISPINFO,
-		("DispInfo_LoadDisplacements: nDisplacements (%d) > MAX_MAP_DISPINFO (%d)", nDisplacements, MAX_MAP_DISPINFO)
-		);
+	// At the CS:GO limit this scratch array alone would take over 5 MiB.
+	CUtlMemory<ddispinfo_t> dispStorage( 0, nDisplacements );
+	ddispinfo_t *tempDisps = dispStorage.Base();
 	CMapLoadHelper lhDispInfo( LUMP_DISPINFO );
 	lhDispInfo.LoadLumpData( 0, nDisplacements * sizeof( ddispinfo_t ), tempDisps );
+
+	for ( int i = 0; i < nDisplacements; i++ )
+	{
+		DispInfo_CheckNeighbors( &tempDisps[i], nDisplacements );
+	}
 
 	// Now hook up the displacements to their parents.
 	DispInfo_LinkToParentFaces( pWorld, tempDisps, nDisplacements );
@@ -669,6 +721,11 @@ bool DispInfo_LoadDisplacements( model_t *pWorld, bool bRestoring )
 		ddispinfo_t *pMapDisp = &tempDisps[iDisp];
 		if ( !pMapDisp )
 			continue;
+
+		ErrorIfNot(
+			pMapDisp->power >= MIN_MAP_DISP_POWER && pMapDisp->power <= MAX_MAP_DISP_POWER,
+			( "DispInfo_LoadDisplacements: invalid power (%d)", pMapDisp->power )
+			);
 
 		// Load the vertices from the file.
 		int nVerts = NUM_DISP_POWER_VERTS( pMapDisp->power );
@@ -800,6 +857,11 @@ CDispInfo::CDispInfo()
 	m_bInUse = false;
 
 	m_pNodeInfo = 0;
+
+	m_nWalkIndexCount = 0;
+	m_pWalkIndices = NULL;
+	m_nBuildIndexCount = 0;
+	m_pBuildIndices = NULL;
 
 	m_pMesh = NULL;
 

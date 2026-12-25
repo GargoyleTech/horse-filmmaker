@@ -1230,16 +1230,22 @@ void CAI_Expresser::SpeechMsg( CBaseEntity *pFlex, const char *pszFormat, ... )
 	if ( !DebuggingSpeech() )
 		return;
 
+	CFmtStr msg;
+	va_list args;
+	va_start( args, pszFormat );
+	msg.AppendFormatV( pszFormat, args );
+	va_end( args );
+
 	if ( pFlex->MyNPCPointer() )
 	{
 
-		DevMsg( pFlex->MyNPCPointer(), CFmtStr( &pszFormat ) );
+		DevMsg( pFlex->MyNPCPointer(), "%s", msg.Access() );
 	}
 	else 
 	{
-		DevMsg( CFmtStr( &pszFormat ) );
+		DevMsg( "%s", msg.Access() );
 	}
-	UTIL_LogPrintf( (char *) ( (const char *) CFmtStr( &pszFormat ) ) );
+	UTIL_LogPrintf( "%s", msg.Access() );
 }
 
 //-----------------------------------------------------------------------------

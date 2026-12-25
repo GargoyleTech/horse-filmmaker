@@ -34,6 +34,7 @@
 #include "../../ispatialpartitioninternal.h"	// for entity enumerator
 #include "../../debugoverlay.h"
 #include "icliententity.h"
+#include "mouthinfo.h"
 #include "../../cmodel_engine.h"
 #include "../../staticpropmgr.h"
 #include "../../server.h"
@@ -1200,15 +1201,53 @@ CSfxTable *S_PrecacheSound( const char *name )
 }
 
 
-void S_InternalReloadSound( CSfxTable *sfx )
+//-----------------------------------------------------------------------------
+// Stops everything that still uses the source of a sound, then deletes the source
+//-----------------------------------------------------------------------------
+static void S_DeleteSource( CSfxTable *sfx )
 {
-	if ( !sfx || !sfx->pSource )
-		return;
+	CChannelList list;
+	g_ActiveChannels.GetActiveChannels( list );
+	for ( int i = 0; i < list.Count(); i++ )
+	{
+		// sentences also mix the sources of other sounds than the one of the channel
+		channel_t *pChannel = list.GetChannel( i );
+		if ( pChannel->sfx == sfx || pChannel->flags.isSentence )
+		{
+			S_FreeChannel( pChannel );
+		}
+	}
+
+	if ( entitylist )
+	{
+		// mouths of entities keep a pointer to the source for the lip sync
+		SND_MouthUpdateAll();
+		for ( int i = 0; i <= entitylist->GetHighestEntityIndex(); i++ )
+		{
+			IClientEntity *pClientEntity = entitylist->GetClientEntity( i );
+			CMouthInfo *pMouth = pClientEntity ? pClientEntity->GetMouth() : NULL;
+			if ( pMouth )
+			{
+				pMouth->RemoveSource( sfx->pSource );
+			}
+		}
+	}
 
 	sfx->pSource->CacheUnload();
 
 	delete sfx->pSource;
 	sfx->pSource = NULL;
+}
+
+
+void S_InternalReloadSound( CSfxTable *sfx )
+{
+	THREAD_LOCK_SOUND();
+
+	if ( !sfx || !sfx->pSource )
+		return;
+
+	S_DeleteSource( sfx );
 
 	char pExt[10];
 	char nameBuf[MAX_PATH];
@@ -7164,6 +7203,8 @@ void S_OnLoadScreen( bool value )
 
 void S_ClearBuffer( void )
 {
+	THREAD_LOCK_SOUND();
+
 	if ( !g_AudioDevice )
 		return;
 
@@ -7456,6 +7497,9 @@ void S_Update( const CAudioState *pAudioState )
 	if ( toolframework && toolframework->InToolMode() && !toolframework->ShouldGamePlaySounds() &&
 		 g_ActiveChannels.GetActiveCount() == 0 && !snd_mix_async.GetBool() )
 	{
+		// the thread is still running if snd_mix_async was only just turned off
+		S_ShutdownMixThread();
+
 		if ( !s_bSfmAudioCleared )
 		{
 			S_ClearBuffer();
@@ -8354,6 +8398,8 @@ void S_PurgeSoundsDueToLanguageChange()
 {
 	DevMsg( "S_PurgeSoundsDueToLanguageChange()\n" );
 
+	THREAD_LOCK_SOUND();
+
 	for ( int i = s_Sounds.FirstInorder(); i != s_Sounds.InvalidIndex(); i = s_Sounds.NextInorder( i ) )
 	{
 		CSfxTable *pSfx = s_Sounds[i].pSfx;
@@ -8375,9 +8421,7 @@ void S_PurgeSoundsDueToLanguageChange()
 				continue;
 			}
 
-			pSfx->pSource->CacheUnload();
-			delete pSfx->pSource;
-			pSfx->pSource = NULL;
+			S_DeleteSource( pSfx );
 		}
 	}
 }

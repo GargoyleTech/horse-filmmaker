@@ -1355,6 +1355,9 @@ CDmAttribute *CDmElement::CreateAttribute( const char *pAttributeName, DmAttribu
 	{
 		CDisableUndoScopeGuard guard;
 		pAttribute = CDmAttribute::CreateAttribute( this, type, pAttributeName );
+		if ( !pAttribute )
+			return NULL;
+
 		*( pAttribute->GetNextAttributeRef() ) = m_pAttributes;
 		m_pAttributes = pAttribute;
 	}

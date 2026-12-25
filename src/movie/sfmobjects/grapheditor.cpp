@@ -1435,7 +1435,7 @@ void CGraphEditor::PasteKeysFromClipboard( DmeTime_t pasteTime, PasteMode_t past
 			{
 				++nNumChannelMatchingCurves;
 			}
-			else if ( nNumChannelMatchingCurves == 0 )
+			else if ( pChannel && ( nNumChannelMatchingCurves == 0 ) )
 			{
 				if ( m_pState->FindActiveCurveByChannelName( pChannel->GetName() ) )
 				{
@@ -1555,7 +1555,7 @@ void CGraphEditor::PasteKeysFromClipboard( DmeTime_t pasteTime, PasteMode_t past
 		}
 		else if ( pasteMatchMode == MODE_NAME_MATCHING_CURVES )
 		{
-			CDmeGraphEditorCurve *pCurve = m_pState->FindActiveCurveByChannelName( pChannel->GetName() );
+			CDmeGraphEditorCurve *pCurve = pChannel ? m_pState->FindActiveCurveByChannelName( pChannel->GetName() ) : NULL;
 			PasteKeysToCurve( pCurveEntry, pCurve, timeOffset, timeSpan, pasteMode, bConnect );
 		}
 		else 
@@ -1573,7 +1573,7 @@ void CGraphEditor::PasteKeysFromClipboard( DmeTime_t pasteTime, PasteMode_t past
 				for ( int iCurve = 0; iCurve < nNumActiveCurves; ++iCurve )
 				{
 					CDmeGraphEditorCurve *pCurve = curveList[ iCurve ];
-					if ( typeIndex == curveDataTypeMap.Find( GetDataNameForChannel( pCurve->GetChannel() ) ) )
+					if ( pCurve && ( typeIndex == curveDataTypeMap.Find( GetDataNameForChannel( pCurve->GetChannel() ) ) ) )
 					{
 						PasteKeysToCurve( pCurveEntry, pCurve, timeOffset, timeSpan, pasteMode, bConnect );
 					}

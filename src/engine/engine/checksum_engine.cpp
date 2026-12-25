@@ -116,7 +116,7 @@ bool CRC_File(CRC32_t *crcvalue, const char *pszFileName)
 			break;
 		}
 		// If there was a disk error, indicate failure.
-		else if ( !g_pFileSystem->IsOk(fp) )
+		else if ( nBytesRead <= 0 || !g_pFileSystem->IsOk(fp) )
 		{
 			if ( fp )
 				g_pFileSystem->Close(fp);
@@ -258,6 +258,10 @@ bool CRC_MapFile(CRC32_t *crcvalue, const char *pszFileName)
 					g_pFileSystem->Close(fp);
 				return false;
 			}
+
+			// Unused lumps of some maps lie beyond the end of the file
+			if ( nBytesRead <= 0 )
+				break;
 		}	
 
 		if ( debug_map_crc.GetBool() )
@@ -325,7 +329,7 @@ bool MD5_Hash_File(unsigned char digest[16], char *pszFileName, bool bSeed /* = 
 			break;
 		}
 		// If there was a disk error, indicate failure.
-		else if ( !g_pFileSystem->IsOk(fp) )
+		else if ( nBytesRead <= 0 || !g_pFileSystem->IsOk(fp) )
 		{
 			if ( fp )
 				g_pFileSystem->Close(fp);

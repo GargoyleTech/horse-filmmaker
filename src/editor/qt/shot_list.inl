@@ -1,7 +1,5 @@
-// Shot List dialogs (retail CQShotListEditDialog and CQExportShotListDialog in dialogs_qt).
-// Reads the film-track shots, creates or repairs each shot's "info" element, and edits
-// attributes in place as a single "Change Attribute" undo step. Time columns use the
-// DmeTimeFrame movie and child-media coordinates; DmeTime ticks are 1/10000 second.
+// Shot List edit/export dialogs. Edits each shot's "info" element in one undo step;
+// DmeTime ticks are 1/10000 s.
 #include <QTableWidget>
 #include <QHeaderView>
 #include <QDialogButtonBox>

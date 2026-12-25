@@ -301,9 +301,9 @@ KeyValues *GetDefaultKeyBindings( void )
 	// read file into memory
 	int size = g_pFileSystem->Size(f);
 	char *startbuf = new char[ size + 1 ];
-	g_pFileSystem->Read( startbuf, size, f );
+	int nBytesRead = g_pFileSystem->Read( startbuf, size, f );	// text mode, can be less than size
 	g_pFileSystem->Close( f );
-	startbuf[size] = 0;
+	startbuf[ MAX( nBytesRead, 0 ) ] = 0;
 
 	const char *buf = startbuf;
 	while ( 1 )
@@ -319,7 +319,7 @@ KeyValues *GetDefaultKeyBindings( void )
 
 		defaults->SetString( token, szKeyName );
 	}
-	delete startbuf;		// cleanup on the way out
+	delete[] startbuf;		// cleanup on the way out
 
 	return defaults;
 }

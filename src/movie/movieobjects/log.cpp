@@ -237,7 +237,7 @@ void CDmeLogLayer::OffsetSampleTimes(DmeTime_t delta) {
     for(int i=0;i<GetKeyCount();++i) SetKeyTime(i,GetKeyTime(i)+delta);
 }
 void CDmeLog::OffsetSampleTimes(DmeTime_t delta) {
-    for (int i=0;i<GetNumLayers();++i) GetLayer(i)->OffsetSampleTimes(delta);
+    for (int i=0;i<GetNumLayers();++i) if(auto layer=GetLayer(i)) layer->OffsetSampleTimes(delta);
 }
 void CDmeLogLayer::FixOverlappingKeyTimes(int begin,int end) {
     ResolveDuplicateKeyTimes(begin,end);

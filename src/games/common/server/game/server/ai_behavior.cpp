@@ -495,7 +495,7 @@ bool CAI_BehaviorBase::IsScheduleValid( AIChannelScheduleState_t *pScheduleState
 
 					if (GetOuter()->m_debugOverlays & OVERLAY_TASK_TEXT_BIT)
 					{
-						DevMsg(GetOuter(), AIMF_IGNORE_SELECTED, "      Behavior %s channel %d Break condition -> %s\n", pszInterruptText, GetName(), channel );
+						DevMsg(GetOuter(), AIMF_IGNORE_SELECTED, "      Behavior %s channel %d Break condition -> %s\n", GetName(), channel, pszInterruptText );
 					}
 
 					ADD_DEBUG_HISTORY( HISTORY_AI_DECISIONS, UTIL_VarArgs("%s(%d):      Behavior %s channel %d Break condition -> %s\n",  GetOuter()->GetDebugName(), GetOuter()->entindex(), GetName(), channel, pszInterruptText ) );

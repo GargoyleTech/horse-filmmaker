@@ -17,6 +17,8 @@
 #include "memdbgon.h"
 #endif
 
+#pragma float_control(precise, on) //scripts can compare a NaN
+
 #define TOP() (_stack._vals[_top-1])
 
 #define CLEARSTACK(_last_top) { if((_last_top) >= _top) ClearStack(_last_top); }
@@ -64,11 +66,11 @@ bool SQVM::ARITH_OP(SQUnsignedInteger op,SQObjectPtr &trg,const SQObjectPtr &o1,
 				case '+': res = i1 + i2; break;
 				case '-': res = i1 - i2; break;
 				case '/': if(i2 == 0) { Raise_Error(_SC("division by zero")); return false; }
-					res = i1 / i2; 
+					res = i2 == -1 ? 0 - i1 : i1 / i2; 
 					break;
 				case '*': res = i1 * i2; break;
 				case '%': if(i2 == 0) { Raise_Error(_SC("modulo by zero")); return false; }
-					res = i1 % i2; 
+					res = i2 == -1 ? 0 : i1 % i2; 
 					break;
 				default: res = 0xDEADBEEF;
 				}
@@ -89,13 +91,18 @@ bool SQVM::ARITH_OP(SQUnsignedInteger op,SQObjectPtr &trg,const SQObjectPtr &o1,
 			if(op == '+' &&	(type(o1) == OT_STRING || type(o2) == OT_STRING)){
 					if(!StringCat(o1, o2, trg)) return false;
 			}
-			else if(!ArithMetaMethod(op,o1,o2,trg))
+			else
 			{ 
-				if( _lasterror._unVal.pString != NULL )
+				// _lasterror survives a catch, so clear it: only an error raised by the metamethod belongs in the message.
+				_lasterror = _null_;
+				SQObjectPtr a = o1, b = o2;
+				if(ArithMetaMethod(op,a,b,trg)) return true;
+
+				if( type(_lasterror) == OT_STRING )
 					// Already something in _lasterror. Don't lose it, just append it.
-					Raise_Error(_SC("arith op %c on between '%s' and '%s' (%s)"),op,GetTypeName(o1),GetTypeName(o2),_lasterror._unVal.pString->_val);
+					Raise_Error(_SC("arith op %c on between '%s' and '%s' (%s)"),op,GetTypeName(a),GetTypeName(b),_stringval(_lasterror));
 				else
-					Raise_Error(_SC("arith op %c on between '%s' and '%s'"),op,GetTypeName(o1),GetTypeName(o2));
+					Raise_Error(_SC("arith op %c on between '%s' and '%s'"),op,GetTypeName(a),GetTypeName(b));
 				
 				return false;
 			}
@@ -129,6 +136,7 @@ void SQVM::Finalize()
 	_errorhandler = _null_;
 	_debughook = _null_;
 	temp_reg = _null_;
+	_vargsstack.resize(0);
 	_callstackdata.resize(0);
 	SQInteger size=_stack.size();
 	for(SQInteger i=0;i<size;i++)
@@ -174,11 +182,11 @@ bool SQVM::NEG_OP(SQObjectPtr &trg,const SQObjectPtr &o)
 	case OT_USERDATA:
 	case OT_INSTANCE:
 		if(_delegable(o)->_delegate) {
-			Push(o);
-			if(CallMetaMethod(_delegable(o), MT_UNM, 1, temp_reg)) {
-				trg = temp_reg;
-				return true;
-			}
+			SQObjectPtr self = o;
+			Push(self);
+			if(CallMetaMethod(_delegable(self), MT_UNM, 1, trg)) return true;
+			Raise_Error(_SC("attempt to negate a %s"), GetTypeName(self));
+			return false;
 		}
 	default:break; //shutup compiler
 	}
@@ -203,16 +211,16 @@ bool SQVM::ObjCmp(const SQObjectPtr &o1,const SQObjectPtr &o2,SQInteger &result)
 		case OT_USERDATA:
 		case OT_INSTANCE:
 			if(_delegable(o1)->_delegate) {
-				Push(o1);Push(o2);
-				if(CallMetaMethod(_delegable(o1),MT_CMP,2,res)) break;
+				SQObjectPtr a = o1, b = o2;
+				Push(a);Push(b);
+				if(!CallMetaMethod(_delegable(a),MT_CMP,2,res)) _RET_SUCCEED( _userpointer(a) < _userpointer(b)?-1:1 );
+				if(type(res)!=OT_INTEGER) { Raise_CompareError(a,b); return false; }
+				_RET_SUCCEED(_integer(res));
 			}
 			//continues through (no break needed)
 		default: 
 			_RET_SUCCEED( _userpointer(o1) < _userpointer(o2)?-1:1 );
 		}
-		if(type(res)!=OT_INTEGER) { Raise_CompareError(o1,o2); return false; }
-			_RET_SUCCEED(_integer(res));
-		
 	}
 	else{
 		if(sq_isnumeric(o1) && sq_isnumeric(o2)){
@@ -269,33 +277,24 @@ void SQVM::ToString(const SQObjectPtr &o,SQObjectPtr &res)
 		break;
 	case OT_WEAKREF:
 		{
-			if ( ISREFCOUNTED(o._unVal.pWeakRef->_obj._type) )
-			{
-				SQ_VALIDATE_REF_COUNT( o._unVal.pWeakRef->_obj._unVal.pRefCounted );
-				o._unVal.pWeakRef->_obj._unVal.pRefCounted->_uiRef++;
-			}
-			ToString( o._unVal.pWeakRef->_obj, res );
-			if ( ISREFCOUNTED(o._unVal.pWeakRef->_obj._type) )
-			{
-				o._unVal.pWeakRef->_obj._unVal.pRefCounted->_uiRef--;
-				SQ_VALIDATE_REF_COUNT( o._unVal.pWeakRef->_obj._unVal.pRefCounted );
-			}
-			scsprintf(_sp(rsl(sizeof(void*)+24+strlen(res._unVal.pString->_val))),_SC("(weakref : 0x%p [%s] )"),(void*)_rawval(o), res._unVal.pString->_val);
+			SQObjectPtr ref = o, obj = _weakref(o)->_obj;
+			ToString( obj, res );
+			scsprintf(_sp(rsl(sizeof(void*)*2+24+strlen(res._unVal.pString->_val))),_SC("(weakref : 0x%p [%s] )"),(void*)_rawval(ref), res._unVal.pString->_val);
 			break;
 		}
 	case OT_TABLE:
 	case OT_USERDATA:
 	case OT_INSTANCE:
 		if(_delegable(o)->_delegate) {
-			Push(o);
-			if(CallMetaMethod(_delegable(o),MT_TOSTRING,1,res)) {
-				if(type(res) == OT_STRING)
-					return;
-				//else keeps going to the default
-			}
+			SQObjectPtr self = o;
+			Push(self);
+			if(CallMetaMethod(_delegable(self),MT_TOSTRING,1,res) && type(res) == OT_STRING)
+				return;
+			scsprintf(_sp(rsl(sizeof(void*)*2+32)),_SC("(%s : 0x%p)"),GetTypeName(self),(void*)_rawval(self));
+			break;
 		}
 	default:
-		scsprintf(_sp(rsl(sizeof(void*)+20)),_SC("(%s : 0x%p)"),GetTypeName(o),(void*)_rawval(o));
+		scsprintf(_sp(rsl(sizeof(void*)*2+32)),_SC("(%s : 0x%p)"),GetTypeName(o),(void*)_rawval(o));
 	}
 	res = SQString::Create(_ss(this),_spval);
 }
@@ -303,9 +302,9 @@ void SQVM::ToString(const SQObjectPtr &o,SQObjectPtr &res)
 
 bool SQVM::StringCat(const SQObjectPtr &str,const SQObjectPtr &obj,SQObjectPtr &dest)
 {
-	SQObjectPtr a, b;
+	SQObjectPtr a, b, second = obj;
 	ToString(str, a);
-	ToString(obj, b);
+	ToString(second, b);
 	SQInteger l = _string(a)->_len , ol = _string(b)->_len;
 	SQChar *s = _sp(rsl(l + ol + 1));
 	memcpy(s, _stringval(a), rsl(l)); 
@@ -317,9 +316,11 @@ bool SQVM::StringCat(const SQObjectPtr &str,const SQObjectPtr &obj,SQObjectPtr &
 void SQVM::TypeOf(const SQObjectPtr &obj1,SQObjectPtr &dest)
 {
 	if(is_delegable(obj1) && _delegable(obj1)->_delegate) {
-		Push(obj1);
-		if(CallMetaMethod(_delegable(obj1),MT_TYPEOF,1,dest))
-			return;
+		SQObjectPtr self = obj1;
+		Push(self);
+		if(!CallMetaMethod(_delegable(self),MT_TYPEOF,1,dest))
+			dest = SQString::Create(_ss(this),GetTypeName(self));
+		return;
 	}
 	dest = SQString::Create(_ss(this),GetTypeName(obj1));
 }
@@ -354,9 +355,17 @@ bool SQVM::StartCall(SQClosure *closure,SQInteger target,SQInteger args,SQIntege
 	const SQInteger paramssize = func->_nparameters;
 	const SQInteger newtop = stackbase + func->_stacksize;
 	SQInteger nargs = args;
+	if (!tailcall && _callsstacksize >= MAX_SCRIPT_CALLS) {
+		Raise_Error(_SC("stack overflow"));
+		return false;
+	}
+	//grows the stack if needed
+	if (((SQUnsignedInteger)newtop + (func->_stacksize<<1)) > _stack.size()) {
+		_stack.resize(_stack.size() + (func->_stacksize<<1));
+	}
 	if (paramssize != nargs) {
 		SQInteger ndef = func->_ndefaultparams;
-		if(ndef && nargs < paramssize) {
+		if(nargs < paramssize && paramssize - nargs <= ndef) {
 			SQInteger diff = paramssize - nargs;
 			for(SQInteger n = ndef - diff; n < ndef; n++) {
 				_stack._vals[stackbase + (nargs++)] = closure->_defaultparams[n];
@@ -402,11 +411,7 @@ bool SQVM::StartCall(SQClosure *closure,SQInteger target,SQInteger args,SQIntege
 	ci->_closure = closure;
 	ci->_literals = func->_literals;
 	ci->_ip = func->_instructions;
-	//grows the stack if needed
-	if (((SQUnsignedInteger)newtop + (func->_stacksize<<1)) > _stack.size()) {
-		_stack.resize(_stack.size() + (func->_stacksize<<1));
-	}
-		
+
 	_top = newtop;
 	_stackbase = stackbase;
 	if (type(_debughook) != OT_NULL && _rawval(_debughook) != _rawval(ci->_closure))
@@ -448,29 +453,31 @@ bool SQVM::Return(SQInteger _arg0, SQInteger _arg1, SQObjectPtr &retval)
 
 #define _RET_ON_FAIL(exp) { if(!exp) return false; }
 
-bool SQVM::LOCAL_INC(SQInteger op,SQObjectPtr &target, SQObjectPtr &a, SQObjectPtr &incr)
+bool SQVM::LOCAL_INC(SQInteger op,SQInteger target, SQInteger a, SQObjectPtr &incr)
 {
-	_RET_ON_FAIL(ARITH_OP( op , target, a, incr));
-	a = target;
+	SQObjectPtr trg;
+	_RET_ON_FAIL(ARITH_OP( op , trg, STK(a), incr));
+	STK(target) = trg;
+	STK(a) = trg;
 	return true;
 }
 
-bool SQVM::PLOCAL_INC(SQInteger op,SQObjectPtr &target, SQObjectPtr &a, SQObjectPtr &incr)
+bool SQVM::PLOCAL_INC(SQInteger op,SQInteger target, SQInteger a, SQObjectPtr &incr)
 {
  	SQObjectPtr trg;
-	_RET_ON_FAIL(ARITH_OP( op , trg, a, incr));
-	target = a;
-	a = trg;
+	_RET_ON_FAIL(ARITH_OP( op , trg, STK(a), incr));
+	STK(target) = STK(a);
+	STK(a) = trg;
 	return true;
 }
 
-bool SQVM::DerefInc(SQInteger op,SQObjectPtr &target, SQObjectPtr &self, SQObjectPtr &key, SQObjectPtr &incr, bool postfix)
+bool SQVM::DerefInc(SQInteger op,SQInteger target, SQObjectPtr &self, SQObjectPtr &key, SQObjectPtr &incr, bool postfix)
 {
-	SQObjectPtr tmp, tself = self, tkey = key;
+	SQObjectPtr tmp, trg, tself = self, tkey = key, tincr = incr;
 	if (!Get(tself, tkey, tmp, false, true)) { Raise_IdxError(tkey); return false; }
-	_RET_ON_FAIL(ARITH_OP( op , target, tmp, incr))
-	Set(tself, tkey, target,true);
-	if (postfix) target = tmp;
+	_RET_ON_FAIL(ARITH_OP( op , trg, tmp, tincr))
+	Set(tself, tkey, trg,true);
+	STK(target) = postfix ? tmp : trg;
 	return true;
 }
 
@@ -582,6 +589,7 @@ bool SQVM::CLOSURE_OP(SQObjectPtr &target, SQFunctionProto *func)
 {
 	SQInteger nouters;
 	SQClosure *closure = SQClosure::Create(_ss(this), func);
+	SQObjectPtr newclosure = closure;
 	if((nouters = func->_noutervalues)) {
 		closure->_outervalues.reserve(nouters);
 		for(SQInteger i = 0; i<nouters; i++) {
@@ -609,7 +617,7 @@ bool SQVM::CLOSURE_OP(SQObjectPtr &target, SQFunctionProto *func)
 			closure->_defaultparams.push_back(_stack._vals[_stackbase + spos]);
 		}
 	}
-	target = closure;
+	target = newclosure;
 	return true;
 
 }
@@ -641,15 +649,16 @@ bool SQVM::CLASS_OP(SQObjectPtr &target,SQInteger baseclass,SQInteger attributes
 	if(attributes != MAX_FUNC_STACKSIZE) {
 		attrs = _stack._vals[_stackbase+attributes];
 	}
-	target = SQClass::Create(_ss(this),base);
-	if(type(_class(target)->_metamethods[MT_INHERITED]) != OT_NULL) {
+	SQObjectPtr newclass = SQClass::Create(_ss(this),base);
+	if(type(_class(newclass)->_metamethods[MT_INHERITED]) != OT_NULL) {
 		int nparams = 2;
 		SQObjectPtr ret;
-		Push(target); Push(attrs);
-		Call(_class(target)->_metamethods[MT_INHERITED],nparams,_top - nparams, ret, false);
+		Push(newclass); Push(attrs);
+		Call(_class(newclass)->_metamethods[MT_INHERITED],nparams,_top - nparams, ret, false);
 		Pop(nparams);
 	}
-	_class(target)->_attributes = attrs;
+	_class(newclass)->_attributes = attrs;
+	target = newclass;
 	return true;
 }
 
@@ -699,9 +708,11 @@ bool SQVM::GETPARENT_OP(SQObjectPtr &o,SQObjectPtr &target)
 bool g_bSqDbgTerminateScript;
 bool SQVM::Execute(SQObjectPtr &closure, SQInteger target, SQInteger nargs, SQInteger stackbase,SQObjectPtr &outres, SQBool raiseerror,ExecutionType et)
 {
-	if ((_nnativecalls + 1) > MAX_NATIVE_CALLS) { Raise_Error(_SC("Native stack overflow")); return false; }
+	SQInteger &nexecutes = _ss(this)->_nexecutes;
+	if ((_nnativecalls + 1) > MAX_NATIVE_CALLS || nexecutes >= MAX_NESTED_EXECUTES) { Raise_Error(_SC("Native stack overflow")); return false; }
 	_nnativecalls++;
-	AutoDec ad(&_nnativecalls);
+	nexecutes++;
+	AutoDec ad(&_nnativecalls), adall(&nexecutes);
 	SQInteger traps = 0;
 	//temp_reg vars for OP_CALL
 	SQInteger ct_target = 0;
@@ -711,17 +722,17 @@ bool SQVM::Execute(SQObjectPtr &closure, SQInteger target, SQInteger nargs, SQIn
 	switch(et) {
 		case ET_CALL: {
 			SQInteger last_top = _top;
-			temp_reg = closure;
-			if(!StartCall(_closure(temp_reg), _top - nargs, nargs, stackbase, false)) { 
+			SQObjectPtr clo = closure; //not temp_reg, a debug hook can change it
+			if(!StartCall(_closure(clo), _top - nargs, nargs, stackbase, false)) { 
 				//call the handler if there are no calls in the stack, if not relies on the previous node
 				if(ci == NULL) CallErrorHandler(_lasterror);
 				return false;
 			}
-			if (_funcproto(_closure(temp_reg)->_function)->_bgenerator) {
-				SQFunctionProto *f = _funcproto(_closure(temp_reg)->_function);
-				SQGenerator *gen = SQGenerator::Create(_ss(this), _closure(temp_reg));
+			if (_funcproto(_closure(clo)->_function)->_bgenerator) {
+				SQGenerator *gen = SQGenerator::Create(_ss(this), _closure(clo));
 				_GUARD(gen->Yield(this));
-				Return(1, ci->_target, temp_reg);
+				ci->_target = -1; //the result only goes to outres
+				Return(MAX_FUNC_STACKSIZE, 0, clo);
 				outres = gen;
 				CLEARSTACK(last_top);
 				return true;
@@ -729,7 +740,7 @@ bool SQVM::Execute(SQObjectPtr &closure, SQInteger target, SQInteger nargs, SQIn
 			ci->_root = SQTrue;
 		}
 			break;
-		case ET_RESUME_GENERATOR: _generator(closure)->Resume(this, target); ci->_root = SQTrue; traps += ci->_etraps; break;
+		case ET_RESUME_GENERATOR: if(!_generator(closure)->Resume(this, target)) return false; ci->_root = SQTrue; traps += ci->_etraps; break;
 		case ET_RESUME_VM:
 		case ET_RESUME_THROW_VM:
 			traps = _suspended_traps;
@@ -768,7 +779,7 @@ exception_restore:
 				temp_reg = STK(arg1);
 				if (type(temp_reg) == OT_CLOSURE && !_funcproto(_closure(temp_reg)->_function)->_bgenerator){ 
 					ct_tailcall = true;
-					if(ci->_vargs.size) PopVarArgs(ci->_vargs);
+					if(ci->_vargs.size) { PopVarArgs(ci->_vargs); ci->_vargs.size = 0; }
 					for (SQInteger i = 0; i < arg3; i++) STK(i) = STK(arg2 + i);
 					ct_target = ci->_target;
 					ct_stackbase = _stackbase;
@@ -789,8 +800,8 @@ common_call:
 						if (_funcproto(_closure(clo)->_function)->_bgenerator) {
 							SQGenerator *gen = SQGenerator::Create(_ss(this), _closure(clo));
 							_GUARD(gen->Yield(this));
-							Return(1, ct_target, clo);
-							STK(ct_target) = gen;
+							Return(MAX_FUNC_STACKSIZE, 0, clo);
+							if(ct_target != -1) STK(ct_target) = gen;
 							CLEARSTACK(last_top);
 							continue;
 						}
@@ -846,12 +857,11 @@ common_call:
 			case _OP_PREPCALL:
 			case _OP_PREPCALLK:
 				{
-					SQObjectPtr &key = _i_.op == _OP_PREPCALLK?(ci->_literals)[arg1]:STK(arg1);
-					SQObjectPtr &o = STK(arg2);
-					if (!Get(o, key, temp_reg,false,true)) {
-						if(type(o) == OT_CLASS) { //hack?
+					if (!Get(STK(arg2), _i_.op == _OP_PREPCALLK?(ci->_literals)[arg1]:STK(arg1), temp_reg,false,true)) {
+						SQObjectPtr &key = _i_.op == _OP_PREPCALLK?(ci->_literals)[arg1]:STK(arg1);
+						if(type(STK(arg2)) == OT_CLASS) { //hack?
 							if(_class_ddel->Get(key,temp_reg)) {
-								STK(arg3) = o;
+								STK(arg3) = STK(arg2);
 								TARGET = temp_reg;
 								continue;
 							}
@@ -859,7 +869,7 @@ common_call:
 						{ Raise_IdxError(key); SQ_THROW();}
 					}
 
-					STK(arg3) = type(o) == OT_CLASS?STK(0):o;
+					STK(arg3) = type(STK(arg2)) == OT_CLASS?STK(0):STK(arg2);
 					TARGET = temp_reg;
 				}
 				continue;
@@ -872,7 +882,7 @@ common_call:
 				_GUARD(NewSlot(STK(arg1), STK(arg2), STK(arg3),false));
 				if(arg0 != arg3) TARGET = STK(arg3);
 				continue;
-			case _OP_DELETE: _GUARD(DeleteSlot(STK(arg1), STK(arg2), TARGET)); continue;
+			case _OP_DELETE: _GUARD(DeleteSlot(STK(arg1), STK(arg2), temp_reg)); TARGET = temp_reg; continue;
 			case _OP_SET:
 				if (!Set(STK(arg1), STK(arg2), STK(arg3),true)) { Raise_IdxError(STK(arg2)); SQ_THROW(); }
 				if (arg0 != arg3) TARGET = STK(arg3);
@@ -943,13 +953,13 @@ query_suspend:
 			case _OP_NEWARRAY: TARGET = SQArray::Create(_ss(this), 0); _array(TARGET)->Reserve(arg1); continue;
 			case _OP_APPENDARRAY: _array(STK(arg0))->Append(COND_LITERAL);	continue;
 			case _OP_GETPARENT: _GUARD(GETPARENT_OP(STK(arg1),TARGET)); continue;
-			case _OP_COMPARITH: _GUARD(DerefInc(arg3, TARGET, STK((((SQUnsignedInteger)arg1&0xFFFF0000)>>16)), STK(arg2), STK(arg1&0x0000FFFF), false)); continue;
-			case _OP_COMPARITHL: _GUARD(LOCAL_INC(arg3, TARGET, STK(arg1), STK(arg2))); continue;
-			case _OP_INC: {SQObjectPtr o(sarg3); _GUARD(DerefInc('+',TARGET, STK(arg1), STK(arg2), o, false));} continue;
-			case _OP_INCL: {SQObjectPtr o(sarg3); _GUARD(LOCAL_INC('+',TARGET, STK(arg1), o));} continue;
-			case _OP_PINC: {SQObjectPtr o(sarg3); _GUARD(DerefInc('+',TARGET, STK(arg1), STK(arg2), o, true));} continue;
-			case _OP_PINCL:	{SQObjectPtr o(sarg3); _GUARD(PLOCAL_INC('+',TARGET, STK(arg1), o));} continue;
-			case _OP_CMP:	_GUARD(CMP_OP((CmpOP)arg3,STK(arg2),STK(arg1),TARGET))	continue;
+			case _OP_COMPARITH: _GUARD(DerefInc(arg3, arg0, STK((((SQUnsignedInteger)arg1&0xFFFF0000)>>16)), STK(arg2), STK(arg1&0x0000FFFF), false)); continue;
+			case _OP_COMPARITHL: _GUARD(LOCAL_INC(arg3, arg0, arg1, STK(arg2))); continue;
+			case _OP_INC: {SQObjectPtr o(sarg3); _GUARD(DerefInc('+',arg0, STK(arg1), STK(arg2), o, false));} continue;
+			case _OP_INCL: {SQObjectPtr o(sarg3); _GUARD(LOCAL_INC('+',arg0, arg1, o));} continue;
+			case _OP_PINC: {SQObjectPtr o(sarg3); _GUARD(DerefInc('+',arg0, STK(arg1), STK(arg2), o, true));} continue;
+			case _OP_PINCL:	{SQObjectPtr o(sarg3); _GUARD(PLOCAL_INC('+',arg0, arg1, o));} continue;
+			case _OP_CMP:	_GUARD(CMP_OP((CmpOP)arg3,STK(arg2),STK(arg1),temp_reg)) TARGET = temp_reg; continue;
 			case _OP_EXISTS: TARGET = Get(STK(arg1), STK(arg2), temp_reg, true,false)?_true_:_false_;continue;
 			case _OP_INSTANCEOF: 
 				if(type(STK(arg1)) != OT_CLASS || type(STK(arg2)) != OT_INSTANCE)
@@ -968,7 +978,7 @@ query_suspend:
 					ci->_ip += (sarg1);
 				}
 				continue;
-			case _OP_NEG: _GUARD(NEG_OP(TARGET,STK(arg1))); continue;
+			case _OP_NEG: _GUARD(NEG_OP(temp_reg,STK(arg1))); TARGET = temp_reg; continue;
 			case _OP_NOT: TARGET = (IsFalse(STK(arg1))?_true_:_false_); continue;
 			case _OP_BWNOT:
 				if(type(STK(arg1)) == OT_INTEGER) {
@@ -981,7 +991,8 @@ query_suspend:
 			case _OP_CLOSURE: {
 				SQClosure *c = ci->_closure._unVal.pClosure;
 				SQFunctionProto *fp = c->_function._unVal.pFunctionProto;
-				if(!CLOSURE_OP(TARGET,fp->_functions[arg1]._unVal.pFunctionProto)) { SQ_THROW(); }
+				if(!CLOSURE_OP(temp_reg,fp->_functions[arg1]._unVal.pFunctionProto)) { SQ_THROW(); }
+				TARGET = temp_reg;
 				continue;
 			}
 			case _OP_YIELD:{
@@ -1006,7 +1017,15 @@ query_suspend:
 				traps += ci->_etraps;
                 continue;
 			case _OP_FOREACH:{ int tojump;
-				_GUARD(FOREACH_OP(STK(arg0),STK(arg2),STK(arg2+1),STK(arg2+2),arg2,sarg1,tojump));
+				if(type(STK(arg0)) == OT_INSTANCE || type(STK(arg0)) == OT_USERDATA) { //has metamethods
+					SQObjectPtr self = STK(arg0), key = STK(arg2), val = STK(arg2+1), itr = STK(arg2+2);
+					_GUARD(FOREACH_OP(self,key,val,itr,arg2,sarg1,tojump));
+					STK(arg2) = key; STK(arg2+1) = val; STK(arg2+2) = itr;
+				}
+				else {
+					_GUARD(FOREACH_OP(STK(arg0),STK(arg2),STK(arg2+1),STK(arg2+2),arg2,sarg1,tojump));
+					if(!tojump) traps += ci->_etraps; //resumed a generator
+				}
 				ci->_ip += tojump; }
 				continue;
 			case _OP_POSTFOREACH:
@@ -1016,10 +1035,11 @@ query_suspend:
 				continue;
 			case _OP_DELEGATE: _GUARD(DELEGATE_OP(TARGET,STK(arg1),STK(arg2))); continue;
 			case _OP_CLONE:
-				if(!Clone(STK(arg1), TARGET))
+				if(!Clone(STK(arg1), temp_reg))
 				{ Raise_Error(_SC("cloning a %s"), GetTypeName(STK(arg1))); SQ_THROW();}
+				TARGET = temp_reg;
 				continue;
-			case _OP_TYPEOF: TypeOf(STK(arg1), TARGET); continue;
+			case _OP_TYPEOF: TypeOf(STK(arg1), temp_reg); TARGET = temp_reg; continue;
 			case _OP_PUSHTRAP:{
 				SQInstruction *_iv = _funcproto(_closure(ci->_closure)->_function)->_instructions;
 				_etraps.push_back(SQExceptionTrap(_top,_stackbase, &_iv[(ci->_ip-_iv)+arg1], arg0)); traps++;
@@ -1034,7 +1054,7 @@ query_suspend:
 							  }
 				continue;
 			case _OP_THROW:	Raise_Error(TARGET); SQ_THROW(); continue;
-			case _OP_CLASS: _GUARD(CLASS_OP(TARGET,arg1,arg2)); continue;
+			case _OP_CLASS: _GUARD(CLASS_OP(temp_reg,arg1,arg2)); TARGET = temp_reg; continue;
 			case _OP_NEWSLOTA:
 				bool bstatic = (arg0&NEW_SLOT_STATIC_FLAG)?true:false;
 				if(type(STK(arg1)) == OT_CLASS) {
@@ -1042,10 +1062,9 @@ query_suspend:
 						Push(STK(arg1)); Push(STK(arg2)); Push(STK(arg3));
 						Push((arg0&NEW_SLOT_ATTRIBUTES_FLAG) ? STK(arg2-1) : _null_);
 						int nparams = 4;
-						if(Call(_class(STK(arg1))->_metamethods[MT_NEWMEMBER], nparams, _top - nparams, temp_reg,SQFalse)) {
-							Pop(nparams);
-							continue;
-						}
+						const bool added = Call(_class(STK(arg1))->_metamethods[MT_NEWMEMBER], nparams, _top - nparams, temp_reg,SQFalse);
+						Pop(nparams);
+						if(added) continue;
 					}
 				}
 				_GUARD(NewSlot(STK(arg1), STK(arg2), STK(arg3),bstatic));
@@ -1222,15 +1241,10 @@ bool SQVM::Get(const SQObjectPtr &self,const SQObjectPtr &key,SQObjectPtr &dest,
 		break;
 	default:break; //shut up compiler
 	}
-	if(FallBackGet(self,key,dest,raw)) return true;
-
-	if(fetchroot) {
-		if(_rawval(STK(0)) == _rawval(self) &&
-			type(STK(0)) == type(self)) {
-				return _table(_roottable)->Get(key,dest);
-		}
-	}
-	return false;
+	const bool isroot = fetchroot && _rawval(STK(0)) == _rawval(self) && type(STK(0)) == type(self);
+	SQObjectPtr tkey = key;
+	if(FallBackGet(self,tkey,dest,raw)) return true;
+	return isroot && _table(_roottable)->Get(tkey,dest);
 }
 
 bool SQVM::FallBackGet(const SQObjectPtr &self,const SQObjectPtr &key,SQObjectPtr &dest,bool raw)
@@ -1240,21 +1254,21 @@ bool SQVM::FallBackGet(const SQObjectPtr &self,const SQObjectPtr &key,SQObjectPt
 		return _class(self)->Get(key,dest);
 		break;
 	case OT_TABLE:
-	case OT_USERDATA:
+	case OT_USERDATA: {
+		const bool istable = type(self) == OT_TABLE;
         //delegation
 		if(_delegable(self)->_delegate) {
-			if(Get(SQObjectPtr(_delegable(self)->_delegate),key,dest,raw,false))
+			SQObjectPtr tself = self;
+			if(Get(SQObjectPtr(_delegable(tself)->_delegate),key,dest,raw,false))
 				return true;	
 			if(raw)return false;
-			Push(self);Push(key);
-			if(CallMetaMethod(_delegable(self),MT_GET,2,dest))
+			Push(tself);Push(key);
+			if(CallMetaMethod(_delegable(tself),MT_GET,2,dest))
 				return true;
 		}
-		if(type(self) == OT_TABLE) {
-			if(raw) return false;
-			return _table_ddel->Get(key,dest);
+		if(raw) return false;
+		return istable && _table_ddel->Get(key,dest);
 		}
-		return false;
 		break;
 	case OT_ARRAY:
 		if(raw)return false;
@@ -1262,8 +1276,8 @@ bool SQVM::FallBackGet(const SQObjectPtr &self,const SQObjectPtr &key,SQObjectPt
 	case OT_STRING:
 		if(sq_isnumeric(key)){
 			SQInteger n=tointeger(key);
-			if(abs((int)n)<_string(self)->_len){
-				if(n<0)n=_string(self)->_len-n;
+			if(n > -_string(self)->_len && n < _string(self)->_len){
+				if(n<0)n+=_string(self)->_len;
 				dest=SQInteger(_stringval(self)[n]);
 				return true;
 			}
@@ -1307,26 +1321,12 @@ bool SQVM::Set(const SQObjectPtr &self,const SQObjectPtr &key,const SQObjectPtr 
 	case OT_TABLE:
 		if(_table(self)->Set(key,val))
 			return true;
-		if(_table(self)->_delegate) {
-			if(Set(_table(self)->_delegate,key,val,false)) {
-				return true;
-			}
-		}
-		//keeps going
-	case OT_USERDATA:
-		if(_delegable(self)->_delegate) {
-			SQObjectPtr t;
-			Push(self);Push(key);Push(val);
-			if(CallMetaMethod(_delegable(self),MT_SET,3,t)) return true;
-		}
 		break;
-	case OT_INSTANCE:{
+	case OT_USERDATA:
+		break;
+	case OT_INSTANCE:
 		if(_instance(self)->Set(key,val))
 			return true;
-		SQObjectPtr t;
-		Push(self);Push(key);Push(val);
-		if(CallMetaMethod(_delegable(self),MT_SET,3,t)) return true;
-		}
 		break;
 	case OT_ARRAY:
 		if(!sq_isnumeric(key)) {Raise_Error(_SC("indexing %s with %s"),GetTypeName(self),GetTypeName(key)); return false; }
@@ -1335,13 +1335,16 @@ bool SQVM::Set(const SQObjectPtr &self,const SQObjectPtr &key,const SQObjectPtr 
 		Raise_Error(_SC("trying to set '%s'"),GetTypeName(self));
 		return false;
 	}
-	if(fetchroot) {
-		if(_rawval(STK(0)) == _rawval(self) &&
-			type(STK(0)) == type(self)) {
-				return _table(_roottable)->Set(key,val);
-			}
+	const bool isroot = fetchroot && _rawval(STK(0)) == _rawval(self) && type(STK(0)) == type(self);
+	SQObjectPtr tself = self, tkey = key, tval = val, t;
+	if(type(tself) == OT_TABLE && _table(tself)->_delegate) {
+		if(Set(SQObjectPtr(_table(tself)->_delegate),tkey,tval,false)) return true;
 	}
-	return false;
+	if(_delegable(tself)->_delegate) {
+		Push(tself);Push(tkey);Push(tval);
+		if(CallMetaMethod(_delegable(tself),MT_SET,3,t)) return true;
+	}
+	return isroot && _table(_roottable)->Set(tkey,tval);
 }
 
 bool SQVM::Clone(const SQObjectPtr &self,SQObjectPtr &target)
@@ -1378,8 +1381,10 @@ bool SQVM::NewSlot(const SQObjectPtr &self,const SQObjectPtr &key,const SQObject
 		if(_table(self)->_delegate) {
 			SQObjectPtr res;
 			if(!_table(self)->Get(key,res)) {
-				Push(self);Push(key);Push(val);
-				rawcall = !CallMetaMethod(_table(self),MT_NEWSLOT,3,res);
+				SQObjectPtr tself = self, tkey = key, tval = val;
+				Push(tself);Push(tkey);Push(tval);
+				if(!CallMetaMethod(_table(tself),MT_NEWSLOT,3,res)) _table(tself)->NewSlot(tkey,tval);
+				rawcall = false;
 			}
 		}
 		if(rawcall) _table(self)->NewSlot(key,val); //cannot fail
@@ -1420,25 +1425,25 @@ bool SQVM::DeleteSlot(const SQObjectPtr &self,const SQObjectPtr &key,SQObjectPtr
 	case OT_TABLE:
 	case OT_INSTANCE:
 	case OT_USERDATA: {
-		SQObjectPtr t;
+		SQObjectPtr t, tself = self, tkey = key;
 		bool handled = false;
-		if(_delegable(self)->_delegate) {
-			Push(self);Push(key);
-			handled = CallMetaMethod(_delegable(self),MT_DELSLOT,2,t);
+		if(_delegable(tself)->_delegate) {
+			Push(tself);Push(tkey);
+			handled = CallMetaMethod(_delegable(tself),MT_DELSLOT,2,t);
 		}
 
 		if(!handled) {
-			if(type(self) == OT_TABLE) {
-				if(_table(self)->Get(key,t)) {
-					_table(self)->Remove(key);
+			if(type(tself) == OT_TABLE) {
+				if(_table(tself)->Get(tkey,t)) {
+					_table(tself)->Remove(tkey);
 				}
 				else {
-					Raise_IdxError((SQObject &)key);
+					Raise_IdxError(tkey);
 					return false;
 				}
 			}
 			else {
-				Raise_Error(_SC("cannot delete a slot from %s"),GetTypeName(self));
+				Raise_Error(_SC("cannot delete a slot from %s"),GetTypeName(tself));
 				return false;
 			}
 		}

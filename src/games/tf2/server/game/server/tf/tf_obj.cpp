@@ -1540,7 +1540,7 @@ int CBaseObject::OnTakeDamage( const CTakeDamageInfo &info )
 	}
 
 	m_AchievementData.AddDamagerToHistory( info.GetAttacker() );
-	if ( info.GetAttacker()->IsPlayer() )
+	if ( info.GetAttacker() && info.GetAttacker()->IsPlayer() )
 	{
 		ToTFPlayer( info.GetAttacker() )->m_AchievementData.AddTargetToHistory( this );
 	}

@@ -1,8 +1,5 @@
-// Per-shot levels. A film shot's DmeFilmClip.mapname names its level (empty:
-// the session level). With Options > "load each shot's level" on, moving onto
-// a shot of another level holds the prior shot's frame, has the host change
-// level, then carries on: playback resumes, an export renders the next frame.
-// A level load blocks the engine thread, so no QtPump runs while it happens.
+// Per-shot level switching via DmeFilmClip.mapname (empty = session level).
+// Level loads block the engine thread, so no QtPump runs during the switch.
 
 static int shotAt(int frame){
     for(int i=0;i<s.clips.size();++i){

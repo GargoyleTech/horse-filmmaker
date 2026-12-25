@@ -557,7 +557,7 @@ void CSteam3Server::OnGSClientDenyHelper( CBaseClient *cl, EDenyReason eDenyReas
 		case k_EDenyUnknownText:
 			if ( pchOptionalText && pchOptionalText[0] )
 			{
-				cl->Disconnect( pchOptionalText );
+				cl->Disconnect( "%s", pchOptionalText );
 			}
 			else
 			{

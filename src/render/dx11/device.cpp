@@ -219,7 +219,8 @@ HRESULT Device::Present(const RECT *src, const RECT *dst, HWND overrideWindow, c
         render.removed=FAILED(removed);
         return failure("Present",FAILED(removed) ? removed : hr);
     }
-    if ((!visiblePresents || tracePresents) && hr==S_OK && IsWindowVisible(hwnd)) {
+    // Traces also count frames of a window on a desktop that is not on screen (DXGI_STATUS_OCCLUDED).
+    if ((tracePresents || (!visiblePresents && hr==S_OK)) && IsWindowVisible(hwnd)) {
         if (++visiblePresents==1) log("First visible DXGI present: %ux%u",width,height);
         // Sample the first few frames, then powers of two. Diagnostics can
         // distinguish a live game window from an earlier editor presentation.
@@ -367,6 +368,39 @@ IDirect3DDevice9 *SfmCreateDX11Device(IDirect3D9 *adapters, UINT ordinal, HWND h
     auto device=std::make_unique<dx11::Device>();
     if (FAILED(device->init(adapters,ordinal,hwnd,flags,params,debug,threaded))) return nullptr;
     return device.release();
+}
+
+void SfmSetDX11Csm(const SfmCsmState *state) {
+    auto device=dx11::live.load();
+    if (!device) return;
+    auto clear=[device] {
+        device->push([](dx11::Renderer &r) {
+            r.unbindCsm();
+            r.csm={};
+        });
+    };
+    if (!state) return clear();
+    dx11::CsmBinding binding;
+    switch (state->modelLayout) {
+    case 0: break;
+    case 1: binding.option=dx11::CsmVertex; break;
+    case 13: binding.option=dx11::CsmPixel13; break;
+    case 20: binding.option=dx11::CsmPixel20; break;
+    default: return clear();
+    }
+    for (unsigned i=0;i<3;++i) {
+        auto image=dx11::imageOf(state->depth[i]);
+        if (!image || image->format.depth==DXGI_FORMAT_UNKNOWN || image->samples()!=1) return clear();
+        binding.depth[i]=image->shared_from_this();
+    }
+    auto &c=binding.constants;
+    memcpy(c.worldToTexture,state->worldToTexture,sizeof(c.worldToTexture));
+    memcpy(c.sun,state->sun,sizeof(c.sun));
+    memcpy(c.params,state->params,sizeof(c.params));
+    device->push([binding=std::move(binding)](dx11::Renderer &r) {
+        r.unbindCsm();
+        r.csm=binding;
+    });
 }
 
 SfmFilmPasses *SfmDX11FilmPasses() {

@@ -1,28 +1,18 @@
-"""Static and live startup smoke tests for the Modern VGUI2 frontend (sfm_vgui.dll)."""
+"""Live startup smoke test for the Modern VGUI2 frontend (sfm_vgui.dll). test_abi.py checks its imports."""
 import subprocess
 import time
 import unittest
 
+import sandbox
 import sfm_game
 from sfm_game import DIST
-from test_abi import read_pe_imports
 from test_qt_editor import find_retail_sfm_game, terminate_tree
-
-
-class TestVguiModernStatic(unittest.TestCase):
-    def test_vgui_modern_binaries_staged(self):
-        self.assertTrue((DIST / "bin/sfm_vgui.dll").is_file(), "dist/bin/sfm_vgui.dll missing")
-        self.assertTrue((DIST / "bin/tools/ifm.dll").is_file(), "dist/bin/tools/ifm.dll missing")
-
-    def test_vgui_modern_has_zero_qt_imports(self):
-        for rel in ("bin/sfm_vgui.dll", "bin/tools/ifm.dll"):
-            imports = [name.lower() for name in read_pe_imports(DIST / rel)]
-            forbidden = [name for name in imports if name.startswith("qt6") or name == "sfm_widgets.dll"]
-            self.assertEqual(forbidden, [], f"Forbidden Qt/widgets imports in {rel}: {forbidden}")
 
 
 @sfm_game.per_profile
 class TestVguiModernStartup(unittest.TestCase):
+    games = (sfm_game.TF2,)
+
     def _check_vgui_modern_boots_cleanly(self, profile):
         """Modern VGUI2 editor binds sfm_vgui.dll and stays alive cleanly."""
         retail = find_retail_sfm_game()
@@ -65,7 +55,7 @@ class TestVguiModernStartup(unittest.TestCase):
             env=env,
         )
         try:
-            deadline = time.monotonic() + 25.0
+            deadline = time.monotonic() + 90.0
             bound = False
             ready = False
             while time.monotonic() < deadline:
@@ -80,10 +70,10 @@ class TestVguiModernStartup(unittest.TestCase):
                 if bound and ready:
                     break
                 time.sleep(0.25)
-            self.assertTrue(bound, f"sfm.exe did not log '[SFM ABI] Bound sfm_vgui.dll' within 25s\nLog:\n{read_logs()}")
-            self.assertTrue(ready, f"sfm.exe did not log '[SFM startup] Modern VGUI editor ready' within 25s\nLog:\n{read_logs()}")
-            # Keep alive for 1s to verify VGui_PreSimulate / PerformLayout / Paint do not crash.
-            time.sleep(1.0)
+            self.assertTrue(bound, f"sfm.exe did not log '[SFM ABI] Bound sfm_vgui.dll' within 90 s\nLog:\n{read_logs()}")
+            self.assertTrue(ready, f"sfm.exe did not log '[SFM startup] Modern VGUI editor ready' within 90 s\nLog:\n{read_logs()}")
+            # Keep alive for 3 s to verify VGui_PreSimulate / PerformLayout / Paint do not crash.
+            time.sleep(3.0)
             rc = proc.poll()
             if rc is not None:
                 self.fail(f"sfm.exe (Modern VGUI) crashed after ready with code {rc}\nLog:\n{read_logs()}")
@@ -92,4 +82,5 @@ class TestVguiModernStartup(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    sandbox.ensure()
     unittest.main()

@@ -164,7 +164,9 @@ public:
 	int		m_iSerialNumber;	// The edict serial number. TODO used anywhere ?
 };
 
-extern CUtlLinkedList<CMapEntityRef, unsigned short> g_MapEntityRefs;
+// One entry per map record, even if no edict was allocated. A 16-bit list
+// reserves its last index as a sentinel and cannot hold 65536 records.
+extern CUtlLinkedList<CMapEntityRef, int> g_MapEntityRefs;
 
 //-----------------------------------------------------------------------------
 // Purpose: 
@@ -172,11 +174,8 @@ extern CUtlLinkedList<CMapEntityRef, unsigned short> g_MapEntityRefs;
 class CMapLoadEntityFilter : public IMapEntityFilter
 {
 public:
-	virtual bool ShouldCreateEntity( const char *pClassname )
-	{
-		// During map load, create all the entities.
-		return true;
-	}
+	virtual bool ShouldCreateEntity( const char *pClassname );
+	int m_nUnregistered = 0;
 
 	virtual CBaseEntity* CreateNextEntity( const char *pClassname )
 	{

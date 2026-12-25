@@ -1,5 +1,5 @@
     bool toggleHandleOnClick=false;
-    // Set when a press grabbed a specific handle rather than a middle drag.
+    // Set when a press grabbed a specific handle, not a middle drag.
     bool tangentGrabbed=false;
     bool pressTangent(QMouseEvent *e){
         previousHandles=handleSelection;
@@ -49,18 +49,14 @@
             bool weighted=state.flags&4,unified=(state.flags&2) && !breakTangents;
             QVector<Side> list;
             for(const auto &t:handlePair(curve,tick,edit.generated,false))list.append({t,true});
-            // Retail MoveKeys 0x73cf20 also edits the first key's in side,
-            // the last key's out side and a side whose neighbor lies outside
-            // the shot, through the key's own offsets alone.
+            // Also edit first key's in side, last key's out side, and sides with an out-of-shot neighbor.
             for(int side:{-1,1}){
                 bool segment=false;
                 for(const auto &e:list)if(e.t.side==side)segment=true;
                 Tangent t;
                 if(!segment && endpointSide(curve,tick,edit.generated,side,t))list.append({t,false});
             }
-            // The grabbed handle itself must be editable. Otherwise the drag
-            // would only move other handles, or drive the opposite side and
-            // mirror it against the pointer.
+            // Require the grabbed handle itself to be editable before moving others.
             if(tangentGrabbed && id==tangentRow && tick==tangentTick){
                 bool editable=false;
                 for(const auto &e:list)if(e.t.side==tangentSide)editable=true;
@@ -74,9 +70,7 @@
                 lines[i]=tangentLine(curve,e.t,weighted);have[i]=true;
                 if(!e.segment && lines[i].length()<1.e-9)lines[i]=loneTangent(curve,tick,curve->keys.value(tick),state,e.t.side,nullptr,false);
             }
-            // eachHandle mirrors a lone side only against a side that
-            // handlePair keeps for display, so narrow or off-canvas
-            // segments do not seed the mirror here either.
+            // Only mirror a lone side against a side handlePair keeps visible.
             bool shown[2]={false,false};
             for(const auto &p:handlePair(curve,tick,edit.generated,true))shown[p.side>0]=true;
             for(const auto &e:list)if(!e.segment && e.t.a.tick==e.t.b.tick){
@@ -97,9 +91,7 @@
                 else v+=QPointF(delta);
                 if(graphScaleHeight()<=1)return false;
                 if(!e.segment){
-                    // Write only the key's stored offset, as 0x73cf20 does.
-                    // An unweighted side stores its 60 px display vector
-                    // plus the pointer offset (ApplyMoveUnweighted 0x733940).
+                    // Write only the stored offset (unweighted sides add their 60 px display vector).
                     const bool lone=t.a.tick==t.b.tick;
                     const double ppt=pixelsPerTick(curve,tick,t.side);
                     if(ppt<=0)return false;
@@ -168,13 +160,8 @@
             rememberSegment(edit,t.a,t.b,v);
             dragShapes[id][t.a.tick]=v;
         }
-        // Unk_743c20 re-evaluates the log after MoveKeys 0x73cf20, so a side
-        // whose neighbour lies outside the shot also updates playback on that
-        // segment, beyond the shot edge too. Bake it from the previewed shape
-        // without rememberSegment: the stored offsets stay exactly as written
-        // above and the outside key's own state is untouched. A segment held
-        // by a stepped outside key, a very long span, or a bake that fails
-        // (values out of range) keeps the stored offsets only, as before.
+        // Re-bake a segment whose neighbor lies outside the shot without touching
+        // stored offsets or the outside key. Skip stepped, very long, or failing bakes.
         for(const auto &t:outside){
             if(segments.contains(t.a.tick) || t.b.frame-t.a.frame>20000.)continue;
             if(t.side<0 && old.value(t.a.tick).outMode==3)continue;
@@ -228,8 +215,7 @@
         }
         auto one=proposal;auto edits=requestedPreview;stopKeys();
         if(!apply)return;
-        // A tangent drag is retail's CMoveGraphEditorKeysOperation, whose
-        // undo entry is "Move Keys" (0x197240).
+        // Tangent drags share the "Move Keys" undo label.
         const QString label=tr("Move Keys");
         if(multi())applyRows(edits,label);
         else applyKeys(one,&label);

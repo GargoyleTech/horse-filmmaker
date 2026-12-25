@@ -341,6 +341,7 @@ private:
 		MATERIAL_USES_UNC_FILENAME = 0x20,
 		MATERIAL_IS_PRELOADED = 0x40,
 		MATERIAL_ARTIFICIAL_REFCOUNT = 0x80,
+		MATERIAL_VMT_IS_MISSING = 0x100,
 	};
 
 	int					m_iEnumerationID;
@@ -1171,7 +1172,7 @@ bool CMaterial::ShouldSkipVar( KeyValues *pVar, bool *pWasConditional )
 		*pWasConditional = true;
 		// parse the conditional part
 		char pszConditionName[256];
-		V_strncpy( pszConditionName, pVarName, 1+pQuestion-pVarName );
+		V_strncpy( pszConditionName, pVarName, MIN( (int)sizeof( pszConditionName ), (int)( 1+pQuestion-pVarName ) ) );
 		char const *pCond = pszConditionName;
 		bool bToggle = false;
 		if ( pCond[0] == '!' )
@@ -1570,7 +1571,7 @@ KeyValues* CMaterial::InitializeShader( KeyValues &keyValues, KeyValues &patchKe
 			{
 				char warningtext[1024];
 				V_snprintf( warningtext, sizeof(warningtext), "Error: Material \"%s\" uses unknown shader \"%s\"\n", GetName(), pShaderName );
-				Warning( warningtext  );
+				Warning( "%s", warningtext );
 				//hushed Assert( 0 );
 			}
 
@@ -1985,6 +1986,9 @@ void CMaterial::SetMaterialVarFlag( MaterialVarFlags_t flag, bool on )
 	bool oldOn = (GetMaterialVarFlags( ) & flag) != 0;
 	if (oldOn != on)
 	{
+		PrecacheVars_Inline();
+		if ( !m_pShaderParams )
+			return;
 		SetMaterialVarFlags( flag, on );
 
 		// This is going to be called from client code; recompute snapshots!
@@ -2094,31 +2098,37 @@ bool CMaterial::NeedsSoftwareLighting( void )
 
 //-----------------------------------------------------------------------------
 // Alpha/color modulation
+// A material whose .vmt is gone (it was in the pack file of another map) has no params
 //-----------------------------------------------------------------------------
 void CMaterial::AlphaModulate( float alpha )
 {
 	PrecacheVars_Inline();
+	if ( !m_pShaderParams )
+		return;
 	m_pShaderParams[ALPHA]->SetFloatValue(alpha);
 }
 
 void CMaterial::ColorModulate( float r, float g, float b )
 {
 	PrecacheVars_Inline();
+	if ( !m_pShaderParams )
+		return;
 	m_pShaderParams[COLOR]->SetVecValue( r, g, b );
 }
 
 float CMaterial::GetAlphaModulation()
 {
 	PrecacheVars_Inline();
-	return m_pShaderParams[ALPHA]->GetFloatValue();
+	return m_pShaderParams ? m_pShaderParams[ALPHA]->GetFloatValue() : 1.0f;
 }
 
 void CMaterial::GetColorModulation( float *r, float *g, float *b )
 {
 	PrecacheVars_Inline();
 
-	float pColor[3];
-	m_pShaderParams[COLOR]->GetVecValue( pColor, 3 );
+	float pColor[3] = { 1.0f, 1.0f, 1.0f };
+	if ( m_pShaderParams )
+		m_pShaderParams[COLOR]->GetVecValue( pColor, 3 );
 	*r = pColor[0];
 	*g = pColor[1];
 	*b = pColor[2];
@@ -2263,7 +2273,16 @@ bool CMaterial::PrecacheVars_Internal( KeyValues *pVMTKeyValues, KeyValues *pPat
 		if( !LoadVMTFile( *vmtKeyValues, *patchKeyValues, GetName(), UsesUNCFileName(), &m_VMTIncludes ) )
 		{
 			Warning( "CMaterial::PrecacheVars: error loading vmt file for %s\n", GetName() );
-			bError = true;
+			if ( g_pErrorMaterial )
+			{
+				// The file was in the pack file of another map; draw it like every missing material
+				*vmtKeyValues = *(((CMaterial *)g_pErrorMaterial)->m_pVMTKeyValues);
+				m_Flags |= MATERIAL_VMT_IS_MISSING;
+			}
+			else
+			{
+				bError = true;
+			}
 		}
 	}
 
@@ -2368,7 +2387,7 @@ void CMaterial::Uncache( bool bPreserveVars )
 			// Clean up the material proxy
 			CleanUpMaterialProxy();
 
-			m_Flags &= ~MATERIAL_VARS_IS_PRECACHED;
+			m_Flags &= ~( MATERIAL_VARS_IS_PRECACHED | MATERIAL_VMT_IS_MISSING );
 		}
 	}
 
@@ -2499,6 +2518,14 @@ void CMaterial::GetMaterialScale( float *pScale )
 //-----------------------------------------------------------------------------
 void CMaterial::IncrementReferenceCount( )
 {
+	// The first new user may be a map whose pack file has the .vmt, so look for it again. Not inside of a frame:
+	// a queued mesh takes a reference too, and the calls queued before it still use the vars of this material.
+	int nArtificialRefs = ( m_Flags & MATERIAL_ARTIFICIAL_REFCOUNT ) ? 1 : 0;
+	if ( ( m_Flags & MATERIAL_VMT_IS_MISSING ) && m_RefCount <= nArtificialRefs && !MaterialSystem()->IsInFrame() )
+	{
+		Uncache();
+	}
+
 	++m_RefCount;
 }
 
@@ -2979,6 +3006,9 @@ bool CMaterial::IsSpriteCard()
 void CMaterial::CallBindProxy( void *proxyData, ICallQueue *pCallQueue )
 {
 	bool bIsThreaded = ( pCallQueue != NULL );
+	if ( !m_pShaderParams )
+		return;
+
 	switch (g_config.proxiesTestMode)
 	{
 	case 0:
@@ -3450,7 +3480,7 @@ bool AccumulateRecursiveVmtPatches( KeyValues &patchKeyValuesOut, KeyValues **pp
 			pCurrentKeyValues->deleteThis();
 			#ifndef DEDICATED
 			{
-				Warning( "Failed to load $include VMT file (%s)\n", pIncludeFileName );
+				Warning( "Failed to load $include VMT file (%s)\n", includeFileName.Get() );
 			}
 			#endif
 			Assert( bSuccess );

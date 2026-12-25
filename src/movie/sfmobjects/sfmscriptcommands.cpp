@@ -66,6 +66,11 @@ swig_type_info *LookupSwigElementType( CUtlSymbolLarge elementType )
 	{
 		if ( pEntry->nElementType == UTL_INVAL_SYMBOL_LARGE )
 		{
+			// The swig query doesn't check for a missing module, which is what we get 
+			// if no swig module with a matching runtime version has been imported.
+			if ( SWIG_GetModule( NULL ) == NULL )
+				return NULL;
+
 			const char *pTypeString = elementType.String();
 			char typeName[ MAX_PATH ];
 			V_snprintf( typeName, sizeof( typeName ), "_p_C%s", pTypeString );
@@ -80,6 +85,7 @@ swig_type_info *LookupSwigElementType( CUtlSymbolLarge elementType )
 				// not find the object of the specified type, perhaps the 
 				// python vs lib needs to be rebuilt for a new object?
 				Assert( pEntry->pElementInfo );
+				return NULL;
 			}
 		}
 		else
@@ -94,6 +100,8 @@ swig_type_info *LookupSwigElementType( CUtlSymbolLarge elementType )
 				Assert( index != hash );
 				return NULL;
 			}
+
+			pEntry = g_ElementTypeTable + index;
 		}	
 	}
 
@@ -120,7 +128,10 @@ PyObject *CastElementToPyObject( CDmElement *pElement, void* pBaseObject )
 		pResult = SWIG_NewPointerObj( pBaseObject, pTypeInfo, 0 );
 	}
 
-	Assert( pResult );
+	if ( pResult == NULL && !PyErr_Occurred() )
+	{
+		PyErr_Format( PyExc_TypeError, "No python type found for element type '%s'", elementType.String() );
+	}
 	return pResult;
 }
 
@@ -136,6 +147,10 @@ ELEMENT_TYPE *CastPyObjectToElement( PyObject *pyObject )
 
 	CUtlSymbolLarge elementType = ELEMENT_TYPE::GetStaticTypeSymbol();
 	swig_type_info *pTypeInfo = LookupSwigElementType( elementType );
+
+	// Without a type swig would accept a pointer to anything
+	if ( pTypeInfo == NULL )
+		return NULL;
 
 	void *pElement = NULL;
 	int result = SWIG_ConvertPtr( pyObject, &pElement, pTypeInfo, 0 | 0 );

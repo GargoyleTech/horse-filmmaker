@@ -8,10 +8,7 @@
         }
         return panel;
     }
-    // ExportViewportImage (exportviewportimage_a1af0.cpp:55-57, 89-99) saves
-    // the camera's frame at the session movie's width and height, for Image to
-    // Clipboard too. Retail stretches the displayed sample to that size
-    // (ReadPixelsAndStretch); x64 renders it there.
+    // Renders the camera's frame at the session movie dimensions (also used for Image to Clipboard).
     void captureViewportImage(std::function<void(const QImage &)> done){
         auto panel=imagePanel();
         if(!panel)return;
@@ -45,9 +42,7 @@
         QLineEdit pixelWidth,pixelHeight;
         QDialogButtonBox buttons;
         enum {Preset=2,Aspect,Lock,Width,Height,Units,Resolution,Type,Stereo};
-        // The selected movie codec's size rules (MovieCodec align and limit).
-        // Retail has no parity rule (plain QIntValidators); rawvideo takes odd
-        // sizes, YUV codecs need even ones and Cinepak multiples of 4.
+        // Codec size constraints: rawvideo allows odd sizes, YUV requires even, Cinepak multiples of 4.
         int align=2,limit=16384;
         // Half width stereo squeezes each eye to w/2 columns, so the stereo
         // writer refuses odd widths there even for rawvideo (align 1).
@@ -68,10 +63,7 @@
         ExportDialog(Editor *editor,bool still):
             QDialog(editor),poster(still),pixels(editor->exportSize(still)),
             lock(tr("Constrain Proportions")),buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel){
-            // CQMovieLayoffSettingsDialog and CQPosterLayoffSettingsDialog ctors
-            // (moviesettings.cpp:35-48, posterlayoff.cpp:199-206): fixed-size
-            // title-only chrome with no close box, at least 600 wide. The x64
-            // rows can need more, so the retail 600 maximum is not applied.
+            // Fixed-size title-only dialog with no close box; minimum width 600 (no max cap).
             setWindowFlags(Qt::Dialog|Qt::MSWindowsFixedSizeDialogHint|Qt::WindowTitleHint|Qt::CustomizeWindowHint);
             setObjectName(still?"QPosterLayoffSettingsDialog":"QMovieLayoffSettingsDialog");
             setWindowTitle(still?tr("Export Poster..."):tr("Export Movie..."));
@@ -90,10 +82,7 @@
                 preset.addItem(name,QSize(w,h));
                 preset.setItemData(preset.count()-1,tr("%1 x %2 pixels").arg(w).arg(h),Qt::ToolTipRole);
             };
-            // g_MovieDimensionOptions_Soft (moviesettings3.cpp:7-10) names and
-            // order, then the x64 1440p preset. Retail lists only presets that
-            // fit GetRenderResolution_2bc400; the x64 canvas renders larger
-            // sizes in tiles, so every preset stays (see QT_PARITY.md).
+            // Standard presets plus 1440p; larger sizes render in tiles.
             size("360p",640,360);size("480p",720,480);size("720p",1280,720);
             size("1080p",1920,1080);size("2160p",3840,2160);
             size("NTSC",640,480);size("PAL",768,576);size("1440p",2560,1440);
@@ -112,16 +101,12 @@
             pixelWidth.setObjectName("PosterPixelWidth");pixelHeight.setObjectName("PosterPixelHeight");
             pixels=pixels.expandedTo(QSize(16,16)).boundedTo(poster?QSize(QtPosterMaxWidth,QtPosterMaxHeight):QSize(16384,16384));
             useRatio(pixels);
-            // Retail Constrain Proportions always holds 16:9 (UpdateWidth and
-            // UpdateHeight). The ratio list is x64; an unlisted size starts at 16:9.
+            // Unlisted poster sizes default to a 16:9 constraint.
             if(poster && !aspect.currentIndex())useRatio(QSize(16,9));
-            // The retail accept button reads "Export Movie" or "Export Poster"
-            // (moviesettings_createui.cpp:179), for Sound too.
             buttons.button(QDialogButtonBox::Ok)->setText(still?tr("Export Poster"):tr("Export Movie"));
             connect(&buttons,SIGNAL(accepted()),this,SLOT(accept()));
             connect(&buttons,SIGNAL(rejected()),this,SLOT(reject()));
-            // Retail wires OnCancel to the Cancel button; Escape and the
-            // close box reject without saving.
+            // Cancel button saves dialog state; Escape/close rejects without saving.
             QObject::connect(buttons.button(QDialogButtonBox::Cancel),&QAbstractButton::clicked,this,[this]{cancelClicked=true;});
             auto watch=[&](QObject *control,const char *signal,int code){
                 changes.setMapping(control,code);connect(control,signal,&changes,SLOT(map()));
@@ -241,8 +226,7 @@
                 field->setSingleStep(inches?.1:multiple>1 && !(extent%multiple)?multiple:1);
                 field->setSuffix(inches?tr(" in"):tr(" px"));
                 field->setValue(extent/scale);
-                // UpdateUIState (moviesettings3.cpp:21-36): the width and
-                // height edits are enabled only while Resolution is Custom.
+                // Enable width/height edits only when Resolution is Custom.
                 if(!poster)field->setEnabled(preset.currentIndex()==0);
             }
             dpi.setEnabled(!poster || inches);
@@ -283,14 +267,11 @@
         const bool exists=fieldRead(owner,key,f);
         if(exists)type=f.type;
         const QString text=type==4?(value?"true":"false"):QString::number(value,'g',9);
-        // moviesettings_todoc.cpp:139-164 writes through SetSessionSetting,
-        // which records no undo step (setSessionField, refinement_controls.inl).
+        // Session settings record no undo step (see setSessionField).
         FieldChange before;
         return setSessionField(owner,name,type,text,key,before);
     }
-    // CMovieDoc::SetSessionFramerate (moviedoc.cpp 1667): renderSettings
-    // frameRate. The loaded film reads its rate once, so the session is
-    // rewritten and reopened at the new rate, keeping the playhead time.
+    // Updates renderSettings frameRate and reopens the session, preserving playhead time.
     QString setSessionFramerate(double rate){
         if(!(rate>0) || !qIsFinite(rate))return tr("Enter a positive frame rate.");
         if(movie || openRequested || take || inGame || scriptRunning || !s.film)return tr("Finish the current operation first.");
@@ -315,10 +296,8 @@
         if(cleanProject())step.from.generation=ClipHistory::journal.generation;
         return finishStructure(step,before,after,qRound(s.frame*rate/(s.fps>0?s.fps:rate)));
     }
-    // CMovieDoc::RunRenderCommand_2a28d0, called from EndLayoff_2b5190. The
-    // post render command runs first and is waited on for up to 30 seconds,
-    // then the show after render command starts detached. Arguments are split
-    // before substitution so paths with spaces stay one argument.
+    // Runs post-render command (waits up to 30s), then starts show-after-render detached.
+    // Arguments are split before substitution so paths with spaces stay one arg.
     void runPendingRenderCommands(const QString &moviePath){
         RenderCommand commands[2]={pendingRenderCommands[0],pendingRenderCommands[1]};
         pendingRenderCommands[0]=pendingRenderCommands[1]=RenderCommand();
@@ -371,10 +350,7 @@
         for(auto r:ranges)cuts.append(r.first,r.second);
         return cuts;
     }
-    // sfm_controller_r4.cpp OnExportMovie/OnExportPoster: a dirty document
-    // gets Prompt_9ab50 first. Cancel aborts; Save aborts if saving fails.
-    // Unattended runs (SFM_QT_MOVIE, SFM_QT_SILENT, HDR workers) never prompt,
-    // like retail -sfm_autolayoff.
+    // Prompts to save a dirty doc (skipped in unattended runs); false aborts export.
     bool exportSavePrompt(){
         if(cleanProject() || !qEnvironmentVariableIsEmpty("SFM_QT_MOVIE") ||
            !qEnvironmentVariableIsEmpty("SFM_QT_SILENT") || HdrExport::worker())return true;
@@ -393,10 +369,7 @@
         QLineEdit destination;destination.setObjectName("ExportFilename");
         destination.setMinimumWidth(260);
         destination.setPlaceholderText(tr("Choose a destination on export"));
-        // UpdateUIFromDocument (moviesettings_fromdoc.cpp:89-104): the saved
-        // filename, then the session path without its extension, then
-        // elements/renders/untitled. The poster dialog (posterlayoff_load.cpp
-        // 38-48) defaults to elements/renders/poster.
+        // Saved filename, else session path stem, else elements/renders/{untitled,poster}.
         auto defaultBase=[&]{
             const QDir mod(s.modPath.isEmpty()?QString("usermod"):s.modPath);
             if(poster)return mod.absoluteFilePath("elements/renders/poster");
@@ -410,8 +383,6 @@
         destination.setText(previous.trimmed().isEmpty()?QDir::toNativeSeparators(defaultBase()):previous);
         destination.setToolTip(poster?tr("Output path without an extension. Additional files use the same base name."):
             tr("Output path without an extension. Image sequences append the source frame number."));
-        // CreateUI 0x154790 and posterlayoff_ui.cpp: "Output Path" or
-        // "Output File" with a 26 pixel "..." button, then the Export type.
         QPushButton browse("...");browse.setAutoDefault(false);browse.setFixedWidth(26);
         browse.setToolTip(tr("Choose Output File"));
         auto fileBar=new QHBoxLayout;fileBar->addWidget(&destination,1);fileBar->addWidget(&browse);
@@ -447,8 +418,6 @@
         videoOptions.addLayout(colorRow);videoOptions.addWidget(&quality);
         QLabel floatNotice(tr("HDR video, EXR, PFM and depth use a separate HDR 3 renderer. Your editor stays in its current mode."));
         floatNotice.setWordWrap(true);
-        // Retail order: posters list TGA, PNG, JPEG (posterlayoff_ui.cpp)
-        // and image sequences PNG, JPEG, TGA, PFM (moviesettings3.cpp).
         if(poster){format.addItem(tr("TGA"),"tga");format.addItem(tr("PNG"),"png");format.addItem(tr("JPEG"),"jpeg");}
         else{format.addItem(tr("PNG"),"png");format.addItem(tr("JPEG"),"jpeg");format.addItem(tr("TGA"),"tga");}
         format.addItem(tr("PFM (HDR)"),"pfm");
@@ -598,9 +567,7 @@
                 bar->addStretch();quality.addWidget(row);crfs<<box;
             }
             connect(&codec,SIGNAL(currentIndexChanged(int)),&quality,SLOT(setCurrentIndex(int)));
-            // UpdateUIFromDocument (moviesettings_fromdoc.cpp:117-124) restores
-            // the session videoTarget and MovieCodec; the editor-wide choice is
-            // the x64 fallback for sessions that never saved one.
+            // Restore session videoTarget/MovieCodec; fall back to editor-wide preference.
             QString wanted=settings.value("movie/codec","h264").toString();
             auto codecFor=[](const QString &id)->const MovieCodec*{
                 for(const auto &c:movieCodecs)if(id==c.id)return &c;
@@ -610,11 +577,8 @@
                 (exportVideoTarget==6 && (exportMovieCodec>=0 || !exportCodecId.isEmpty()));
             if(sessionMovie){
                 auto fits=[&](const MovieCodec *c){return c && c->videoTarget()==exportVideoTarget;};
-                // x64MovieCodec names the exact profile while it still agrees
-                // with MovieCodec; a session retail edited since then keeps
-                // its retail id. Otherwise the first profile with the session
-                // container and retail id (MPEG4 1, H.264 4, Cinepak 8,
-                // Uncompressed 9) is chosen, as findData(GetMovieCodec()) does.
+                // Use x64MovieCodec while it matches MovieCodec; else match container + id
+                // (MPEG4 1, H.264 4, Cinepak 8, Uncompressed 9).
                 const MovieCodec *exact=codecFor(exportCodecId);
                 const MovieCodec *retail=nullptr;
                 if(exportMovieCodec>=0)for(const auto &c:movieCodecs)
@@ -651,17 +615,13 @@
             if(type.currentIndex()==2)return "wav";
             return QString::fromLatin1(movieCodecs[qMax(0,codec.currentIndex())].suffix);
         };
-        // Length of the output extension on a name. JPEG writes .jpeg like
-        // retail, but a saved or typed .jpg name is kept as is.
+        // Length of output extension on name; keeps a typed/saved .jpg for JPEG.
         auto suffixOf=[](const QString &name,const QString &ext)->int{
             if(name.endsWith("."+ext,Qt::CaseInsensitive))return int(ext.size())+1;
             if(ext=="jpeg" && name.endsWith(".jpg",Qt::CaseInsensitive))return 4;
             return 0;
         };
-        // UpdateDocumentFromUI (moviesettings_todoc.cpp:81-85) runs
-        // V_StripExtension on the typed name, and the layoff appends the
-        // format's extension: shot.avi with MP4 selected becomes shot.mp4.
-        // The output extension, and a typed .jpg for JPEG, are kept.
+        // Replaces any existing extension with the format's (preserving .jpg for JPEG).
         auto withExtension=[&](QString name,const QString &ext)->QString{
             if(suffixOf(name,ext))return name;
             const int slash=int(qMax(name.lastIndexOf('/'),name.lastIndexOf('\\')));
@@ -669,16 +629,10 @@
             if(dot>slash+1)name.truncate(dot);
             return name+"."+ext;
         };
-        // The filled-in path exports directly, as retail OnExport does. A
-        // cleared or relative path still asks for a destination.
+        // Export directly when filled in; cleared or relative paths still prompt.
         bool chosen=true;
         connect(&destination,&QLineEdit::textEdited,&dialog,[&]{chosen=true;});
-        // OnBrowse (moviesettings4.cpp:4-33) and OnShowSaveFileDialog
-        // (posterlayoff.cpp:164-190): "Choose Output File" with the retail
-        // filters, its own remembered folder (LayoffMovieExtended or
-        // LayoffPoster), no overwrite prompt, and the chosen name without its
-        // extension. A .tga name loses a trailing 4-digit frame number; the
-        // x64 six-digit sequence number is also stripped for sequence images.
+        // Browse with no overwrite prompt; strip extension and trailing 4- or 6-digit frame number.
         connect(&browse,&QPushButton::clicked,&dialog,[&]{
             auto ext=extension();
             auto base=QDir::fromNativeSeparators(destination.text().trimmed());
@@ -768,10 +722,7 @@
             if(priorMode==2){customFirst=from.value();customLast=to.value();}
             priorMode=mode;refreshRange();
         });
-        // CreateUI: "Audio" for movies, "Separate WAV file" for sequences.
-        // moviesettings_fromdoc.cpp:131-134 checks it from audioTarget and
-        // UpdateUIState (moviesettings3.cpp:21-55) never disables it. With no
-        // loadable clip the export simply carries no audio.
+        // Controlled by audioTarget; stays enabled even when no clip is loadable.
         QCheckBox mix(tr("Audio"));mix.setObjectName("ExportAudio");mix.setChecked(exportAudioTarget!=0);
         QStackedWidget notes;
         QLabel videoNote(tr("Audio is included in the movie when enabled."));
@@ -832,8 +783,6 @@
                 for(int row=imageRows;row<imageEnd;++row)layout.setRowVisible(row,!sound);
                 layout.setRowVisible(&mix,!sound);
                 mix.setText(target==1?tr("Separate WAV file"):tr("Audio"));
-                // Retail keeps "Export Movie..." and the "Export Movie" button
-                // for every export type, Sound included.
                 dialog.adjustSize();
             };
             connect(&type,&QComboBox::currentIndexChanged,&dialog,changeType);
@@ -889,9 +838,7 @@
             type.setCurrentIndex(soundOnly || (exportVideoTarget==0 && exportAudioTarget==2)?2:images?1:0);
             showEstimate();
         }
-        // CQMovieLayoffSettingsDialog::CreateUI 0x154790: "More Options >>>"
-        // reveals the Render Settings, Draw Entities, Layoff Settings and
-        // Post-Render Commands tabs. The widgets belong to the dialog.
+        // "More Options >>>" expands Render Settings, Draw Entities, Layoff Settings, Post-Render tabs.
         QPushButton *moreButton=nullptr;
         QTabWidget *more=nullptr;
         QCheckBox *refine=nullptr,*refineDof=nullptr,*refineBlur=nullptr,*refineAa=nullptr;
@@ -924,9 +871,7 @@
             qualityGrid->addWidget(refine,0,0);
             QList<QWidget*> refineWidgets;
             auto samples=[&](int row,const QString &label,const QByteArray &key,int levels,QCheckBox *&box,QComboBox *&combo){
-                // UpdateUIFromDocument 0x156920: Motion Blur and both
-                // overrides read through IsSessionMotionBlurEnabled and
-                // SessionOverride*Quality, which also require "on".
+                // Motion Blur and quality overrides also require progressive refinement "on".
                 const bool on=sessionSettingValue(progressiveHandle,"on")!=0;
                 box=new QCheckBox(label);
                 box->setChecked((on || key!="MotionBlur") && sessionSettingValue(progressiveHandle,"use"+key)!=0);
@@ -968,8 +913,7 @@
             qualityState();
             for(QWidget *widget:std::initializer_list<QWidget*>{refine,refineDof,refineBlur,refineAa,dofSamples,blurSamples})
                 if(progressiveHandle==-1)widget->setEnabled(false);
-            // Retail moviesettings_qualityui.cpp / moviesettings3.cpp:46-47 gate the
-            // AO rows only on the AO check; float HDR is a render-time test.
+            // AO rows are gated only on the AO check; float HDR is checked at render time.
             if(renderHandle==-1)
                 for(QWidget *widget:std::initializer_list<QWidget*>{occlusion,occlusionShow,occlusionMode})widget->setEnabled(false);
             else if(!occlusionSupported)
@@ -997,8 +941,7 @@
             flags->setEnabled(renderHandle!=-1);
             // CreateAdvancedPanel_1528b0
             QGridLayout *layoffGrid;auto layoff=page(layoffGrid);
-            // moviesettings_fromdoc.cpp:209 reads renderSettings showShotIDOverlay.
-            // The viewport toggle is not saved yet, so either one checks it.
+            // Check if either saved showShotIDOverlay or the viewport toggle is on.
             shotOverlay=new QCheckBox(tr("Show Shot ID Overlay"));
             shotOverlay->setChecked(showShotIdOverlay || sessionSettingValue(renderHandle,"showShotIDOverlay")!=0);
             initialShotOverlay=shotOverlay->isChecked();
@@ -1035,9 +978,7 @@
             if(progressiveHandle==-1)shutterEdit->setEnabled(false);
             shutterRow->addWidget(overrideShutter);shutterRow->addWidget(shutterEdit);shutterRow->addStretch(1);
             layoffGrid->addLayout(shutterRow,5,1);
-            // The retail stereoscopic flags (rows 6-9). They edit the x64
-            // Stereo layout combo, which holds the stereoscopic,
-            // stereoSingleFile and stereoSquashed state for the export.
+            // Stereoscopic flags drive the Stereo layout combo (stereoscopic, singleFile, squashed).
             separator(layoffGrid,6,5);
             layoffGrid->addWidget(new QLabel(tr("Stereoscopic")),7,0);
             auto renderStereo=new QCheckBox(tr("Render Stereoscopic"));
@@ -1053,10 +994,8 @@
                 const int i=stereoCombo.currentIndex();
                 QSignalBlocker a(renderStereo),b(singleFile),c(halfWidth);
                 renderStereo->setChecked(i>0);
-                // Keep the other flags when stereo is off, and the half
-                // width flag for sequences, like the separate retail checks.
-                // done(Type) drops index 3 to 2 while the type already reads
-                // Image Sequence and the combo still has 4 items: skip that.
+                // Preserve hidden flags when stereo is off or in sequence mode;
+                // ignore stale index 3->2 drop during combo repopulation.
                 if(i>0)singleFile->setChecked(i>=2);
                 if(i>=2 && stereoCombo.count()==4 && dialog.type.currentIndex()!=1)halfWidth->setChecked(i==3);
             };
@@ -1113,11 +1052,8 @@
             lower->addWidget(moreButton);lower->addStretch(1);lower->addWidget(&dialog.buttons);
             layout.addRow(lower);
         }else layout.addRow(&dialog.buttons);
-        // UpdateDocumentFromUI for the More Options tabs, with no undo step
-        // (SetSessionSetting's CDisableUndoScopeGuard); a changed setting
-        // still marks the document modified. Export and Cancel both run it;
-        // the frame-rate override is reported back and the post-render
-        // commands are only armed by Export.
+        // Writes More Options tabs with no undo step (still marks document modified).
+        // Both Export and Cancel run it; post-render commands arm only on Export.
         auto keepMoreOptions=[&](bool &rateChanged,double &newRate){
             if(!more)return;
             bool ok=true;
@@ -1193,8 +1129,7 @@
                 exportRangeChosen=true;
             }
         };
-        // OnCancel (moviesettings.cpp:29-33, posterlayoff.cpp:14-18) saves
-        // the dialog to the session without rendering or changing the rate.
+        // Save dialog state without rendering or changing frame rate.
         auto keepCancelled=[&]{
             const bool audioOnly=!poster && type.currentIndex()==2;
             const bool sequence=!poster && type.currentIndex()==1;
@@ -1258,10 +1193,8 @@
         bool ask=!chosen || !QDir::isAbsolutePath(path);
         if(path.isEmpty())path=defaultBase();
         path=withExtension(path,ext);
-        // The retail default creates elements/renders (CreateDirHierarchy).
         const QString renders=QFileInfo(defaultBase()).absolutePath();
-        // Without a mod, the usermod default would resolve against the
-        // working directory, so that destination is asked for instead.
+        // Ask for a destination when no mod is loaded so usermod doesn't resolve to cwd.
         if(s.modPath.isEmpty() && (poster || s.file.isEmpty()) &&
            QFileInfo(path).absolutePath().compare(renders,Qt::CaseInsensitive)==0)ask=true;
         if(!ask && QFileInfo(path).absolutePath().compare(renders,Qt::CaseInsensitive)==0)QDir().mkpath(renders);
@@ -1272,12 +1205,8 @@
             ask=true;
             if(path.isEmpty())return;
             path=withExtension(path,ext);
-            // OnExport (moviesettings_export.cpp:107-109, poster onexport.cpp:52-54)
-            // creates the output folder hierarchy before the layoff starts.
             if(QDir::isAbsolutePath(path))QDir().mkpath(QFileInfo(path).absolutePath());
-            // LayoffMovie 0x2b3100 (layoffposter.cpp:307): existing outputs
-            // get one File Exists question. No abandons the export; Yes
-            // lets the writer replace each one as its new file is written.
+            // Prompt once before overwriting existing movie/sequence outputs.
             auto confirm=[&]{
                 return QMessageBox::question(this,tr("File Exists"),tr("This will overwrite an existing layoff. Continue?"),
                                              QMessageBox::Yes|QMessageBox::No)==QMessageBox::Yes;
@@ -1314,8 +1243,7 @@
             }else error=check(path,withAudio);
             if(error.isEmpty() && existing.isEmpty())break;
             if(error.isEmpty()){
-                // Poster OnExport (onexport.cpp:30-62) and LayoffPoster_2b3910
-                // replace existing files without asking; only LayoffMovie asks.
+                // Posters overwrite without asking; only movie/sequence exports confirm.
                 if(!poster && !confirm())return;
                 existing.removeDuplicates();
                 replace=existing;
@@ -1337,8 +1265,7 @@
         if(sequence && ext=="png")settings.setValue("movie/pngCompression",encoding.pngCompression);
         pendingRenderCommands[0]=pendingRenderCommands[1]=RenderCommand();
         if(more){
-            // OnExport: UpdateDocumentFromUI writes the More Options values,
-            // then the shutter override is applied before LayoffMovie.
+            // Write More Options and apply shutter override before starting layoff.
             bool rateChanged=false;double newRate=0;
             keepMoreOptions(rateChanged,newRate);
             QStringList lines;
@@ -1391,9 +1318,7 @@
             runPendingRenderCommands(path);
             return;
         }
-        // OnLayoffFirstFrame 0x102a7700: blur steps are 2^(value+3) and
-        // DoF samples s_DoFQualityToSamples[value] (8<<value) when the
-        // session overrides them, -1 for camera settings, 1 when off.
+        // Journal sample counts: blur 2^(v+3), DoF 8<<v; -1 per-camera, 1 off.
         auto journalSamples=[&](const QByteArray &key){
             if(sessionSettingValue(progressiveHandle,"on")==0 || sessionSettingValue(progressiveHandle,"use"+key)==0)return 1;
             const QByteArray prop="override"+key+"Quality";
@@ -1405,11 +1330,7 @@
         layoffJournalArmed=!poster;
         // beginMovie leaves the remembered export alone when it refuses to start.
         const bool remembers=!movie && SessionMaps::levelLoaded;
-        // The HDR 3 fallback renders in a worker that cannot see the confirmed
-        // list, and runs synchronously inside beginMovie. Its targets are moved
-        // aside just as that export starts; afterwards each one whose new file
-        // was written is deleted and the rest are put back, so a failed or
-        // cancelled export keeps the originals it did not replace.
+        // Move existing targets aside for the synchronous HDR 3 worker; restore any not overwritten.
         QList<QPair<QString,QString>> asides;
         if(remembers && !replace.isEmpty() && !HdrExport::worker() && !QtFloatOutputAvailable() &&
            (depth || ext=="pfm" || ext=="exr" || encoding.hdr())){
@@ -1442,11 +1363,9 @@
         // BeginPosterLayoff_2aeb10: the tile preview starts from the
         // interactive frame of the poster time.
         if(movie && poster && movie->isPoster())movie->showPreview(viewport->gateImage());
-        // beginMovie remembers videoTarget from the suffix and only knows
-        // .jpg as JPEG (8); keep the JPEG choice for the .jpeg default.
+        // beginMovie only recognizes .jpg as JPEG (8); preserve JPEG for .jpeg.
         if(remembers && sequence && (ext=="jpeg" || ext=="jpg")){exportVideoTarget=8;exportWriteDepth=depth;}
-        // It also stores 6 for every movie; keep the retail AVI 1 and MOV 7
-        // targets and the codec (SetSessionMovieVideoTarget, SetSessionMovieCodec).
+        // beginMovie stores 6 for all movies; preserve AVI (1), MOV (7), and codec id.
         if(remembers && !poster && !sequence && encoding.codec){
             exportVideoTarget=encoding.codec->videoTarget();
             exportCodecId=QString::fromLatin1(encoding.codec->id);

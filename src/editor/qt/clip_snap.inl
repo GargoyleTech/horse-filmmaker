@@ -38,10 +38,8 @@
                 if(distance>=best || (frames && tick!=grid(tick)))return;
                 best=distance;result=tick;clipSnapText=label;
             };
-            // SoftSnapRec::GetDescription_197850: zero (1), head (2), the
-            // current clip's bounds (4), other clips (8) with the film track's
-            // shots (0x10) and their own start or end in seconds, bookmarks
-            // (0x40) and the dragged clip's media range (0x200).
+            // Snap kinds: zero (1), head (2), self (4), other (8), shots (0x10),
+            // bookmarks (0x40), dragged media range (0x200).
             auto seconds=[](qint64 tick){return QString::number(tick/10000.,'f',3);};
             if(move)consider(0,tr("[ zero ]"));
             consider(motionTick(s.frame),tr("[ head ]"));

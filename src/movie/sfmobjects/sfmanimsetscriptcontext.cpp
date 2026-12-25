@@ -346,10 +346,11 @@ void CSFMAnimSetScriptContext::AddControl( CDmElement *pControl, const char *pch
 			int i = 0;
 			while ( *pChar && *pChar != '/' && *pChar != '\\' )
 			{
-				if ( i < MAX_PATH )
+				if ( i < MAX_PATH - 1 )
 				{
-					groupName[ i++ ] = *pChar++;
+					groupName[ i++ ] = *pChar;
 				}
+				++pChar;
 			}
 			groupName[ i ] = 0;
 			
@@ -441,6 +442,9 @@ void CSFMAnimSetScriptContext::SetChannelMode( ChannelMode_t mode )
 //-------------------------------------------------------------------------------------------------
 void CSFMAnimSetScriptContext::SetCurrentTime( DmeTime_t time )
 {
+	if ( !m_bValid )
+		return;
+
 	if ( time != m_CurrentTime )
 	{
 		m_CurrentTime = time;

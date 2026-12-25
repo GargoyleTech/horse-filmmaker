@@ -64,7 +64,7 @@ inline bool IsPathTaskFailure( AI_TaskFailureCode_t code )
 }
 
 const char *TaskFailureToString( AI_TaskFailureCode_t code );
-inline int MakeFailCode( const char *pszGeneralError ) { return (int)pszGeneralError; }
+int MakeFailCode( const char *pszGeneralError );	// pszGeneralError must be a string literal
 
 
 enum TaskStatus_e 

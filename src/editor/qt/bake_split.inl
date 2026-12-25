@@ -1,7 +1,5 @@
-// CMovieDoc::SplitClip (0x2ad3f0) calls BakeTimeOffset(false) on the
-// new shot only. With no split, apply the same operation to the selected
-// clip. Stock 4c0140, 4c0790 and 4c0880 subtract the scaled media
-// offset from direct child starts, channel samples and film bookmarks.
+// SplitClip calls BakeTimeOffset(false) on the new shot only (or the selected
+// clip if unsplit), subtracting scaled media offset from starts, samples, bookmarks.
 static QString bakeSplit(QByteArray &data,const Clip &c,const QMap<int,int> &duplicates){
     if(c.lane && !duplicates.isEmpty())return QObject::tr("Split baking requires a picture clip.");
     try{

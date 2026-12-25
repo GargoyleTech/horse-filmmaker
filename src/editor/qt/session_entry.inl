@@ -9,8 +9,7 @@
         if(openRequested || path.isEmpty())return;
         pause();
         if(!QFileInfo(path).isFile()){
-            // loaddocument_a0dd0.cpp:40-43: a missing document is reported and
-            // removed from the Recent list. Callers rebuild their own menus.
+            // Missing document: report and drop from Recent list; callers rebuild menus.
             const QString missingText=tr("Document was not opened because it does not exist:\n\n%1").arg(QDir::toNativeSeparators(path));
             if(!silentDialog(tr("Document was not opened"),missingText))
                 QMessageBox::critical(this,tr("Document was not opened"),missingText);
@@ -28,8 +27,7 @@
         QString map;auto err=SessionFile::prepareSource(path,input,map);
         if(!err.isEmpty()){
             editorWarning("session",tr("Open '%1': %2").arg(path,err));
-            // loaddocument_a0dd0.cpp:97-102: a failed read is a critical box naming
-            // the file. The parser detail follows as the informative text.
+            // Failed read: critical box with filename and parser detail.
             const QString readText=tr("Document was not opened because there was an error reading the file \n\n%1").arg(QDir::toNativeSeparators(path));
             if(!silentDialog(tr("Document was not opened"),readText+"\n\n"+err)){
                 QMessageBox box(QMessageBox::Critical,tr("Document was not opened"),readText,QMessageBox::Ok,this);
@@ -77,11 +75,7 @@
     void openRecentImpl(){
         QAction *a=qobject_cast<QAction*>(sender());if(a)openFile(a->data().toString());
     }
-    // Retail File > New opens the NewSessionWizard
-    // (src/tools/ifm/dialogs/cqsfmnewwizarddialog/ctor.cpp): a header banner, a New
-    // Session group with name, directory and framerate, and Create/Cancel on a lower
-    // bar. The x64 build keeps the map and camera1 picks as an extra row and holds
-    // the new session duration at the 60 second default.
+    // New Session wizard: banner, name/dir/framerate/map/camera1 (60s default), Create/Cancel.
     static QString stripSessionDigits(const QString &text){
         QString base=text;
         while(!base.isEmpty() && base.at(base.size()-1).isDigit())base.chop(1);
@@ -104,8 +98,7 @@
         }
         QDialog dialog(this);
         dialog.setObjectName("NewSessionWizard");
-        // cqsfmnewwizarddialog/ctor.cpp:44 blanks the title for both forms; the
-        // banner names the dialog. The x64 blank-stage variant keeps its title.
+        // New Session blanks the title (banner names it); blank-stage keeps its title.
         const QString caption=blankStage?tr("New Blank Stage"):tr("New Session");
         dialog.setWindowTitle(blankStage?caption:QStringLiteral(" "));
         dialog.setFixedSize(800,startup?430:276);
@@ -113,7 +106,7 @@
         header.setGeometry(0,0,800,75);
         header.setPixmap(QPixmap("tools:images/sfm/sfm_wizardheader.png"));
         QGroupBox group(tr(" New Session "),&dialog);
-        // Retail places the group at header.bottom()+20 = 94.
+        // Group starts at header.bottom()+20 = 94.
         group.setGeometry(6,94,788,135);
         QLabel nameLabel("Name:",&group);
         nameLabel.setGeometry(10,20,60,23);
@@ -168,8 +161,7 @@
         QPushButton *browse=new QPushButton("Browse...",&group);
         browse->setGeometry(group.width()-86,48,80,23);
         connect(browse,&QPushButton::clicked,&dialog,[&]{
-            // newwizard.cpp OnBrowseDirectory: the tabbed non-native dialog in
-            // DirectoryOnly mode, state kept under the wizard's object name.
+            // Non-native directory picker, state stored under wizard object name.
             const QString start=directory.text().trimmed().isEmpty()?elements:QDir::cleanPath(directory.text().trimmed());
             QString chosen=editorFilePicker(&dialog,settings,tr("Open Directory"),start,false,dialog.objectName(),
                 tr("DMX (*.dmx);;All Files (*.*)"),QString(),false,true,true);
@@ -209,7 +201,7 @@
             dialog.accept();
         });
         int result=dialog.exec();
-        // The retail wizard persists its fields on close, cancelled or not.
+        // Persist wizard fields on close, cancelled or not.
         settings.setValue("NewSessionWizard/Name",name.text().trimmed());
         settings.setValue("NewSessionWizard/Directory",directory.text().trimmed());
         settings.setValue("NewSessionWizard/FrameRate",rate.currentText());
@@ -248,8 +240,7 @@
         }
         return paths;
     }
-    // persistentClear: the Editor's bindable ClearRecentDocuments action
-    // (createmenus_aa9f0.cpp), re-added each rebuild like m_pClearRecentAction.
+    // persistentClear: bindable ClearRecentDocuments action re-added on each rebuild.
     static void fillRecentMenu(QMenu *menu,QSettings &prefs,std::function<void(QString)> open,QAction *persistentClear=nullptr){
         if(!menu)return;
         menu->clear();
@@ -262,8 +253,7 @@
             const auto display=QDir::toNativeSeparators(path);
             auto action=menu->addAction(QString(display).replace("&","&&"));
             action->setData(path);action->setToolTip(display);
-            // onabouttoshowrecentfilesmenu.cpp:40-47 lists every entry enabled; opening
-            // a missing one reports it and drops it, so rebuild after the signal returns.
+            // Entries stay enabled; missing ones are dropped on click so rebuild after signal.
             QObject::connect(action,&QAction::triggered,menu,[menu,&prefs,open,path,persistentClear]{
                 const bool missing=!QFileInfo(path).isFile();
                 if(open)open(path);

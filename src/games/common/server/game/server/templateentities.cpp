@@ -504,6 +504,7 @@ public:
 			while ( iTemplates-- )
 			{
 				TemplateEntityData_t *pNewTemplate = (TemplateEntityData_t *)malloc(sizeof(TemplateEntityData_t));
+				memset( pNewTemplate, 0, sizeof(TemplateEntityData_t) );
 				pRestore->ReadAll( pNewTemplate );
 
 				int sizeData = 0;//pRestore->SkipHeader();

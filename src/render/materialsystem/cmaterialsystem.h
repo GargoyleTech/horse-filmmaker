@@ -592,6 +592,7 @@ public:
 	CMatCallQueue *							GetRenderCallQueue();
 	uint									GetRenderThreadId() const { return m_nRenderThreadID; }
 	void									UnbindMaterial( IMaterial *pMaterial );
+	void									UnbindLocalCubemap( ITexture *pTexture );
 
 	virtual void							CompactMemory();
 

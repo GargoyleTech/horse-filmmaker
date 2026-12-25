@@ -154,7 +154,7 @@ byte *mstudioanimdesc_t::pAnim( int *piFrame, float &flStall ) const
 			if (panim)
 			{
 				// set it to the last frame in the last valid section
-				*piFrame = sectionframes - 1;
+				*piFrame = clamp( numframes - section * sectionframes, 1, sectionframes ) - 1;
 				break;
 			}
 		}
@@ -310,7 +310,7 @@ int studiohdr_t::iRelativeAnim_Internal( int baseseq, int relanim ) const
 
 	virtualgroup_t *pGroup = &pVModel->m_group[ pVModel->m_seq[baseseq].group ];
 
-	return pGroup->masterAnim[ relanim ];
+	return pGroup->masterAnim.IsValidIndex( relanim ) ? pGroup->masterAnim[ relanim ] : 0;
 }
 
 //-----------------------------------------------------------------------------
@@ -324,7 +324,7 @@ int studiohdr_t::iRelativeSeq_Internal( int baseseq, int relseq ) const
 
 	virtualgroup_t *pGroup = &pVModel->m_group[ pVModel->m_seq[baseseq].group ];
 
-	return pGroup->masterSeq[ relseq ];
+	return pGroup->masterSeq.IsValidIndex( relseq ) ? pGroup->masterSeq[ relseq ] : 0;
 }
 
 
@@ -392,7 +392,7 @@ int studiohdr_t::GetSharedPoseParameter( int iSequence, int iLocalPose ) const
 
 	virtualgroup_t *pGroup = &pVModel->m_group[ pVModel->m_seq[iSequence].group ];
 
-	return pGroup->masterPose[iLocalPose];
+	return pGroup->masterPose.IsValidIndex( iLocalPose ) ? pGroup->masterPose[iLocalPose] : -1;
 }
 
 
@@ -610,7 +610,7 @@ void studiohdr_t::SetActivityListVersion( int version ) const
 
 		Assert( pStudioHdr );
 
-		pStudioHdr->SetActivityListVersion( version );
+		pStudioHdr->activitylistversion = version;
 	}
 }
 
@@ -690,7 +690,7 @@ int	studiohdr_t::RemapSeqBone( int iSequence, int iLocalBone ) const
 	if (pVModel)
 	{
 		const virtualgroup_t *pSeqGroup = pVModel->pSeqGroup( iSequence );
-		return pSeqGroup->masterBone[iLocalBone];
+		return pSeqGroup->masterBone.IsValidIndex( iLocalBone ) ? pSeqGroup->masterBone[iLocalBone] : -1;
 	}
 	return iLocalBone;
 }
@@ -702,7 +702,7 @@ int	studiohdr_t::RemapAnimBone( int iAnim, int iLocalBone ) const
 	if (pVModel)
 	{
 		const virtualgroup_t *pAnimGroup = pVModel->pAnimGroup( iAnim );
-		return pAnimGroup->masterBone[iLocalBone];
+		return pAnimGroup->masterBone.IsValidIndex( iLocalBone ) ? pAnimGroup->masterBone[iLocalBone] : -1;
 	}
 	return iLocalBone;
 }
@@ -955,7 +955,7 @@ int CStudioHdr::iRelativeAnim( int baseseq, int relanim ) const
 
 	virtualgroup_t *pGroup = &m_pVModel->m_group[ m_pVModel->m_seq[baseseq].group ];
 
-	return pGroup->masterAnim[ relanim ];
+	return pGroup->masterAnim.IsValidIndex( relanim ) ? pGroup->masterAnim[ relanim ] : 0;
 }
 
 //-----------------------------------------------------------------------------
@@ -973,7 +973,7 @@ int CStudioHdr::iRelativeSeq( int baseseq, int relseq ) const
 
 	virtualgroup_t *pGroup = &m_pVModel->m_group[ m_pVModel->m_seq[baseseq].group ];
 
-	return pGroup->masterSeq[ relseq ];
+	return pGroup->masterSeq.IsValidIndex( relseq ) ? pGroup->masterSeq[ relseq ] : 0;
 }
 
 
@@ -1036,7 +1036,7 @@ int CStudioHdr::GetSharedPoseParameter( int iSequence, int iLocalPose ) const
 
 	virtualgroup_t *pGroup = &m_pVModel->m_group[ m_pVModel->m_seq[iSequence].group ];
 
-	return pGroup->masterPose[iLocalPose];
+	return pGroup->masterPose.IsValidIndex( iLocalPose ) ? pGroup->masterPose[iLocalPose] : -1;
 }
 
 
@@ -1235,7 +1235,7 @@ void CStudioHdr::SetActivityListVersion( int version )
 	{
 		const studiohdr_t *pStudioHdr = GroupStudioHdr( i );
 		Assert( pStudioHdr );
-		pStudioHdr->SetActivityListVersion( version );
+		pStudioHdr->activitylistversion = version;
 	}
 }
 
@@ -1351,7 +1351,7 @@ int	CStudioHdr::RemapSeqBone( int iSequence, int iLocalBone ) const
 	if (m_pVModel)
 	{
 		const virtualgroup_t *pSeqGroup = m_pVModel->pSeqGroup( iSequence );
-		return pSeqGroup->masterBone[iLocalBone];
+		return pSeqGroup->masterBone.IsValidIndex( iLocalBone ) ? pSeqGroup->masterBone[iLocalBone] : -1;
 	}
 	return iLocalBone;
 }
@@ -1362,7 +1362,7 @@ int	CStudioHdr::RemapAnimBone( int iAnim, int iLocalBone ) const
 	if (m_pVModel)
 	{
 		const virtualgroup_t *pAnimGroup = m_pVModel->pAnimGroup( iAnim );
-		return pAnimGroup->masterBone[iLocalBone];
+		return pAnimGroup->masterBone.IsValidIndex( iLocalBone ) ? pAnimGroup->masterBone[iLocalBone] : -1;
 	}
 	return iLocalBone;
 }

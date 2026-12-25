@@ -278,7 +278,7 @@ void MXR_SetSoloActive(void)
 
 	g_soloActive = 0.0;
 
-	if ( !snd_disable_mixer_solo.GetBool() )
+	if ( !snd_disable_mixer_solo.GetBool() && g_isoundmixer >= 0 )
 	{
 		soundmixer_t *pmixer = &g_soundmixers[g_isoundmixer];
 
@@ -1307,6 +1307,12 @@ void MXR_AssignGroupIds( void )
 
 		if (mixgroupid == -1)
 		{
+			if (cmixgroupid >= CMXRGROUPMAX)
+			{
+				DevMsg("Error: Too many mix groups! MixGroup %s ignored\n", g_grouprules[i].szmixgroup);
+				continue;
+			}
+
 			// groupname is not yet assigned, provide a unique mixgroupid.
 
 			g_grouprules[i].mixgroupid = cmixgroupid;
@@ -1555,7 +1561,7 @@ const char *MXR_ParseSoundMixer(const char *pstart, soundmixer_t *pmixer)
 
 	// lookup mixgroupid for groupname
 	char szgroupname[CMXRNAMEMAX];
-	Q_strcpy(szgroupname, com_token);
+	Q_strncpy( szgroupname, com_token, sizeof( szgroupname ) );
 
 	//	int mixgroupid = MXR_GetMixgroupFromName( com_token );
 
@@ -1621,6 +1627,7 @@ const char *MXR_ParseSoundMixer(const char *pstart, soundmixer_t *pmixer)
 			if(g_grouprules[i].mixgroupid < 0 || g_grouprules[i].mixgroupid >= CMXRGROUPMAX)
 			{
 				DevMsg("Error: MixGroup %s, in SoundMixer %s, cannot be resolved!\n", com_token, pmixer->szsoundmixer);
+				continue;
 			}
 
 			if(parse_debug)
@@ -1916,7 +1923,7 @@ bool MXR_LoadAllSoundMixers( void )
 		}
 		else if ( currentMxrParse == MXRPARSE_MIXGROUPS )
 		{
-			if (g_cgrouprules > CMXRGROUPRULESMAX)
+			if (g_cgrouprules >= CMXRGROUPRULESMAX)
 			{
 				// UNDONE: error! too many rules
 				DevMsg("Error: Too many mix groups! MixGroup %s ignored\n", com_token);  
@@ -1939,7 +1946,7 @@ bool MXR_LoadAllSoundMixers( void )
 		else if ( currentMxrParse == MXRPARSE_SOUNDMIXERS && currentParseLevel < 2 )
 		{
 			// save name in soundmixer
-			if (g_csoundmixers > CMXRSOUNDMIXERSMAX)
+			if (g_csoundmixers >= CMXRSOUNDMIXERSMAX)
 			{
 				DevMsg("Error: Too many sound mixers! SoundMixer %s ignored\n", com_token);  	
 				continue;
@@ -1963,7 +1970,7 @@ bool MXR_LoadAllSoundMixers( void )
 		else if ( currentMxrParse == MXRPARSE_MIXLAYERS && currentParseLevel < 2 )
 		{
 			// save name in soundmixer
-			if (g_cmixlayers > CMXRMIXLAYERSMAX)
+			if (g_cmixlayers >= CMXRMIXLAYERSMAX)
 			{
 				DevMsg("Error: Too many mix layers! MixLayer %s ignored\n", com_token);  	
 				continue;
@@ -2009,6 +2016,10 @@ static void MXR_PrintMixGroups( soundmixer_t *pmixer )
 	{
 
 		imixgroup = g_grouprules[i].mixgroupid;
+
+		// only the first rule with a given name has an id
+		if(imixgroup < 0)
+			continue;
 
 		if(pmixer->mapMixgroupidToVolume[imixgroup] < 0.0)
 		{
@@ -2056,6 +2067,9 @@ static ConCommand snd_list_mixers("snd_list_mixers", MXR_ListMixers, "List all m
 static ConCommand snd_list_mix_groups("snd_list_mix_groups", MXR_ListMixGroups, "List all mix groups to dev console.");
 static void MXR_ListMixGroups( const CCommand &args )
 {
+	if ( g_isoundmixer < 0 )
+		return;
+
 	soundmixer_t *pmixer = &g_soundmixers[g_isoundmixer];
 	MXR_PrintMixGroups( pmixer );
 }
@@ -2072,6 +2086,8 @@ void S_GetMixGroupOfCurrentMixer( const char *szgroupname, soundmixer_t *pmixer)
 		if(Q_stristr(g_grouprules[i].szmixgroup, szgroupname))
 		{
 			imixgroup = g_grouprules[i].mixgroupid;
+			if(imixgroup < 0)
+				continue;
 				
 		//	float dynVolume = g_mastermixlayer.mapMixgroupidToVolume[imixgroup];
 			float volume = pmixer->mapMixgroupidToVolume[imixgroup];

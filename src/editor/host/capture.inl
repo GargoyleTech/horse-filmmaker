@@ -250,12 +250,8 @@ static bool RenderMovieFrame(IEngineTool *engine, IMaterialSystem *system,
     const bool delay=canvasOutput && bytes && sceneTarget && film.previousOutput && canvas.direct() &&
         !qtRequest.stereo && !depth && !qtRequest.secondPass && frame.frame+1<qtRequest.exportStop &&
         system->GetThreadMode()==MATERIAL_SINGLE_THREADED && !NeedsMovieComposite(frame);
-    // Drain before reusing the CPU canvas for a synchronous frame, including
-    // cuts to black, overlay frames and the final frame of the export.
-    // Poll the previous GPU copy as refinement progresses. Before publishing
-    // or touching the same CPU canvas again the previous frame must be done.
-    // Float transfers use a second frame's storage, so a single-sample
-    // render can submit its copies before waiting on the previous set.
+    // Drain before reusing the CPU canvas (including cuts to black, overlays, final frame).
+    // Float transfers double-buffer so single-sample renders submit before waiting.
     if(canvasOutput && !(display && canvas.pendingFloats.queued()) && (display || !(refinement.index&3)) &&
        !DrainResolvedColor(system,failure,display))return false;
     auto &bgr=offscreen && canvas.direct()?canvas.pixels:scratch;
@@ -397,11 +393,10 @@ static bool RenderMovieFrame(IEngineTool *engine, IMaterialSystem *system,
                 const bool debugTargets=MovieDebugVar("sfm_drawviewtarget");
                 if(authoredTargets || debugTargets)DrawMovieViewTargets(ctx,view,authoredTargets,debugTargets);
             }
-            // Retail draws these in the puppet and particle DrawModel, so
-            // exports include them like the viewport.
+            // Exports include puppet and particle debug overlays like the viewport.
             if(!only){
                 std::vector<float> boxes;
-                // dmegameparticlesystem.cpp:930 (sfm_draw_particlesystem_bbox).
+                // sfm_draw_particlesystem_bbox
                 if(qtParticleWorldBounds && MovieDebugVar("sfm_draw_particlesystem_bbox"))
                     for(int i=0;i<frame.particleCount;++i){
                         float lo[3],hi[3];

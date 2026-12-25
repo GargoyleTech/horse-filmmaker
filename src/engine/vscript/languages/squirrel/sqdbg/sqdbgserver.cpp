@@ -426,8 +426,8 @@ bool SQDbgServer::ParseBreakpoint(const char *msg,BreakPoint &out)
 	ep++;
 	while((*ep)!='\n' && (*ep)!='\0')
 	{
-		*dest=*ep;
-		*dest++;*ep++;
+		if(dest<stemp+MAX_BP_PATH-2)*dest++=*ep;
+		ep++;
 	}
 	*dest='\0';
 	*dest++;

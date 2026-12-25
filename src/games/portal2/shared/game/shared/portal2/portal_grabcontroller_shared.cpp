@@ -1982,14 +1982,17 @@ bool PlayerPickupControllerIsHoldingEntity( CBaseEntity *pPickupControllerEntity
 void ShutdownPickupController( CBaseEntity *pPickupControllerEntity )
 {
 	CPlayerPickupController *pController = dynamic_cast<CPlayerPickupController *>(pPickupControllerEntity);
-	pController->Shutdown( false );
+	if ( pController )
+	{
+		pController->Shutdown( false );
+	}
 }
 
 CBaseEntity *GetPlayerHeldEntity( CBasePlayer *pPlayer )
 {
 	CBaseEntity *pObject = NULL;
 #if !defined ( CLIENT_DLL )
-	CPlayerPickupController *pPlayerPickupController = (CPlayerPickupController *)(pPlayer->GetUseEntity());
+	CPlayerPickupController *pPlayerPickupController = dynamic_cast<CPlayerPickupController *>(pPlayer->GetUseEntity());
 
 	if ( pPlayerPickupController )
 	{
@@ -2034,7 +2037,7 @@ CBasePlayer *GetPlayerHoldingEntity( const CBaseEntity *pEntity )
 
 CGrabController *GetGrabControllerForPlayer( CBasePlayer *pPlayer )
 {
-	CPlayerPickupController *pPlayerPickupController = (CPlayerPickupController *)(pPlayer->GetUseEntity());
+	CPlayerPickupController *pPlayerPickupController = dynamic_cast<CPlayerPickupController *>(pPlayer->GetUseEntity());
 	if( pPlayerPickupController )
 		return &(pPlayerPickupController->GetGrabController());
 
@@ -2043,7 +2046,7 @@ CGrabController *GetGrabControllerForPlayer( CBasePlayer *pPlayer )
 
 void RotatePlayerHeldObject( CBasePlayer *pPlayer, float fRotAboutUp, float fRotAboutRight, bool bUseWorldUpInsteadOfPlayerUp )
 {
-	CPlayerPickupController *pPlayerPickupController = (CPlayerPickupController *)(pPlayer->GetUseEntity());
+	CPlayerPickupController *pPlayerPickupController = dynamic_cast<CPlayerPickupController *>(pPlayer->GetUseEntity());
 	if( pPlayerPickupController )
 		pPlayerPickupController->GetGrabController().RotateObject( pPlayer, fRotAboutUp, fRotAboutRight, bUseWorldUpInsteadOfPlayerUp );
 }

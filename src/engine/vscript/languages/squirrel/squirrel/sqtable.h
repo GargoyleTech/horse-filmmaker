@@ -65,7 +65,7 @@ public:
 		SQ_FREE(_nodes, _numofnodes * sizeof(_HashNode));
 	}
 #ifndef NO_GARBAGE_COLLECTOR 
-	void Mark(SQCollectable **chain);
+	void MarkContents(SQCollectable **chain);
 #endif
 	void Iterate( CSQStateIterator *pIterator );
 
@@ -88,7 +88,7 @@ public:
 	
 	SQInteger CountUsed(){ return _usednodes;}
 	void Clear();
-	void Release()
+	void Destroy()
 	{
 		sq_delete(this, SQTable);
 	}

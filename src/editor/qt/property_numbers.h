@@ -5,8 +5,7 @@
 #include <memory>
 #include <type_traits>
 
-// CQSpinBox::LaunchPopUpArithmetic and CQArithmeticPopup (0x7158b0).
-// A separate operand keeps intermediate typing out of the target's undo log.
+// Arithmetic popup; separate operand keeps intermediate typing out of undo.
 namespace PropertyNumbers {
 // ParseValueOp_bf4c0. A leading minus is a sign unless followed by '='.
 inline int parseExpression(QString text,float &value){
@@ -54,11 +53,7 @@ inline void expressionMenu(QLineEdit *line,std::function<void(QMenu*)> extra={})
         menu->popup(line->mapToGlobal(pos));
     });
 }
-// CQPropertyWidget::Slot93_70d150: valueEdit_ModifierMoveTakesFocus (default
-// on) focuses a field when the pointer moves over it with Ctrl, Shift or Alt
-// held; valueEdit_PauseProxyTakesFocus (default off) focuses it after the
-// pointer rests on it for 800 ms. Retail toggles them only in a hidden debug
-// menu, so they are read once from the layout file and never written.
+// Focus-on-hover rules read once from layout file (not written back).
 struct FocusRules {bool pause=false,modifierMove=true;};
 inline const FocusRules &focusRules(){
     static const FocusRules rules=[]{
@@ -116,9 +111,7 @@ public:
     }
 };
 
-// CQPopUpScroller (arithmeticpopup.cpp, popupscroller_r4.cpp): a 32 pixel
-// disc at the cursor. Every 50 ms the horizontal distance outside the disc
-// pulses the value, scaled up with distance, x10 with Shift and x0.1 with Alt.
+// 32 px disc popup; horizontal distance pulses value every 50 ms (Shift x10, Alt x0.1).
 class ScrollPopup final:public QWidget {
     QTimer pulse;
     int outside=0;
@@ -182,12 +175,8 @@ public:
         pulse.start();
     }
 };
-// CQValueSliderPopupUnboundedH (valuesliderpopup_r5.cpp): a 162x31 strip of
-// five power zones, 10^-2 to 10^2 steps per pixel. Horizontal motion changes
-// the value and wraps at the strip edges. Clicking in the strip picks a zone,
-// Shift/Ctrl or the wheel move between zones, the right button returns to
-// the starting value, and a release after a drag, a second click or a click
-// outside the strip commits. Escape cancels (x64: retail commits on every close).
+// 162x31 strip with 5 power zones (10^-2 to 10^2 steps/px); horizontal drag wraps.
+// Right click restores start value; release/click-outside commits; Escape cancels.
 class PowerPopup final:public QWidget {
     int zone=0,startX=0;
     double base=0,value=0,unit=1;
@@ -312,9 +301,7 @@ template<class Base> class Spin:public Base {
     int wheelRest=0;
     // CQPropertyWidget m_pDropTimer: the pause-to-focus timer.
     QTimer *pauseTimer=nullptr;
-    // CQPropertyWidget m_rect (spinbox_r4.cpp:484-487): the left 9 px are a
-    // drag grip. Hovering highlights it (m_nDragState 2); a left or right
-    // press holds it (state 4) with a closed hand (propertywidget_r3.cpp).
+    // Left 9 px drag grip (state 2 hover, 4 pressed).
     static constexpr int GripWidth=9;
     int gripState=0;
     Qt::MouseButton gripButton=Qt::NoButton;
@@ -358,13 +345,11 @@ template<class Base> class Spin:public Base {
             const int cy=this->height()/2;
             for(int y=cy-4;y<=cy+4;y+=4)p.fillRect(QRect(3,y-1,2,2),dot);
         }
-        // spinbox_r6.cpp:171-182: brown along the top for a raised
-        // sensitivity, blue along the bottom for a lowered one.
+        // Raised sensitivity (brown top) / lowered (blue bottom).
         if(plural && sensitivity>0)p.fillRect(QRect(GripWidth,0,GripWidth-1+sensitivity*10,3),QColor(0x89,0x47,0,0x20));
         else if(plural && sensitivity<0)p.fillRect(QRect(GripWidth,this->height()-3,GripWidth-1-sensitivity*10,2),QColor(0,0x47,0x89,0x20));
     }
-    // CQPropertyWidget::Slot85_70e060: the drag carries the value as text
-    // and a picture of the field; Copy for the left button, Move for the right.
+    // Drags value text + field preview; Copy on left button, Move on right.
     void startValueDrag(bool move){
         const QPoint hot=this->mapFromGlobal(gripPress);
         gripButton=Qt::NoButton;setGrip(0);
@@ -375,9 +360,7 @@ template<class Base> class Spin:public Base {
         auto d=new QDrag(this);
         d->setMimeData(mime);d->setPixmap(this->grab());d->setHotSpot(hot);
         d->exec(Qt::CopyAction|Qt::MoveAction,move?Qt::MoveAction:Qt::CopyAction);
-        // The right release ends the drag; drop the menu it may raise.
-        // The OLE drag loop usually eats the release, so clear the flag once
-        // queued events have run rather than leave it to eat a Menu-key menu.
+        // Drop menu raised by right release; clear once queued events run since OLE eats the release.
         if(self && move){
             self->swallowMenu=true;
             QTimer::singleShot(0,self.data(),[s=self.data()]{s->swallowMenu=false;});
@@ -414,14 +397,12 @@ template<class Base> class Spin:public Base {
         }
         if(!pauseTimer->isActive())pauseTimer->start(800);
     }
-    // A fully selected value is the retail browse state, which steps by
-    // the single step. Otherwise the user is typing.
+    // Fully selected value = browse mode (single step); otherwise typing.
     bool browsing()const{
         auto line=this->lineEdit();
         return line->text().isEmpty() || (line->hasSelectedText() && line->selectedText()==line->text());
     }
-    // CQSpinBox::Slot107_6eb9d0: while typing, the increment is one unit of
-    // the digit left of the cursor (the first digit when it is at the start).
+    // While typing, increment is one unit of the digit left of cursor.
     double digitStep()const{
         auto line=this->lineEdit();
         if(!this->specialValueText().isEmpty() && this->value()==this->minimum())return double(this->singleStep());
@@ -458,17 +439,12 @@ template<class Base> class Spin:public Base {
         if(!typing)this->selectAll();
         else line->setCursorPosition(qMax(0,int(line->text().size())-tail));
     }
-    // CQSpinBox::wheelEvent: an unfocused box ignores the wheel unless a
-    // modifier is held, so scrolling a panel cannot change values. Notches
-    // within 200 ms accelerate up to five times.
+    // Unfocused box ignores wheel without modifiers; notches within 200 ms accelerate up to 5x.
     bool wheel(QWheelEvent *e){
         if(drag){e->accept();return true;}
         int dy=e->angleDelta().y();
-        // CQSpinBox::wheelEvent (spinbox_r5.cpp:64-77): a horizontal (tilt)
-        // wheel without Alt opens type-in with the value selected; a positive
-        // delta moves the cursor back one place, which picks the digit later
-        // wheel and arrow steps change. Only a whole-notch wheel tilt counts:
-        // touchpad and partial horizontal scrolls still reach the parent.
+        // Whole-notch horizontal wheel tilt (no Alt) enters type-in and steps cursor back on +delta.
+        // Touchpad and partial horizontal scrolls pass through to parent.
         if(!dy && qAbs(e->angleDelta().x())>=120 && e->pixelDelta().isNull() &&
            e->phase()==Qt::NoScrollPhase && !(e->modifiers()&Qt::AltModifier)){
             if(this->isReadOnly() || !this->isEnabled())return false;
@@ -535,9 +511,7 @@ template<class Base> class Spin:public Base {
         panel->move(pos);panel->show();input->setFocus();input->choose(op);
     }
     bool editable()const{return this->isEnabled() && !this->isReadOnly();}
-    // CQSpinBox::DoDragOffsetStart: the value follows horizontal motion with
-    // no button held. A left or middle click keeps it, a right click or
-    // Escape restores the starting value.
+    // Buttonless horizontal drag: left/middle click commits, right click/Escape restores.
     void offsetMenu(){
         if(drag || !editable())return;
         this->setFocus(Qt::OtherFocusReason);this->interpretText();
@@ -594,17 +568,13 @@ template<class Base> class Spin:public Base {
         }
         popup->move(pos);popup->show();popup->begin();
     }
-    // CQSpinBox::Slot81/SoftAddMathMenu, CQPropertyWidget::Slot80/82 and
-    // CQSpinBox::Slot83: Edit/Offset/Scroll/Power, Math, the clipboard
-    // group (the line editor's own actions here), then Reset (default) and
-    // the always disabled Revert (P4)...
+    // Context menu: Edit/Offset/Scroll/Power, Math, clipboard actions, Reset, Revert (disabled).
     void menu(QContextMenuEvent *e){
         const QPoint at=e->globalPos();
         auto m=this->lineEdit()->createStandardContextMenu();
         m->setParent(this,Qt::Popup);
         m->setAttribute(Qt::WA_DeleteOnClose);
-        // x64: Qt's line editor actions (Undo/Redo/Cut/Copy/Paste/Delete/Select
-        // All) stand in for retail's property Copy/Paste/Paste Special group.
+        // Line editor clipboard actions replace the property Copy/Paste/Paste Special group.
         auto first=m->actions().value(0);
         const bool can=editable();
         auto item=[&](QString label,const char *name,auto slot){
@@ -685,9 +655,7 @@ template<class Base> class Spin:public Base {
         if(double(this->value())!=before)emit this->editingFinished();
         this->selectAll();
     }
-    // CQSpinBoxPluralOLD::keyPressEvent (spinbox_r10.cpp:96-130, 244-250,
-    // 329-340). Only the modifier keys themselves change the sensitivity,
-    // so AltGr characters and Ctrl+Alt shortcuts are not taken.
+    // Only bare modifier keys adjust sensitivity (preserves AltGr and Ctrl+Alt shortcuts).
     bool pluralKey(QKeyEvent *e){
         const auto mods=e->modifiers();
         const int key=e->key();
@@ -698,7 +666,7 @@ template<class Base> class Spin:public Base {
             return true;
         }
         if(mods&(Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))return false;
-        // Delete while the value is selected rather than being typed.
+        // Delete when the value is selected, not while typing.
         if(key==Qt::Key_Delete && !shift && browsing()){e->accept();resetToDefault();return true;}
         // '[' and ']' open type-in on the low and high end of a mixed set.
         if(key==Qt::Key_BracketLeft || key==Qt::Key_BraceLeft || key==Qt::Key_BracketRight || key==Qt::Key_BraceRight){
@@ -719,8 +687,7 @@ template<class Base> class Spin:public Base {
         }
         return false;
     }
-    // CQPropertyWidget::Slot87/Slot88: apply a dropped number, or blend
-    // toward it (Paste Special, retail SetPasteBlendAmount).
+    // Applies dropped number, or blends toward it (Paste Special).
     void pasteValue(double v,bool blend){
         if(!editable())return;
         this->interpretText();
@@ -738,8 +705,7 @@ template<class Base> class Spin:public Base {
         if(double(this->value())!=before)emit this->editingFinished();
         this->selectAll();
     }
-    // Paste Here applies the dropped number. Paste Special Here blends toward
-    // it (retail AcceptDropSpecialMenu / SetPasteBlendAmount).
+    // Paste Here applies; Paste Special Here blends toward the dropped number.
     void dropMenu(double v){
         if(!editable())return;
         QMenu menu(this);
@@ -802,9 +768,7 @@ template<class Base> class Spin:public Base {
             if(ownDrag(static_cast<QDropEvent*>(ev))){ev->ignore();return true;}
             break;
         case QEvent::Drop:{
-            // CQPropertyWidget::dropEvent (0x70dae0): Ctrl, Shift or Alt opens
-            // Paste Special, a right-button drop asks first (Slot86_70cc70),
-            // and a plain drop applies the number (Slot87_70cef0).
+            // Modifier opens Paste Special; right-drop prompts; plain drop applies.
             auto d=static_cast<QDropEvent*>(ev);
             if(ownDrag(d)){d->ignore();return true;}
             if(!editable() || !d->mimeData() || !d->mimeData()->hasText())break;
@@ -840,8 +804,7 @@ template<class Base> class Spin:public Base {
             if(this->isReadOnly())break;
             if(plural && ev->type()==QEvent::KeyPress && pluralKey(e))return true;
             const auto mods=e->modifiers();
-            // SoftEditorKeyPress_6f30c0: Escape restores the value from the
-            // start of the edit. With nothing to undo it reaches the dialog.
+            // Escape restores edit start value; passes through to dialog if unchanged.
             if(e->key()==Qt::Key_Escape && !(mods&~Qt::KeyboardModifiers(Qt::KeypadModifier)) &&
                (line->isModified() || double(this->value())!=editStart)){
                 e->accept();
@@ -879,8 +842,7 @@ public:
     std::function<bool(bool high,double &value)> memberExtent;
     QSize sizeHint()const override{QSize s=Base::sizeHint();s.rwidth()+=GripWidth;return s;}
     QSize minimumSizeHint()const override{QSize s=Base::minimumSizeHint();s.rwidth()+=GripWidth;return s;}
-    // The context menu's "Reset (<default>)" target (CQSpinBox::Slot83).
-    // Retail always offers the item; an unset default is zero.
+    // Target for context menu "Reset (<default>)"; unset defaults to 0.
     void setDefaultValue(double v){if(qIsFinite(v))defaultValue=v;}
     void clearDefaultValue(){defaultValue=0;}
     explicit Spin(QWidget *parent=nullptr):Base(parent){

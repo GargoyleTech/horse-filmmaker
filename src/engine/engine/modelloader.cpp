@@ -6,6 +6,7 @@
 //===========================================================================//
 
 #include "render_pch.h"
+#include "csm_lightmap.h"
 #include "common.h"
 #include "modelloader.h"
 #include "sysexternal.h"
@@ -55,7 +56,6 @@
 #include "eiface.h"
 #include "server.h"
 #include "ifilelist.h"
-#include "loadscreenupdate.h"
 #include "materialsystem/imesh.h"
 #include "networkstringtable.h"
 
@@ -195,7 +195,7 @@ class CModelLoader : public IModelLoader
 // Implement IModelLoader interface
 public:
 	CModelLoader() : m_ModelPool( sizeof( model_t ), MAX_KNOWN_MODELS, CUtlMemoryPool::GROW_FAST, "CModelLoader::m_ModelPool" ),
-					m_Models( 0, 0, Model_LessFunc )
+					m_Models( 0, 0, Model_LessFunc ), m_bLoadingMap( false )
 	{
 	}
 
@@ -263,6 +263,7 @@ public:
 	void			UnloadModel( model_t *pModel );
 
 	virtual void	ReloadFilesInList( IFileList *pFilesToReload );
+	virtual void	Map_AbortLoad( void );
 
 
 
@@ -339,6 +340,7 @@ private:
 
 	bool				m_bMapRenderInfoLoaded;
 	bool				m_bMapHasHDRLighting;
+	bool				m_bLoadingMap;
 };
 
 // Expose interface
@@ -494,6 +496,10 @@ void CMapLoadHelper::Init( model_t *pMapModel, const char *pPathName )
 			memset( &lumpHeader, 0, sizeof( lumpHeader ) );
 			g_pFileSystem->Read( &lumpHeader, sizeof( lumpfileheader_t ), lumpFile );
 
+			// The length in some shipped lump files goes a few bytes past the end of the file
+			int nBytesInFile = MAX( (int)g_pFileSystem->Size( lumpFile ) - MAX( lumpHeader.lumpOffset, 0 ), 0 );
+			lumpHeader.lumpLength = MIN( lumpHeader.lumpLength, nBytesInFile );
+
 			if ( lumpHeader.lumpID >= 0 && lumpHeader.lumpID < HEADER_LUMPS )
 			{
 				// We may find multiple lump files for the same lump ID. If so,
@@ -510,6 +516,7 @@ void CMapLoadHelper::Init( model_t *pMapModel, const char *pPathName )
 			else
 			{
 				Warning( "Found invalid lump file '%s'. Lump Id: %d\n", lumpfilename, lumpHeader.lumpID );
+				g_pFileSystem->Close( lumpFile );
 			}
 		}
 	}
@@ -605,6 +612,19 @@ void CMapLoadHelper::Shutdown( void )
 	{
 		free( s_MapBuffer.Base() );
 		s_MapBuffer.SetExternalBuffer( NULL, 0, 0 );
+	}
+}
+
+
+//-----------------------------------------------------------------------------
+// Closes the map file however often it is in use
+//-----------------------------------------------------------------------------
+void CMapLoadHelper::Abort( void )
+{
+	if ( s_nMapLoadRecursion > 0 )
+	{
+		s_nMapLoadRecursion = 1;
+		Shutdown();
 	}
 }
 
@@ -720,7 +740,7 @@ int CMapLoadHelper::LumpOffset( int lumpID  )
 //-----------------------------------------------------------------------------
 void CMapLoadHelper::LoadLumpElement( int nElemIndex, int nElemSize, void *pData )
 {
-	if ( !nElemSize || !m_nLumpSize )
+	if ( !nElemSize )
 	{
 		return;
 	}
@@ -733,7 +753,7 @@ void CMapLoadHelper::LoadLumpElement( int nElemIndex, int nElemSize, void *pData
 	else
 	{
 		// out of range
-		Assert( 0 );
+		V_memset( pData, 0, nElemSize );
 	}
 }
 
@@ -743,7 +763,7 @@ void CMapLoadHelper::LoadLumpElement( int nElemIndex, int nElemSize, void *pData
 //-----------------------------------------------------------------------------
 void CMapLoadHelper::LoadLumpData( int offset, int size, void *pData )
 {
-	if ( !size || !m_nLumpSize )
+	if ( !size )
 	{
 		return;
 	}
@@ -755,7 +775,7 @@ void CMapLoadHelper::LoadLumpData( int offset, int size, void *pData )
 	else
 	{
 		// out of range
-		Assert( 0 );
+		V_memset( pData, 0, size );
 	}
 }
 
@@ -802,9 +822,7 @@ CMapLoadHelper::CMapLoadHelper( int lumpToLoad )
 		GenerateLumpFileName( s_szMapPathName, m_szLumpFilename, sizeof( m_szLumpFilename ), s_MapLumpFiles[lumpToLoad].lumpfileindex );
 	}
 
-	if ( decodedSize && ( decodedSize < 0 || m_nLumpSize < (int)sizeof( lzma_header_t ) ||
-		m_nLumpOffset < 0 || (uint64)m_nLumpOffset + m_nLumpSize >
-		( s_MapBuffer.Base() ? (uint64)s_MapBuffer.TellMaxPut() : (uint64)g_pFileSystem->Size( fileToUse ) ) ) )
+	if ( decodedSize && ( decodedSize < 0 || m_nLumpSize < (int)sizeof( lzma_header_t ) ) )
 		Host_Error( "Invalid compressed BSP lump %d in %s\n", lumpToLoad, GetMapPathName() );
 
 	if ( !m_nLumpSize )
@@ -812,6 +830,10 @@ CMapLoadHelper::CMapLoadHelper( int lumpToLoad )
 		// this lump has no data
 		return;
 	}
+
+	if ( m_nLumpSize < 0 || m_nLumpOffset < 0 || (uint64)m_nLumpOffset + m_nLumpSize >
+		( s_MapBuffer.Base() ? (uint64)s_MapBuffer.TellMaxPut() : (uint64)g_pFileSystem->Size( fileToUse ) ) )
+		Host_Error( "BSP lump %d is not completely inside of %s\n", lumpToLoad, GetMapPathName() );
 
 	if ( s_MapBuffer.Base() )
 	{
@@ -845,18 +867,18 @@ CMapLoadHelper::CMapLoadHelper( int lumpToLoad )
 		m_pRawData = (byte *)g_pFileSystem->AllocOptimalReadBuffer( fileToUse, alignedBytesToRead, alignedOffset );
 		if ( !m_pRawData && m_nLumpSize )
 		{
-			Sys_Error( "Can't load lump %i, allocation of %i bytes failed!!!", lumpToLoad, m_nLumpSize + 1 );
+			Host_Error( "Can't load lump %i, allocation of %i bytes failed!!!", lumpToLoad, m_nLumpSize + 1 );
 		}
 
 		if ( m_nLumpSize )
 		{
 			g_pFileSystem->Seek( fileToUse, alignedOffset, FILESYSTEM_SEEK_HEAD );
 			int received = g_pFileSystem->ReadEx( m_pRawData, alignedBytesToRead, alignedBytesToRead, fileToUse );
-			if ( decodedSize && received < m_nLumpSize + (int)( m_nLumpOffset - alignedOffset ) )
+			if ( received < m_nLumpSize + (int)( m_nLumpOffset - alignedOffset ) )
 			{
 				g_pFileSystem->FreeOptimalReadBuffer( m_pRawData );
 				m_pRawData = NULL;
-				Host_Error( "Incomplete compressed BSP lump %d in %s\n", lumpToLoad, GetMapPathName() );
+				Host_Error( "Incomplete BSP lump %d in %s\n", lumpToLoad, GetMapPathName() );
 			}
 			m_pData = m_pRawData + ( m_nLumpOffset - alignedOffset );
 		}
@@ -1017,7 +1039,7 @@ void Map_CheckFeatureFlags()
 	g_bLoadedMapHasBakedPropLighting = false;
 	g_bBakedPropLightingNoSeparateHDR = false;
 
-	if ( CMapLoadHelper::LumpSize( LUMP_MAP_FLAGS ) > 0 )
+	if ( CMapLoadHelper::LumpSize( LUMP_MAP_FLAGS ) >= (int)sizeof( dflagslump_t ) )
 	{
 		CMapLoadHelper lh( LUMP_MAP_FLAGS );
 		dflagslump_t flags_lump;
@@ -1095,8 +1117,14 @@ static void AllocateLightingData( worldbrushdata_t *pBrushData, int nSize )
 	pBrushData->m_bUnloadedAllLightmaps = false;
 }
 
+CsmLightmapLayout g_CsmLightmaps = {};
+static ConVar sfm_csm_map_data( "sfm_csm_map_data", "0", FCVAR_HIDDEN,
+	"Loaded CS:GO lightmaps: 0 none, 1 sun fraction, 3 directional sun coefficients." );
+
 void DeallocateLightingData( worldbrushdata_t *pBrushData )
 {
+	g_CsmLightmaps = {};
+	sfm_csm_map_data.SetValue( 0 );
 	if ( pBrushData && pBrushData->lightdata )
 	{
 		if ( !g_bHunkAllocLightmaps )
@@ -1106,6 +1134,9 @@ void DeallocateLightingData( worldbrushdata_t *pBrushData )
 		pBrushData->lightdata = NULL;
 	}
 }
+
+// size of the lump that lightdata was filled from
+static int s_nLightDataSize;
 
 static int ComputeLightmapSize( dface_t *pFace, mtexinfo_t *pTexInfo )
 {
@@ -1131,11 +1162,30 @@ static int ComputeLightmapSize( dface_t *pFace, mtexinfo_t *pTexInfo )
 	return nLuxels * 4 * lightstyles;
 }
 
-//-----------------------------------------------------------------------------
-// Purpose: 
-//-----------------------------------------------------------------------------
+// Reject a truncated extra plane before handing pointers to queued lightmap builds.
+static bool ValidCsmLightmap( const dface_t &face, const mtexinfo_t &tex )
+{
+	int styles = 0;
+	while ( styles < MAXLIGHTMAPS && face.styles[styles] != 255 )
+		++styles;
+
+	const int width = face.m_LightmapTextureSizeInLuxels[0];
+	const int height = face.m_LightmapTextureSizeInLuxels[1];
+	if ( !styles || width < 0 || height < 0 || width >= MAX_LIGHTMAP_DIM_INCLUDING_BORDER ||
+		 height >= MAX_LIGHTMAP_DIM_INCLUDING_BORDER || face.lightofs < styles * (int)sizeof( ColorRGBExp32 ) )
+		return false;
+
+	const int planes = (tex.flags & SURF_BUMPLIGHT) ? NUM_BUMP_VECTS + 1 : 1;
+	const int extra = g_CsmLightmaps.HasBasis() ? 4 : 1;
+	const int bytesPerLuxel = styles * planes * sizeof( ColorRGBExp32 ) +
+		(g_CsmLightmaps.Interleaved() ? styles : 1) * extra;
+	return face.lightofs <= g_CsmLightmaps.lumpBytes - (width + 1) * (height + 1) * bytesPerLuxel;
+}
+
 void Mod_LoadLighting( CMapLoadHelper &lh )
 {
+	g_CsmLightmaps = {};
+	sfm_csm_map_data.SetValue( 0 );
 	if ( !lh.LumpSize() )
 	{
 		lh.GetMap()->lightdata = NULL;
@@ -1146,6 +1196,7 @@ void Mod_LoadLighting( CMapLoadHelper &lh )
 	Assert ( lh.LumpVersion() != 0 );
 
 	AllocateLightingData( lh.GetMap(), lh.LumpSize() );
+	s_nLightDataSize = lh.LumpSize();
 	if ( !lh.GetMap()->lightdata )
 	{
 		// TERROR: If we fail this huge malloc, don't crash on a memcpy.  We'll rely on the fact that lightdata
@@ -1155,6 +1206,21 @@ void Mod_LoadLighting( CMapLoadHelper &lh )
 	}
 
 	memcpy( lh.GetMap()->lightdata, lh.LumpBase(), lh.LumpSize());
+
+	// Associate flags with the actual loaded lump, never a speculative HDR check.
+	if ( CMapLoadHelper::LumpSize( LUMP_MAP_FLAGS ) >= (int)sizeof( dflagslump_t ) )
+	{
+		CMapLoadHelper flags( LUMP_MAP_FLAGS );
+		g_CsmLightmaps.flags = ((const dflagslump_t *)flags.LumpBase())->m_LevelFlags;
+		g_CsmLightmaps.lumpBytes = lh.LumpSize();
+		if ( g_CsmLightmaps.HasSun() )
+		{
+			sfm_csm_map_data.SetValue( g_CsmLightmaps.HasBasis() ? 3 : 1 );
+			Msg( "CSM: loaded %s sunlight lightmaps, flags 0x%x, %d bytes\n",
+				g_CsmLightmaps.HasBasis() ? "directional" : "fractional",
+				g_CsmLightmaps.flags, g_CsmLightmaps.lumpBytes );
+		}
+	}
 
 	if ( IsGameConsole() )
 	{
@@ -1237,6 +1303,10 @@ void Mod_LoadWorldlights( CMapLoadHelper &lh, bool bIsHDR )
 	// Fixup for backward compatability
 	for ( int i = 0; i < lh.GetMap()->numworldlights; i++ )
 	{
+		const dworldlight_t &light = lh.GetMap()->worldlights[i];
+		if ( light.cluster < -1 || light.cluster >= MAX( GetCollisionBSPData()->numclusters, 1 ) || light.style < 0 || light.style >= MAX_LIGHTSTYLES )
+			Host_Error( "Mod_LoadWorldlights: bad light in %s", lh.GetMapPathName() );
+
 		if ( lh.GetMap()->worldlights[i].type == emit_spotlight )
 		{
 			if ((lh.GetMap()->worldlights[i].constant_attn == 0.0) && 
@@ -1352,6 +1422,8 @@ void Mod_LoadSubmodels( CUtlVector<mmodel_t> &submodelList )
 		submodelList[i].headnode = in->headnode;
 		submodelList[i].firstface = in->firstface;
 		submodelList[i].numfaces = in->numfaces;
+		if ( in->firstface < 0 || in->numfaces < 0 || in->firstface > lh.GetMap()->numsurfaces - in->numfaces )
+			Host_Error( "Mod_LoadSubmodels: bad faces in %s", lh.GetMapPathName() );
 	}
 }
 
@@ -1388,6 +1460,18 @@ medge_t *Mod_LoadEdges ( void )
 
 
 //-----------------------------------------------------------------------------
+// Reads how many elements follow in the occlusion lump
+//-----------------------------------------------------------------------------
+static int Mod_GetOcclusionCount( CUtlBuffer &buf, int nElementSize )
+{
+	int nCount = buf.GetInt();
+	if ( nCount < 0 || nCount > buf.GetBytesRemaining() / nElementSize )
+		Host_Error( "Mod_LoadOcclusion: bad occlusion lump\n" );
+	return nCount;
+}
+
+
+//-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
 void Mod_LoadOcclusion( void )
@@ -1413,7 +1497,7 @@ void Mod_LoadOcclusion( void )
 	{
 	case LUMP_OCCLUSION_VERSION:
 		{
-			b->numoccluders = buf.GetInt();
+			b->numoccluders = Mod_GetOcclusionCount( buf, sizeof(doccluderdata_t) );
 			if (b->numoccluders)
 			{
 				int nSize = b->numoccluders * sizeof(doccluderdata_t);
@@ -1421,7 +1505,7 @@ void Mod_LoadOcclusion( void )
 				buf.Get( b->occluders, nSize );
 			}
 
-			b->numoccluderpolys = buf.GetInt();
+			b->numoccluderpolys = Mod_GetOcclusionCount( buf, sizeof(doccluderpolydata_t) );
 			if (b->numoccluderpolys)
 			{
 				int nSize = b->numoccluderpolys * sizeof(doccluderpolydata_t);
@@ -1429,7 +1513,7 @@ void Mod_LoadOcclusion( void )
 				buf.Get( b->occluderpolys, nSize );
 			}
 
-			b->numoccludervertindices = buf.GetInt();
+			b->numoccludervertindices = Mod_GetOcclusionCount( buf, sizeof(int) );
 			if (b->numoccludervertindices)
 			{
 				int nSize = b->numoccludervertindices * sizeof(int);
@@ -1441,7 +1525,7 @@ void Mod_LoadOcclusion( void )
 
 	case 1:
 		{
-			b->numoccluders = buf.GetInt();
+			b->numoccluders = Mod_GetOcclusionCount( buf, sizeof(doccluderdataV1_t) );
 			if (b->numoccluders)
 			{
 				int nSize = b->numoccluders * sizeof(doccluderdata_t);
@@ -1456,7 +1540,7 @@ void Mod_LoadOcclusion( void )
 				}
 			}
 
-			b->numoccluderpolys = buf.GetInt();
+			b->numoccluderpolys = Mod_GetOcclusionCount( buf, sizeof(doccluderpolydata_t) );
 			if (b->numoccluderpolys)
 			{
 				int nSize = b->numoccluderpolys * sizeof(doccluderpolydata_t);
@@ -1464,7 +1548,7 @@ void Mod_LoadOcclusion( void )
 				buf.Get( b->occluderpolys, nSize );
 			}
 
-			b->numoccludervertindices = buf.GetInt();
+			b->numoccludervertindices = Mod_GetOcclusionCount( buf, sizeof(int) );
 			if (b->numoccludervertindices)
 			{
 				int nSize = b->numoccludervertindices * sizeof(int);
@@ -1480,6 +1564,31 @@ void Mod_LoadOcclusion( void )
 	default:
 		Host_Error("Invalid occlusion lump version!\n");
 		break;
+	}
+
+	for ( int i = 0; i < b->numoccluders; ++i )
+	{
+		doccluderdata_t &occluder = b->occluders[i];
+		if ( occluder.firstpoly < 0 || occluder.polycount < 0 || occluder.firstpoly > b->numoccluderpolys - occluder.polycount )
+			Host_Error( "Mod_LoadOcclusion: bad occluder\n" );
+
+		// legal maps have occluders without polys in area -1
+		if ( occluder.area < 0 || occluder.area >= MAX_MAP_AREAS )
+			occluder.area = 1;
+	}
+
+	for ( int i = 0; i < b->numoccluderpolys; ++i )
+	{
+		const doccluderpolydata_t &poly = b->occluderpolys[i];
+		if ( poly.firstvertexindex < 0 || poly.vertexcount < 0 || poly.firstvertexindex > b->numoccludervertindices - poly.vertexcount ||
+			 poly.planenum < 0 || poly.planenum >= b->numplanes )
+			Host_Error( "Mod_LoadOcclusion: bad occluder poly\n" );
+	}
+
+	for ( int i = 0; i < b->numoccludervertindices; ++i )
+	{
+		if ( b->occludervertindices[i] < 0 || b->occludervertindices[i] >= b->numvertexes )
+			Host_Error( "Mod_LoadOcclusion: bad occluder vertex\n" );
 	}
 }
 
@@ -1579,7 +1688,8 @@ static void CheckSurfaceLighting( SurfaceHandle_t surfID, worldbrushdata_t *pBru
 	host_state.worldbrush = pBrushData;
 	msurfacelighting_t *pLighting = SurfaceLighting( surfID, pBrushData );
 
-	if ( !pLighting->m_pSamples )
+	// The legacy style compactor assumes RGBExp32-only planes.
+	if ( !pLighting->m_pSamples || g_CsmLightmaps.HasSun() )
 		return;
 
 	int smax = ( pLighting->m_LightmapExtents[0] ) + 1;
@@ -1699,9 +1809,10 @@ static void CalcSurfaceExtents( CMapLoadHelper& lh, SurfaceHandle_t surfID )
 		MSurf_TextureMins( surfID, pBrushData )[i] = bmins[i];
 		MSurf_TextureExtents( surfID, pBrushData )[i] = ( bmaxs[i] - bmins[i] );
 
-		if ( !(tex->flags & SURF_NOLIGHT) && MSurf_LightmapExtents( surfID, pBrushData )[i] > MSurf_MaxLightmapSizeWithBorder( surfID ) )
+		int nLightmapExtent = MSurf_LightmapExtents( surfID, pBrushData )[i];
+		if ( !(tex->flags & SURF_NOLIGHT) && ( nLightmapExtent < 0 || nLightmapExtent > MSurf_MaxLightmapSizeWithBorder( surfID ) ) )
 		{
-			Sys_Error ("Bad surface extents on texture %s", tex->material->GetName() );
+			Host_Error ("Bad surface extents on texture %s", tex->material->GetName() );
 		}
 	}
 
@@ -1760,6 +1871,15 @@ void Mod_LoadVertNormalIndices( void )
 		SurfaceHandle_t surfID = SurfaceHandleFromIndex( i, lh.GetMap() );
 		MSurf_FirstVertNormal( surfID, lh.GetMap() ) = normalIndex;
 		normalIndex += MSurf_VertCount( surfID );
+	}
+
+	if ( normalIndex > count )
+		Host_Error( "Mod_LoadVertNormalIndices: not enough indices in %s", lh.GetMapPathName() );
+
+	for ( int i = 0; i < count; i++ )
+	{
+		if ( out[i] >= lh.GetMap()->numvertnormals )
+			Host_Error( "Mod_LoadVertNormalIndices: bad normal in %s", lh.GetMapPathName() );
 	}
 }
 
@@ -1850,6 +1970,13 @@ void Mod_LoadPrimIndices( void )
 	lh.GetMap()->numprimindices = count;
 
 	memcpy( out, in, count * sizeof( unsigned short ) );
+
+	for ( int i = 0; i < lh.GetMap()->numprimitives; i++ )
+	{
+		const mprimitive_t &prim = lh.GetMap()->primitives[i];
+		if ( prim.firstIndex + prim.indexCount > count || prim.firstVert + prim.vertCount > lh.GetMap()->numprimverts )
+			Host_Error( "Mod_LoadPrimIndices: bad primitive in %s", lh.GetMapPathName() );
+	}
 }
 
 
@@ -1974,9 +2101,17 @@ void Mod_LoadFaces( void )
 	lh.GetMap()->numsurfaces = count;
 
 	worldbrushdata_t *pBrushData = lh.GetMap();
+	int nDispCount = CMapLoadHelper::LumpSize( LUMP_DISPINFO ) / sizeof(ddispinfo_t);
 
 	for ( surfnum=0 ; surfnum<count ; ++surfnum, ++in, ++out1, ++out2, ++pLighting )
 	{
+		if ( in->numedges < 3 || in->numedges > 255 || in->firstedge < 0 || in->firstedge > pBrushData->numvertindices - in->numedges )
+			Host_Error( "Mod_LoadFaces: bad edges" );
+		if ( in->planenum >= pBrushData->numplanes )
+			Host_Error( "Mod_LoadFaces: bad plane" );
+		if ( in->dispinfo < -1 || in->dispinfo >= nDispCount )
+			Host_Error( "Mod_LoadFaces: bad displacement" );
+
 		SurfaceHandle_t surfID = SurfaceHandleFromIndex( surfnum, pBrushData );
 		MSurf_FirstVertIndex( surfID )  = in->firstedge;
 		
@@ -2015,6 +2150,8 @@ void Mod_LoadFaces( void )
 		}
 
 		// lighting info
+		if ( g_CsmLightmaps.HasSun() && in->lightofs != -1 && !ValidCsmLightmap( *in, *pTex ) )
+			Host_Error( "Mod_LoadFaces: invalid CS:GO lightmap on face %d", surfnum );
 		if ( Mod_LoadSurfaceLighting( pLighting, in, lh.GetMap()->lightdata ) )
 		{
 			MSurf_Flags( surfID ) |= SURFDRAW_HASLIGHTSYTLES;
@@ -2062,8 +2199,14 @@ void Mod_LoadFaces( void )
 			out1->prims.firstPrimID = in->firstPrimID;
 			if ( in->GetNumPrims() )
 			{
+				if ( in->firstPrimID + in->GetNumPrims() > pBrushData->numprimitives )
+					Host_Error( "Mod_LoadFaces: bad primitives" );
+
 				MSurf_Flags( surfID ) |= SURFDRAW_HAS_PRIMS;
 				mprimitive_t *pPrim = &pBrushData->primitives[in->firstPrimID];
+				// without own vertexes they are drawn into buffers that are sized for a triangle fan
+				if ( !pPrim->vertCount && pPrim->indexCount > ( in->numedges - 2 ) * 3 )
+					Host_Error( "Mod_LoadFaces: bad primitive" );
 				if ( pPrim->vertCount > 0 )
 				{
 					MSurf_Flags( surfID ) |= SURFDRAW_DYNAMIC;
@@ -2077,6 +2220,15 @@ void Mod_LoadFaces( void )
 
 		// No overlays on the surface to start with
 		out2->m_nFirstOverlayFragment = OVERLAY_FRAGMENT_INVALID;
+
+		if ( pLighting->m_pSamples )
+		{
+			int nMaxExtent = MSurf_MaxLightmapSizeWithBorder( surfID );
+			if ( in->m_LightmapTextureSizeInLuxels[0] < 0 || in->m_LightmapTextureSizeInLuxels[0] > nMaxExtent ||
+				 in->m_LightmapTextureSizeInLuxels[1] < 0 || in->m_LightmapTextureSizeInLuxels[1] > nMaxExtent ||
+				 in->lightofs < 0 || in->lightofs > s_nLightDataSize - ComputeLightmapSize( in, pBrushData->texinfo ) )
+				Host_Error( "Mod_LoadFaces: bad lightmap" );
+		}
 
 		CalcSurfaceExtents( lh, surfID );
 	}
@@ -2165,6 +2317,11 @@ void Mod_LoadNodes( void )
 
 		p = in->planenum;
 		out->plane = lh.GetMap()->planes + p;
+
+		if ( in->firstface + in->numfaces > lh.GetMap()->numsurfaces )
+			Host_Error( "Mod_LoadNodes: bad faces in %s", lh.GetMapPathName() );
+		if ( in->area < -1 || in->area >= MAX( GetCollisionBSPData()->numareas, 1 ) )
+			Host_Error( "Mod_LoadNodes: bad area in %s", lh.GetMapPathName() );
 
 		out->firstsurface = in->firstface;
 		out->numsurfaces = in->numfaces;
@@ -2293,15 +2450,14 @@ void Mod_LoadLeafs_Version_1( CMapLoadHelper &lh, CMapLoadHelper &ambientLightin
 	lh.GetMap()->leafs = out;
 	lh.GetMap()->numleafs = count;
 
-	if ( ambientLightingLump.LumpVersion() != LUMP_LEAF_AMBIENT_LIGHTING_VERSION || ambientLightingTable.LumpSize() == 0 )
+	if ( ambientLightingLump.LumpVersion() != LUMP_LEAF_AMBIENT_LIGHTING_VERSION || ambientLightingTable.LumpSize() == 0 ||
+		 ambientLightingLump.LumpSize() == 0 )
 	{
 		// convert from previous version
 		CompressedLightCube *inLightCubes = NULL;
-		if ( ambientLightingLump.LumpSize() )
+		if ( ambientLightingLump.LumpSize() / (int)sizeof( CompressedLightCube ) >= count )
 		{
 			inLightCubes = ( CompressedLightCube * )ambientLightingLump.LumpBase();
-			Assert( ambientLightingLump.LumpSize() % sizeof( CompressedLightCube ) == 0 );
-			Assert( ambientLightingLump.LumpSize() / sizeof( CompressedLightCube ) == lh.LumpSize() / sizeof( dleaf_t ) );
 		}
 		lh.GetMap()->m_pLeafAmbient = (mleafambientindex_t *)Hunk_AllocName( count * sizeof(*lh.GetMap()->m_pLeafAmbient), "LeafAmbient" );
 		lh.GetMap()->m_pAmbientSamples = (mleafambientlighting_t *)Hunk_AllocName( count * sizeof(*lh.GetMap()->m_pAmbientSamples), "LeafAmbientSamples" );
@@ -2331,9 +2487,20 @@ void Mod_LoadLeafs_Version_1( CMapLoadHelper &lh, CMapLoadHelper &ambientLightin
 	}
 	else
 	{
-		Assert( ambientLightingLump.LumpSize() % sizeof( dleafambientlighting_t ) == 0 );
-		Assert( ambientLightingTable.LumpSize() % sizeof( dleafambientindex_t ) == 0 );
-		Assert((ambientLightingTable.LumpSize() / sizeof(dleafambientindex_t)) == (unsigned)count);	// should have one of these per leaf
+		// should have one of these per leaf
+		if ( ambientLightingTable.LumpSize() / (int)sizeof( dleafambientindex_t ) < count )
+			Host_Error( "Mod_LoadLeafs: bad ambient lighting index in %s", lh.GetMapPathName() );
+
+		int nSampleCount = ambientLightingLump.LumpSize() / sizeof( dleafambientlighting_t );
+		dleafambientindex_t *pIndex = (dleafambientindex_t *)ambientLightingTable.LumpBase();
+		for ( i = 0; i < count; i++ )
+		{
+			// a leaf without samples names the leaf to take them from
+			int nLast = pIndex[i].firstAmbientSample + pIndex[i].ambientSampleCount;
+			if ( pIndex[i].ambientSampleCount ? nLast > nSampleCount : nLast >= count )
+				Host_Error( "Mod_LoadLeafs: bad ambient lighting in %s", lh.GetMapPathName() );
+		}
+
 		lh.GetMap()->m_pLeafAmbient = (mleafambientindex_t *)Hunk_AllocName( ambientLightingTable.LumpSize(), "LeafAmbient" );
 		lh.GetMap()->m_pAmbientSamples = (mleafambientlighting_t *)Hunk_AllocName( ambientLightingLump.LumpSize(), "LeafAmbientSamples" );
 		Q_memcpy( lh.GetMap()->m_pLeafAmbient, ambientLightingTable.LumpBase(), ambientLightingTable.LumpSize() );
@@ -2398,7 +2565,7 @@ void Mod_LoadLeafs( void )
 		break;
 	default:
 		Assert( 0 );
-		Error( "Unknown LUMP_LEAFS version\n" );
+		Host_Error( "Unknown LUMP_LEAFS version\n" );
 		break;
 	}
 
@@ -2435,11 +2602,21 @@ void Mod_LoadLeafWaterData( void )
 	lh.GetMap()->numleafwaterdata = count;
 	for ( i=0 ; i<count ; i++, in++, out++)
 	{
+		if ( in->surfaceTexInfoID < 0 || in->surfaceTexInfoID >= lh.GetMap()->numtexinfo )
+			Host_Error( "Mod_LoadLeafWaterData: bad texinfo in %s", lh.GetMapPathName() );
+
 		out->minZ = in->minZ;
 		out->surfaceTexInfoID = in->surfaceTexInfoID;
 		out->surfaceZ = in->surfaceZ;
 		out->firstLeafIndex = -1;
 	}
+
+	for ( i = 0; i < lh.GetMap()->numleafs; i++ )
+	{
+		if ( lh.GetMap()->leafs[i].leafWaterDataID < -1 || lh.GetMap()->leafs[i].leafWaterDataID >= count )
+			Host_Error( "Mod_LoadLeafWaterData: bad leaf in %s", lh.GetMapPathName() );
+	}
+
 	if ( count == 1 )
 	{
 		worldbrushdata_t *brush = lh.GetMap();
@@ -2595,11 +2772,11 @@ void Mod_LoadLeafMinDistToWater( void )
 		}
 	}
 	
-	if( !foundOne || lh.LumpSize() == 0 || !g_pMaterialSystemHardwareConfig )
+	if( !foundOne || lh.LumpSize() / (int)sizeof( *pTmp ) < lh.GetMap()->numleafs || !g_pMaterialSystemHardwareConfig )
 	{
 		// We don't bother keeping this if:
 		// 1) there is no water in the map
-		// 2) we don't have this lump in the bsp file (old bsp file)
+		// 2) we don't have this lump for all leafs in the bsp file (old bsp file)
 		// 3) we aren't going to use it because we are on old hardware.
 		lh.GetMap()->m_LeafMinDistToWater = NULL;
 	}
@@ -2678,15 +2855,18 @@ void Mod_LoadMarksurfaces( void )
 		int numMark = 0;
 		bool foundDetail = false;
 		int numMarkNode = 0;
+		if ( pLeaf[i].firstmarksurface + pLeaf[i].nummarksurfaces > count )
+			Host_Error( "Mod_LoadMarksurfaces: bad leaf" );
 		for ( int j = 0; j < pLeaf[i].nummarksurfaces; j++ )
 		{
 			// write a new copy of the mark surfaces for this leaf, strip out the nodraw & terrain
 			SurfaceHandle_t surfID = tempDiskData[pLeaf[i].firstmarksurface+j];
 			if ( !SurfaceHasDispInfo( surfID ) && !(MSurf_Flags(surfID) & SURFDRAW_NODRAW) )
 			{
+				if ( outCount >= realCount )
+					Host_Error( "Mod_LoadMarksurfaces: leafs share surfaces" );
 				surfList[outCount++] = surfID;
 				numMark++;
-				Assert(outCount<=realCount);
 				if ( MSurf_Flags(surfID) & SURFDRAW_NODE )
 				{
 					// this assert assures that all SURFDRAW_NODE surfs appear coherently
@@ -2742,6 +2922,7 @@ void Mod_LoadSurfedges( medge_t *pedges )
 	lh.GetMap()->vertindices = out;
 	lh.GetMap()->numvertindices = count;
 
+	int nEdges = CMapLoadHelper::LumpSize( LUMP_EDGES ) / sizeof(dedge_t);
 	for ( i=0 ; i<count ; i++)
 	{
 		int edge = in[i];
@@ -2751,6 +2932,8 @@ void Mod_LoadSurfedges( medge_t *pedges )
 			edge = -edge;
 			index = 1;
 		}
+		if ( (unsigned)edge >= (unsigned)nEdges || pedges[edge].v[index] >= lh.GetMap()->numvertexes )
+			Host_Error( "Mod_LoadSurfedges: bad edge in %s", lh.GetMapPathName() );
 		out[i] = pedges[edge].v[index];
 	}
 
@@ -2885,7 +3068,7 @@ bool Mod_LoadGameLump( int lumpId, void *pOutBuffer, int size )
 		if ( !bIsCompressed )
 		{
 			// read directly into user's buffer
-			bool bOK = ( g_pFileSystem->Read( pOutBuffer, dataLength, fileHandle ) > 0 );
+			bool bOK = dataLength > 0 && g_pFileSystem->Read( pOutBuffer, dataLength, fileHandle ) == dataLength;
 			g_pFileSystem->Close( fileHandle );
 			return bOK;
 		}
@@ -3709,9 +3892,10 @@ model_t	*CModelLoader::LoadModel( model_t *mod, REFERENCETYPE *pReferencetype )
 				QueuedLoaderBeginMapLoadingCallback( 1 );
 			}
 
-			BeginLoadingUpdates( MATERIAL_NON_INTERACTIVE_MODE_LEVEL_LOAD );
 			g_pFileSystem->BeginMapAccess();
+			m_bLoadingMap = true;
 			Map_LoadModel( mod );
+			m_bLoadingMap = false;
 			g_pFileSystem->EndMapAccess();
 	
 			double t2 = Plat_FloatTime();
@@ -4431,12 +4615,12 @@ void CModelLoader::Map_LoadModelGuts( model_t *mod )
 	{
 		if ( !g_bClearingClientState )
 		{
-			Sys_Error( "Map_LoadModelGuts: Map with no texinfo, %s", mod->szPathName );
+			Host_Error( "Map_LoadModelGuts: Map with no texinfo, %s", mod->szPathName );
 		}
 		return;
 	}
 	if ( texinfoCount > MAX_MAP_TEXINFO )
-		Sys_Error( "Map_LoadModelGuts: Map has too many surfaces, %s", mod->szPathName );
+		Host_Error( "Map_LoadModelGuts: Map has too many surfaces, %s", mod->szPathName );
 
 	// Load the collision model
 	COM_TimestampedLog( "  CM_LoadMap" );
@@ -4617,6 +4801,13 @@ void CModelLoader::Map_LoadModelGuts( model_t *mod )
 			sizeof(m_worldBrushData.m_pAreaPortals[0]), 
 			(void**)&m_worldBrushData.m_pAreaPortals,
 			&m_worldBrushData.m_nAreaPortals );
+
+		for ( int i = 0; i < m_worldBrushData.m_nAreaPortals; i++ )
+		{
+			const dareaportal_t &portal = m_worldBrushData.m_pAreaPortals[i];
+			if ( portal.m_FirstClipPortalVert + portal.m_nClipPortalVerts > m_worldBrushData.m_nClipPortalVerts )
+				Host_Error( "Map_LoadModelGuts: bad area portal in %s", mod->szPathName );
+		}
 	}
 	
 	{
@@ -4754,9 +4945,9 @@ void CModelLoader::SetupSubModels( model_t *mod, CUtlVector<mmodel_t> &list )
 		starmod->brush.firstmodelsurface = bm->firstface;
 		starmod->brush.nummodelsurfaces = bm->numfaces;
 		starmod->brush.firstnode = bm->headnode;
-		if ( starmod->brush.firstnode >= m_worldBrushData.numnodes )
+		if ( bm->headnode < 0 || bm->headnode >= m_worldBrushData.numnodes )
 		{
-			Sys_Error( "Inline model %i has bad firstnode", i );
+			Host_Error( "Inline model %i has bad firstnode", i );
 		}
 
 		VectorCopy(bm->maxs, starmod->maxs);
@@ -5238,6 +5429,39 @@ void CModelLoader::ClearWorldModel( void )
 	// SFM: cleared before the purge, as in the 2013 tree (stock Map_UnloadModel 0xe7c50)
 	memset( &m_worldBrushData, 0, sizeof( m_worldBrushData ) );
 	m_InlineModels.Purge();
+}
+
+// Reset state after Host_Error() longjmps out of a map load.
+void CModelLoader::Map_AbortLoad( void )
+{
+	CMapLoadHelper::Abort();
+	if ( !m_bLoadingMap )
+		return;
+
+	m_bLoadingMap = false;
+	g_pFileSystem->EndMapAccess();
+
+	// Loading sets these before the map is complete
+	host_state.worldmodel = NULL;
+	host_state.worldbrush = NULL;
+
+	if ( m_pWorldModel )
+	{
+		m_pWorldModel->nLoadFlags &= ~( FMODELLOADER_LOADED | FMODELLOADER_REFERENCEMASK );
+
+		char szNameOnDisk[MAX_PATH];
+		GetMapPathNameOnDisk( szNameOnDisk, m_pWorldModel->szPathName, sizeof( szNameOnDisk ) );
+		g_pFileSystem->RemoveSearchPath( szNameOnDisk, "GAME" );
+	}
+
+#ifndef DEDICATED
+	OverlayMgr()->UnloadOverlays();
+#endif
+
+	// The rest is on the hunk, which Host_Error() has emptied
+	DeallocateLightingData( &m_worldBrushData );
+	ClearWorldModel();
+	Map_SetRenderInfoAllocated( false );
 }
 
 //-----------------------------------------------------------------------------

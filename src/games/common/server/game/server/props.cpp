@@ -881,6 +881,14 @@ void CBreakableProp::Spawn()
 		return;
 
 	CStudioHdr *pStudioHdr = GetModelPtr( );
+	if ( !pStudioHdr )
+	{
+		// A map can name a brush or a sprite as the model
+		Warning( "%s at %.0f %.0f %.0f has no studio model, removing it\n", GetClassname(), GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z );
+		UTIL_Remove( this );
+		return;
+	}
+
 	if ( pStudioHdr->flags() & STUDIOHDR_FLAGS_NO_FORCED_FADE )
 	{
 		DisableAutoFade();
@@ -4204,6 +4212,8 @@ CBasePropDoor::CBasePropDoor( void )
 void CBasePropDoor::Spawn()
 {
 	BaseClass::Spawn();
+	if ( IsMarkedForDeletion() )
+		return;		// no model
 
 	DisableAutoFade();
 	Precache();
@@ -5494,6 +5504,8 @@ void CPropDoorRotating::Spawn()
 
 	// Call this last! It relies on stuff we calculated above.
 	BaseClass::Spawn();
+	if ( IsMarkedForDeletion() )
+		return;
 
 	// We have to call this after we call the base Spawn because it requires
 	// that the model already be set.
@@ -6238,7 +6250,7 @@ public:
 
 	virtual bool IsAsleep()
 	{
-		return VPhysicsGetObject()->IsAsleep();
+		return VPhysicsGetObject() ? VPhysicsGetObject()->IsAsleep() : true;
 	}
 
 	CNetworkVar( int, m_iPhysicsMode );	// One of the PHYSICS_MULTIPLAYER_ defines.	
@@ -6252,7 +6264,10 @@ public:
 	{
 		BaseClass::Activate();
 		SetCollisionGroup( COLLISION_GROUP_PUSHAWAY );
-		m_fMass = VPhysicsGetObject()->GetMass();
+		if ( VPhysicsGetObject() )
+		{
+			m_fMass = VPhysicsGetObject()->GetMass();
+		}
 	}
 };
 
@@ -6328,20 +6343,19 @@ class CPhysicsPropMultiplayer : public CPhysicsProp, public IMultiplayerPhysics
 	{
 		BaseClass::Spawn();
 
+		// The base class may have removed us, or failed to create our physics object
+		if ( IsMarkedForDeletion() || !VPhysicsGetObject() )
+		{
+			UTIL_Remove( this );
+			return;
+		}
+
 		// if no physicsmode was defined by .QC or propdata.txt, 
 		// use auto detect based on size & mass
 		if ( m_iPhysicsMode == PHYSICS_MULTIPLAYER_AUTODETECT )
 		{
-			if ( VPhysicsGetObject() )
-			{
-				m_iPhysicsMode = GetAutoMultiplayerPhysicsMode( 
-					CollisionProp()->OBBSize(), VPhysicsGetObject()->GetMass() );
-			}
-			else
-			{
-				UTIL_Remove( this );
-				return;
-			}
+			m_iPhysicsMode = GetAutoMultiplayerPhysicsMode( 
+				CollisionProp()->OBBSize(), VPhysicsGetObject()->GetMass() );
 		}
 
 		// check if map maker overrides physics mode to force a server-side entity

@@ -111,7 +111,7 @@ public:
 
 
 protected:
-	CPortalLaserTarget	*m_pCatcherLaserTarget;
+	CHandle<CPortalLaserTarget>	m_pCatcherLaserTarget;
 	COutputEvent	m_OnPowered;
 	COutputEvent	m_OnUnpowered;
 

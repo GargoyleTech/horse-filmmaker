@@ -1424,6 +1424,10 @@ bool CIFMTool::WriteFCPXMLFile( const char *pFileName, CUtlVector< SoundClipTrac
 	for ( int i = 0; i < nSounds; ++i )
 	{
 		SoundClipTrackInfo_t &sound = sounds[ i ];
+		CDmeSound *pSound = sound.m_pSoundClip->m_Sound.GetElement();
+		if ( !pSound )
+			continue;
+
 		if ( sound.m_pTrack != pLastTrack )
 		{
 			if ( pLastTrack )
@@ -1433,7 +1437,6 @@ bool CIFMTool::WriteFCPXMLFile( const char *pFileName, CUtlVector< SoundClipTrac
 			BeginXMLTag( buf, "track " );
 		}
 
-		CDmeSound *pSound = sound.m_pSoundClip->m_Sound.GetElement();
 		float flWavDuration = enginetools->GetSoundDuration( pSound->m_SoundName.Get() );
 
 
@@ -1476,8 +1479,8 @@ bool CIFMTool::WriteFCPXMLFile( const char *pFileName, CUtlVector< SoundClipTrac
 					pMainName = chResolveName + i + 1;
 			}
 		}
-		char pFullPath[256];
-		sprintf(pFullPath, "file://localhost/Volumes/DEV/valve_depots/ValveGames/%s", pMainName);
+		char pFullPath[512];
+		V_snprintf(pFullPath, sizeof(pFullPath), "file://localhost/Volumes/DEV/valve_depots/ValveGames/%s", pMainName ? pMainName : chResolveName );
 
 		PutXMLString( buf, "pathurl", pFullPath );
 
@@ -3465,6 +3468,9 @@ void CIFMTool::OnSoundSelected( KeyValues *params )
 	for ( int i = 0; i < nCount; ++i )
 	{
 		CDmeSound* pSound = selected[i]->m_Sound;
+		if ( !pSound )
+			continue;
+
 		pSound->m_SoundName = pSoundName;
 		pSound->m_GameSoundName = pGameSoundName;
 		selected[i]->SetName( pGameSoundName ? pGameSoundName : pSoundName );
@@ -3472,9 +3478,12 @@ void CIFMTool::OnSoundSelected( KeyValues *params )
 		if ( pGameSoundName && pSoundName )
 		{
 			CDmeGameSound *pGameSound = CastElement< CDmeGameSound >( pSound );
-			pGameSound->m_Volume = soundParams.volume;
-			pGameSound->m_Level = soundParams.soundlevel;
-			pGameSound->m_Pitch = soundParams.pitch;
+			if ( pGameSound )
+			{
+				pGameSound->m_Volume = soundParams.volume;
+				pGameSound->m_Level = soundParams.soundlevel;
+				pGameSound->m_Pitch = soundParams.pitch;
+			}
 		}
 	}
 }
@@ -4168,6 +4177,15 @@ void CIFMTool::OnExtractPhonemes( KeyValues *params )
 	SelectionType_t selectionType = (SelectionType_t)params->GetInt( "selectionType" );
 	CUtlVector< CDmeSoundClip * > selected;
 	m_pDoc->GetSelectedClips( selectionType, selected );
+
+	// The dialog needs the sound of every clip
+	for ( int i = selected.Count() - 1; i >= 0; --i )
+	{
+		if ( !CastElement< CDmeGameSound >( selected[ i ]->m_Sound ) )
+		{
+			selected.Remove( i );
+		}
+	}
 	int nCount = selected.Count();
 	if ( nCount == 0 )
 		return;
@@ -4253,6 +4271,9 @@ void CIFMTool::OnPlaySelectedSound( int selectionType )
 		return;
 
 	CDmeSound *pCurrentSound = selected[0]->m_Sound;
+	if ( !pCurrentSound )
+		return;
+
 	enginetools->StartSound( 0, true, -1, CHAN_STATIC, pCurrentSound->m_SoundName, 
 		VOL_NORM, SNDLVL_NONE, vec3_origin, vec3_origin, 0, PITCH_NORM, false, 0 );
 }
@@ -4270,12 +4291,14 @@ void CIFMTool::OnChangeSoundDialog( KeyValues *params )
 	if ( nCount == 0 )
 		return;
 
-	const char *pCurrentSound = selected[0]->m_Sound->m_SoundName;
+	CDmeSound *pSound = selected[0]->m_Sound;
+	const char *pCurrentSound = pSound ? pSound->m_SoundName.Get() : "";
 		    
 	// If there is different sound in all the clips, then default to no sound
 	for ( int i = 1; i < nCount; ++i )
 	{
-		if ( Q_strcmp( pCurrentSound, selected[i]->m_Sound->m_SoundName ) )
+		pSound = selected[i]->m_Sound;
+		if ( Q_strcmp( pCurrentSound, pSound ? pSound->m_SoundName.Get() : "" ) )
 		{
 			pCurrentSound = NULL;
 			break;

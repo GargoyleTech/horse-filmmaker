@@ -88,7 +88,6 @@
 #include "sv_uploadgamestats.h"
 #include "host_cmd.h"
 #include "ixboxsystem.h"
-#include "appframework/ilaunchermgr.h"
 #include "paint.h"
 #include "igame.h"
 #include "sys_mainwind.h"

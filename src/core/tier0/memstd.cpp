@@ -2255,7 +2255,7 @@ void CStdMemAlloc::SetCRTAllocFailed( size_t nSize )
 	if ( !Plat_IsInDebugSession() )
 	{
 		WriteMiniDump();
-		abort();
+		TerminateProcess( GetCurrentProcess(), 100 );
 	}
 #else
 	printf( "%s\n", buffer );

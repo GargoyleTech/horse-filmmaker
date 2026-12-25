@@ -193,6 +193,13 @@ void CVGUI_SP_ProgressSignScreen::UpdateLevelData( void )
 				int nIconNum = 0;
 				for( KeyValues *pIcon = pIconsKey->GetFirstSubKey(); pIcon; pIcon = pIcon->GetNextKey() )
 				{
+					//If too many icons have been defined for this map
+					if( nIconNum > ( MAX_LIGHTBOARD_ICONS - 1 ) )
+					{
+						DevWarning( "Too many lightboard icons defined for map %s\n", pszCurrentLevelName );
+						break;
+					}
+
 					//See if the icon requested is defined in the global list of icons
 					int iIcon = 0;
 					while( g_pszLightboardIcons[iIcon] != NULL )
@@ -207,13 +214,6 @@ void CVGUI_SP_ProgressSignScreen::UpdateLevelData( void )
 							break;
 						}
 						iIcon++;
-					}
-
-					//If too many icons have been defined for this map
-					if( nIconNum > ( MAX_LIGHTBOARD_ICONS - 1 ) )
-					{
-						DevWarning( "Too many lightboard icons defined for map %s\n", pszCurrentLevelName );
-						break;
 					}
 
 					nIconNum++;

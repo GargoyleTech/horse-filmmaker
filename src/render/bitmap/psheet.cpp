@@ -20,6 +20,19 @@
 #include "tier0/memdbgon.h"
 
 
+// Far above any real sheet, just keeps a damaged one from allocating without end
+#define MAX_SHEET_SEQUENCES 65536
+
+static SheetSequenceSample_t s_DefaultSheetSequence = 
+{
+	0.0f, 0.0f, 1.0f, 1.0f,
+	0.0f, 0.0f, 1.0f, 1.0f,
+	0.0f, 0.0f, 1.0f, 1.0f,
+	0.0f, 0.0f, 1.0f, 1.0f,
+
+	1.0f,
+};
+
 CSheet::CSheet( void )
 {
 }
@@ -32,6 +45,11 @@ CSheet::CSheet( CUtlBuffer &buf )
 	int nNumCoordsPerFrame = (nVersion)?MAX_IMAGES_PER_FRAME_ON_DISK:1;
 
 	int nNumSequences = buf.GetInt();
+	if ( nNumSequences < 0 || nNumSequences > MAX_SHEET_SEQUENCES )
+	{
+		Warning( "Invalid number of sheet sequences (%d)!!!\n", nNumSequences );
+		nNumSequences = 0;
+	}
 	int nNumToAllocate = nNumSequences;
 	// The old hardcoded arrays were 64.
 	// We will allocate 64 for now to handle content issues with 
@@ -53,10 +71,15 @@ CSheet::CSheet( CUtlBuffer &buf )
 	while ( nNumSequences-- )
 	{
 		int nSequenceIndex = buf.GetInt();
-		if ( nSequenceIndex < 0 )
+		if ( !buf.IsValid() )
+		{
+			Warning( "Sheet data is truncated!!!\n" );
+			break;
+		}
+		if ( nSequenceIndex < 0 || nSequenceIndex >= MAX_SHEET_SEQUENCES )
 		{
 			Warning( "Invalid sequence number (%d)!!!\n", nSequenceIndex );
-			return;
+			break;
 		}
 		else if ( nSequenceIndex >= m_SheetInfo.Count() )
 		{
@@ -77,9 +100,19 @@ CSheet::CSheet( CUtlBuffer &buf )
 
 		m_SheetInfo[nSequenceIndex].m_SeqFlags = (uint8)(0xFF & buf.GetInt()); // reading an int, but not worth storing it all
 		int nFrameCount = buf.GetInt();
+		if ( nFrameCount < 0 || nFrameCount > SEQUENCE_SAMPLE_COUNT )
+		{
+			Warning( "Invalid frame count (%d) in sequence %d!!!\n", nFrameCount, nSequenceIndex );
+			break;
+		}
+		if ( nFrameCount == 0 )
+		{
+			// Nothing to show, leave it unseen so it gets filled in below
+			buf.GetFloat();
+			continue;
+		}
 		// Save off how many frames we have for this sequence
 		m_SheetInfo[nSequenceIndex].m_nNumFrames = nFrameCount;
-		Assert( nFrameCount >= 0 );
 		bool bSingleFrameSequence = ( nFrameCount == 1 );
 
 		int nTimeSamples = bSingleFrameSequence ? 1 : SEQUENCE_SAMPLE_COUNT;
@@ -100,7 +133,9 @@ CSheet::CSheet( CUtlBuffer &buf )
 			seq.m_fBlendFactor = 0.0f;
 			for(int nImage = 0 ; nImage< nNumCoordsPerFrame; nImage++ )
 			{
-				SequenceSampleTextureCoords_t &s=seq.m_TextureCoordData[nImage];
+				// The file can hold more images than we keep, the rest still have to be read
+				SequenceSampleTextureCoords_t unused;
+				SequenceSampleTextureCoords_t &s=( nImage < MAX_IMAGES_PER_FRAME_IN_MEMORY ) ? seq.m_TextureCoordData[nImage] : unused;
 				s.m_fLeft_U0	= buf.GetFloat();
 				s.m_fTop_V0		= buf.GetFloat();
 				s.m_fRight_U0	= buf.GetFloat();
@@ -153,18 +188,25 @@ CSheet::CSheet( CUtlBuffer &buf )
 		}
 	}
 
-	if ( nFirstSequence != -1 )
+	if ( nFirstSequence == -1 )
 	{
-		for(int i=0 ; i < m_SheetInfo.Count(); i++)
+		// No usable sequence at all, show the whole texture instead
+		nFirstSequence = 0;
+		m_SheetInfo[0].m_pSamples = new SheetSequenceSample_t[1];
+		m_SheetInfo[0].m_pSamples[0] = s_DefaultSheetSequence;
+		m_SheetInfo[0].m_SeqFlags = 0;
+		m_SheetInfo[0].m_nNumFrames = 1;
+	}
+
+	for(int i=0 ; i < m_SheetInfo.Count(); i++)
+	{
+		if ( m_SheetInfo[i].m_pSamples == NULL )
 		{
-			if ( m_SheetInfo[i].m_pSamples == NULL )
-			{
-				m_SheetInfo[i].m_pSamples = m_SheetInfo[nFirstSequence].m_pSamples;
-				m_SheetInfo[i].m_SeqFlags = m_SheetInfo[nFirstSequence].m_SeqFlags;
-				m_SheetInfo[i].m_nNumFrames = m_SheetInfo[nFirstSequence].m_nNumFrames;
-				Assert( m_SheetInfo[i].m_nNumFrames >= 1 );
-				m_SheetInfo[i].m_bSequenceIsCopyOfAnotherSequence = true;
-			}
+			m_SheetInfo[i].m_pSamples = m_SheetInfo[nFirstSequence].m_pSamples;
+			m_SheetInfo[i].m_SeqFlags = m_SheetInfo[nFirstSequence].m_SeqFlags;
+			m_SheetInfo[i].m_nNumFrames = m_SheetInfo[nFirstSequence].m_nNumFrames;
+			Assert( m_SheetInfo[i].m_nNumFrames >= 1 );
+			m_SheetInfo[i].m_bSequenceIsCopyOfAnotherSequence = true;
 		}
 	}
 }
@@ -180,15 +222,26 @@ CSheet::~CSheet( void )
 	}
 }
 
+// The sequence number can be one the sheet does not have, use the first sequence then
+static const CSheet::SheetInfo_t &GetSheetInfo( const CSheet *pSheet, int nSequence )
+{
+	if ( nSequence < 0 || nSequence >= pSheet->m_SheetInfo.Count() )
+	{
+		nSequence = 0;
+	}
+	return pSheet->m_SheetInfo[nSequence];
+}
+
 const SheetSequenceSample_t *CSheet::GetSampleForSequence( float flAge, float flAgeScale, int nSequence, bool bForceLoop )
 {
-	if ( m_SheetInfo[nSequence].m_nNumFrames == 1 )
-		return (const SheetSequenceSample_t *) &m_SheetInfo[nSequence].m_pSamples[0];
+	const SheetInfo_t &sheetInfo = GetSheetInfo( this, nSequence );
+	if ( sheetInfo.m_nNumFrames == 1 )
+		return (const SheetSequenceSample_t *) &sheetInfo.m_pSamples[0];
 
 	flAge *= flAgeScale;
 	unsigned int nFrame = ( int )flAge;
 
-	if ( ( m_SheetInfo[nSequence].m_SeqFlags & SEQ_FLAG_CLAMP ) && !bForceLoop )
+	if ( ( sheetInfo.m_SeqFlags & SEQ_FLAG_CLAMP ) && !bForceLoop )
 	{
 		nFrame = MIN( nFrame, SEQUENCE_SAMPLE_COUNT-1 );
 	}
@@ -197,7 +250,7 @@ const SheetSequenceSample_t *CSheet::GetSampleForSequence( float flAge, float fl
 		nFrame &= SEQUENCE_SAMPLE_COUNT-1;
 	}
 
-	return (const SheetSequenceSample_t *) &m_SheetInfo[nSequence].m_pSamples[nFrame];
+	return (const SheetSequenceSample_t *) &sheetInfo.m_pSamples[nFrame];
 }
 
 
@@ -290,16 +343,6 @@ int CSheetExtended::GetNthSequenceIndex( int nSequenceNumber )
 	return 0;
 }
 
-static SheetSequenceSample_t s_DefaultSheetSequence = 
-{
-	0.0f, 0.0f, 1.0f, 1.0f,
-	0.0f, 0.0f, 1.0f, 1.0f,
-	0.0f, 0.0f, 1.0f, 1.0f,
-	0.0f, 0.0f, 1.0f, 1.0f,
-
-	1.0f,
-};
-
 const SheetSequenceSample_t *CSheetExtended::GetSampleForSequence( float flAge, float flAgeScale, int nSequence, bool bForceLoop )
 {
 	if ( m_pSheetData == NULL )
@@ -314,7 +357,7 @@ float CSheetExtended::GetSequenceTimeSpan( int nSequenceIndex )
 		return 0.f;
 	}
 	
-	return m_pSheetData->m_SheetInfo[nSequenceIndex].m_flFrameSpan;
+	return GetSheetInfo( m_pSheetData, nSequenceIndex ).m_flFrameSpan;
 }
 
 bool CSheetExtended::ValidSheetData()
@@ -324,12 +367,12 @@ bool CSheetExtended::ValidSheetData()
 
 bool CSheetExtended::SequenceHasAlphaData( int nSequenceIndex )
 {
-	return !(m_pSheetData->m_SheetInfo[nSequenceIndex].m_SeqFlags & SEQ_FLAG_NO_ALPHA);
+	return !(GetSheetInfo( m_pSheetData, nSequenceIndex ).m_SeqFlags & SEQ_FLAG_NO_ALPHA);
 }
 
 bool CSheetExtended::SequenceHasColorData( int nSequenceIndex )
 {
-	return !(m_pSheetData->m_SheetInfo[nSequenceIndex].m_SeqFlags & SEQ_FLAG_NO_COLOR);
+	return !(GetSheetInfo( m_pSheetData, nSequenceIndex ).m_SeqFlags & SEQ_FLAG_NO_COLOR);
 }
 
 inline void TexCoords0( CMeshBuilder& meshBuilder, int nChannel, const SequenceSampleTextureCoords_t* pSample )

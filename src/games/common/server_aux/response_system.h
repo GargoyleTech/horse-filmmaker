@@ -131,11 +131,9 @@ namespace ResponseRules
 
 			const char *p = m_ScriptStack[ 0 ].currenttoken;
 
+			// The end of the script was reached
 			if ( !p )
-			{
-				Error( "AI_ResponseSystem:  Unxpected TokenWaiting() with NULL buffer in %s", (char * ) m_ScriptStack[ 0 ].name );
 				return false;
-			}
 
 
 			while ( *p && *p!='\n')

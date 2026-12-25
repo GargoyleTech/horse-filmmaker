@@ -27,7 +27,6 @@
 #include "vertexshaderdx8.h"
 #include "recording.h"
 #include "vstdlib/ikeyvaluessystem.h"
-#include "winutils.h"
 #include "tier0/vprof_telemetry.h"
 
 #if defined ( DX_TO_GL_ABSTRACTION )
@@ -782,7 +781,8 @@ bool CShaderDeviceMgrDx8::ComputeCapsFromD3D( HardwareCaps_t *pCaps, int nAdapte
 	}
 	else
 	{
-		if ( pCaps->m_SupportsShaderModel_3_0 )
+		// Some shaders use their 3.0 version, with its registers past 32, even where m_SupportsShaderModel_3_0 was turned off above
+		if ( pCaps->m_SupportsShaderModel_3_0 || ( caps.PixelShaderVersion & 0xffff ) >= 0x0300 )
 		{
 			pCaps->m_NumPixelShaderConstants = 224;
 		}

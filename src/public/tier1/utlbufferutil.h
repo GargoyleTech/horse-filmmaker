@@ -165,6 +165,11 @@ bool Unserialize( CUtlBuffer &buf, CUtlVector<T> &dest )
 	if ( !buf.IsText() )
 	{
 		int nCount = buf.GetInt();
+
+		// Every item takes up at least one byte
+		if ( nCount < 0 || nCount > buf.GetBytesRemaining() )
+			return false;
+
 		if ( nCount )
 		{
 			dest.EnsureCapacity( nCount );

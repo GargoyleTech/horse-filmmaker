@@ -144,7 +144,7 @@ public:
 			pLeaf->dispCount++;
 		}
 		// point each leaf at the start of it's output range in the output array
-		unsigned short firstDispIndex = 0;
+		int firstDispIndex = 0;
 		for ( int i = 0; i < m_pBSPData->numleafs; i++ )
 		{
 			cleaf_t *pLeaf = &m_pBSPData->map_leafs[i];
@@ -178,7 +178,7 @@ private:
 	// this is the first entry into dispList for each displacement
 	CUtlVector<int> m_firstIndex;
 	// this is the # of leaf entries for each displacement
-	CUtlVector<unsigned short> m_leafCount;
+	CUtlVector<int> m_leafCount;
 };
 
 //-----------------------------------------------------------------------------
@@ -255,16 +255,21 @@ public:
 		int index = (int)userData;
 		pList->triangleCount = g_pDispCollTrees[index].AABBTree_GetTrisInSphere( center, radius, pList->triangleIndices, ARRAYSIZE(pList->triangleIndices) );
 	}
-	void LevelInit( dphysdisp_t *pLump, int lumpSize )
+	// Returns false if the map has no usable hull data
+	bool LevelInit( dphysdisp_t *pLump, int lumpSize )
 	{
+		m_pDispHullData = NULL;
 		if ( !pLump )
+			return false;
+
+		int headerSize = sizeof(dphysdisp_t) + g_DispCollTreeCount * sizeof(unsigned short);
+		if ( headerSize > lumpSize || pLump->numDisplacements != g_DispCollTreeCount )
 		{
-			m_pDispHullData = NULL;
-			return;
+			Warning( "Ignoring displacement hulls in map, they don't match its displacements\n" );
+			return false;
 		}
 		int totalHullData = 0;
 		m_dispHullOffset.SetCount(g_DispCollTreeCount);
-		Assert(pLump->numDisplacements==g_DispCollTreeCount);
 		// count the size of the lump
 		unsigned short *pDataSize = (unsigned short *)(pLump+1);
 		for ( int i = 0; i < pLump->numDisplacements; i++ )
@@ -277,6 +282,11 @@ public:
 			m_dispHullOffset[i] = totalHullData;
 			totalHullData += pDataSize[i];
 		}
+		if ( totalHullData > lumpSize - headerSize )
+		{
+			Warning( "Ignoring displacement hulls in map, the data is cut off\n" );
+			return false;
+		}
 		m_pDispHullData = new byte[totalHullData];
 		byte *pData = (byte *)(pDataSize + pLump->numDisplacements);
 		memcpy( m_pDispHullData, pData, totalHullData );
@@ -284,6 +294,7 @@ public:
 		int offset = pData - ((byte *)pLump);
 		Assert( offset + totalHullData == lumpSize );
 #endif
+		return true;
 	}
 	void LevelShutdown()
 	{
@@ -318,7 +329,7 @@ int CM_SurfacepropsForDisp( int index )
 
 void CM_CreateDispPhysCollide( dphysdisp_t *pDispLump, int dispLumpSize )
 {
-	g_VirtualTerrain.LevelInit(pDispLump, dispLumpSize);
+	bool bHasHullData = g_VirtualTerrain.LevelInit(pDispLump, dispLumpSize);
 	g_TerrainList.SetCount( g_DispCollTreeCount );
 	for ( int i = 0; i < g_DispCollTreeCount; i++ )
 	{
@@ -332,7 +343,7 @@ void CM_CreateDispPhysCollide( dphysdisp_t *pDispLump, int dispLumpSize )
 		virtualmeshparams_t params;
 		params.pMeshEventHandler = &g_VirtualTerrain;
 		params.userData = (void *)i;
-		params.buildOuterHull = dispLumpSize > 0 ? false : true;
+		params.buildOuterHull = !bHasHullData;
 
 		g_TerrainList[i] = physcollision->CreateVirtualMesh( params );
 	}

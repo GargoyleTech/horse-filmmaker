@@ -1,5 +1,4 @@
-// CQMotionEditorView, Resample Logs (0x17f7e0 / 0x181020).
-// Work on an unregistered copy with the same native evaluator and defaults.
+// Resample Logs on an unregistered copy using the native evaluator.
 namespace QtMotionResampling {
 static const int maxSamples=2500000;
 // Timeline cleanup can also resample discrete, color, matrix and time logs.
@@ -15,10 +14,8 @@ static bool validGridValue(const VMatrix &v){
     return true;
 }
 
-// movieobjects_float_resample.asm and the corresponding vector/quaternion
-// routines. The grid is in seconds and aligned to movie zero. Snap each
-// sample independently to native ticks and clamp the two ends to the
-// requested range. Preserve raw values and interpolation words outside it.
+// Grid is in seconds from movie zero; snap samples to native ticks, clamp to
+// requested range, and preserve raw values/curve words outside it.
 template<class T> static bool resample(CDmeTypedLogLayer<T> *work,double interval,double offset,
         bool force,DmeTime_t begin,DmeTime_t end,int *first,int *last){
     if(first)*first=0;
@@ -155,8 +152,7 @@ template<class T> static bool run(const QtLog &log,CDmeLog *owner,CDmeLogLayer *
 }
 }
 
-// Both retail menu actions operate independently of the green selection.
-// This editor exposes the editable top layer and leaves lower takes intact.
+// Operates independently of the time selection; edits only top layer.
 bool QtMotionResample(const QtLog &log,int width,int option,const int *localEdges,const int *localMarks,
         int count,void *ctx,void (*send)(void*,const PoseKey&)){
     (void)localEdges;

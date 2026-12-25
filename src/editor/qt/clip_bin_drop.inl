@@ -19,11 +19,8 @@ public:
             bool fresh=!refs.isEmpty();
             for(const auto &c:s.clips)if(!c.lane && refs.contains(c.id)){fresh=false;break;}
             if(fresh){
-                // CDragMoveFilmClipsOperation 0x194420 for clips not yet on
-                // the film track: a drop over a shot inserts after it, a
-                // drop in a gap goes before the next shot, else at the end.
-                // Over several overlapping shots it goes before the first
-                // of them (clipsAfter[0] in dragmovefilm.cpp).
+                // Unplaced drop: after a hit shot, before next shot in a gap,
+                // before the first overlapping shot, or at the end.
                 const double t=frameAtPixel(pos.x());
                 int hit=-1,hits=0,next=-1,last=-1;
                 for(int i=0;i<s.clips.size();++i){
@@ -41,10 +38,7 @@ public:
                     d.frame=after?c.end:c.begin;
                 }
             }
-            // The earlier clip editor snaps a film drop to the nearest
-            // side of a shot, including when the pointer is over a gap.
-            // Reordering placed shots keeps this (retail starts an
-            // interactive drag move instead).
+            // Reordering placed shots snaps to the nearest side of a shot.
             double best=std::numeric_limits<double>::max();
             for(int i=0;i<s.clips.size() && !fresh;++i){
                 const auto &c=s.clips[i];if(c.lane)continue;

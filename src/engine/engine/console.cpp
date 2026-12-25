@@ -138,6 +138,8 @@ private:
 	};
 
 	CUtlVector< CNotifyText >	m_NotifyText;
+	// Any thread that prints adds to m_NotifyText. Don't draw or print while holding this.
+	CThreadFastMutex			m_NotifyTextMutex;
 
 	enum
 	{
@@ -692,7 +694,7 @@ void Con_ColorPrint( const Color& clr, char const *msg )
 				if ( pszText && ( *pszText != '\0' ) && ( Q_stristr( msg, pszText ) == NULL ))
 				{
 					Color mycolor(200, 200, 200, 150 );
-					g_pCVar->ConsoleColorPrintf( mycolor, msg );
+					g_pCVar->ConsoleColorPrintf( mycolor, "%s", msg );
 					return;
 				}
 				break;
@@ -959,7 +961,7 @@ void Con_NPrintf( int idx, const char *fmt, ... )
 	}
 	else
 	{
-		Con_Printf( outtext );
+		Con_Printf( "%s", outtext );
 	}
 }
 
@@ -983,7 +985,7 @@ void Con_NXPrintf( const struct con_nprint_s *info, const char *fmt, ... )
 	else
 	{
 		// xbox doesn't use notify printing
-		Con_Printf( outtext );
+		Con_Printf( "%s", outtext );
 		// enforce a terminal CR, which PC callers don't specify
 		// ensure vxconsole ouptut is formatted as expected (more often than not)
 		Con_Printf( "\n" );
@@ -1100,6 +1102,11 @@ void CConPanel::AddToNotify( const Color& clr, char const *msg )
 	if ( !msg[0] )
 		return;
 
+	wchar_t unicode[ 1024 ];
+	g_pVGuiLocalize->ConvertANSIToUnicode( msg, unicode, sizeof( unicode ) );
+
+	AUTO_LOCK( m_NotifyTextMutex );
+
 	CNotifyText *current = NULL;
 
 	int slot = m_NotifyText.Count() - 1;
@@ -1118,9 +1125,6 @@ void CConPanel::AddToNotify( const Color& clr, char const *msg )
 	}
 
 	Assert( current );
-
-	wchar_t unicode[ 1024 ];
-	g_pVGuiLocalize->ConvertANSIToUnicode( msg, unicode, sizeof( unicode ) );
 
 	wchar_t const *p = unicode;
 	while ( *p )
@@ -1165,6 +1169,7 @@ void CConPanel::AddToNotify( const Color& clr, char const *msg )
 //-----------------------------------------------------------------------------
 void CConPanel::ClearNofify()
 {
+	AUTO_LOCK( m_NotifyTextMutex );
 	m_NotifyText.RemoveAll();
 }
 
@@ -1223,6 +1228,8 @@ bool CConPanel::ShouldDraw()
 	// and if the launcher isn't active
 	if ( !Con_IsVisible() )
 	{
+		AUTO_LOCK( m_NotifyTextMutex );
+
 		int i;
 		int c = m_NotifyText.Count();
 		for ( i = c - 1; i >= 0; i-- )
@@ -1286,14 +1293,20 @@ void CConPanel::DrawNotify( void )
 
 	Color clr;
 
-	int c = m_NotifyText.Count();
-	for ( int i = 0; i < c; i++ )
+	for ( int i = 0; ; i++ )
 	{
-		CNotifyText *notify = &m_NotifyText[ i ];
+		// Copy the entry so nothing is drawn under the lock
+		CNotifyText notify;
+		{
+			AUTO_LOCK( m_NotifyTextMutex );
+			if ( i >= m_NotifyText.Count() )
+				break;
+			notify = m_NotifyText[ i ];
+		}
 
-		float timeleft = notify->liferemaining;
+		float timeleft = notify.liferemaining;
 	
-		clr = notify->clr;
+		clr = notify.clr;
 
 		if ( timeleft < .5f )
 		{
@@ -1311,7 +1324,7 @@ void CConPanel::DrawNotify( void )
 			clr[3] = 255;
 		}
 
-		DrawColoredText( m_hFontFixed, x, y, clr[0], clr[1], clr[2], clr[3], notify->text );
+		DrawColoredText( m_hFontFixed, x, y, clr[0], clr[1], clr[2], clr[3], notify.text );
 
 		if ( IsX360() )
 		{
@@ -1476,7 +1489,7 @@ void CConPanel::PaintBackground()
 		g_pVGuiLocalize->ConvertANSIToUnicode( ver, unicode, sizeof( unicode ) );
 
 		int x = wide - DrawTextLen( m_hFont, unicode ) - 2;
-		DrawText( m_hFont, x, lineHeight, unicode );
+		DrawColoredText( m_hFont, x, lineHeight, 255, 255, 255, 255, unicode );
 	}
 }
 

@@ -122,19 +122,13 @@ static const Clip *speechShot(){
     for(auto &c:s.clips)if(!c.lane && c.id==id)return &c;
     return nullptr;
 }
-// The retail extractor accumulates each phoneme's displacement from the
-// control default. A fixed-width sample looks forward into the recording.
-// CQExtractPhonemesDialog::OnReapply reuses the "results" stored on each game
-// sound. Keep the last applied timing per sound for this editor session.
-// It is a fallback for clips whose settings could not be saved.
+// Keep last applied phoneme timing per sound as a Reapply fallback when settings cannot be saved.
 static QHash<QString,Phones> speechResults;
 // Per clip id: the newest timing whose settings were not saved. It wins over
 // the older stored results until a later extraction of that clip is saved.
 static QHash<QString,Phones> speechUnsaved;
-// CDmeGameSound::FindOrAddPhonemeExtractionSettings (dmesound.cpp:83-95):
-// a "PhonemeExtractionSettings" DmElement holding the transcript "text",
-// "duration" and "results", an array of elements named by phoneme with
-// "start" and "end" in seconds of the sound (extractphonemes_extract.cpp).
+// PhonemeExtractionSettings element: "text", "duration", and "results"
+// (phoneme elements with "start"/"end" in sound seconds).
 struct StoredExtraction {
     bool found=false;
     QString text;

@@ -1,7 +1,5 @@
-    // Match stock OnDelete (0x101347d0). Ignore descendants of selected
-    // rows, including cells under a selected paged array header.
-    // nothingToDo is set when every row was an empty reference (no
-    // protected row): stock stays silent then.
+    // Ignore descendants of selected rows; stay silent when nothingToDo
+    // (every row was an empty reference with no protected row).
     bool elementDeleteSelection(QTreeWidgetItem *clicked,QVector<SessionFile::DeleteField> &requests,bool *nothingToDo=nullptr){
         if(nothingToDo)*nothingToDo=false;
         auto rows=elements->selectedItems();

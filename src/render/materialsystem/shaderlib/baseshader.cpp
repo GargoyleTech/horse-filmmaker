@@ -248,6 +248,14 @@ void CBaseShader::Draw( bool bMakeActualDrawCall )
 
 	if ( IsSnapshotting() )
 	{
+		if ( s_nPassCount >= MAX_RENDER_PASSES )
+		{
+			Warning( "Material \"%s\" has more than %d passes, the rest are not drawn\n",
+				s_ppParams[FLAGS]->GetOwningMaterial()->GetName(), MAX_RENDER_PASSES );
+			++s_nPassCount;
+			return;
+		}
+
 		// Turn off transparency if we're asked to....
 		if (g_pConfig->bNoTransparency && 
 			((s_ppParams[FLAGS]->GetIntValue() & MATERIAL_VAR_NO_DEBUG_OVERRIDE) == 0))
@@ -274,7 +282,7 @@ void CBaseShader::Draw( bool bMakeActualDrawCall )
 	}
 	else
 	{
-		CPerInstanceContextData *pInstanceData = s_pInstanceDataPtr[s_nPassCount];
+		CPerInstanceContextData *pInstanceData = ( s_nPassCount < MAX_RENDER_PASSES ) ? s_pInstanceDataPtr[s_nPassCount] : NULL;
 		if ( pInstanceData && pInstanceData->m_nColor2Count )
 		{
 			// The buffer is executed inside DrawSnapshot, after the material proxies
@@ -327,7 +335,7 @@ void CBaseShader::PI_EndCommandBuffer()
 	s_bBuildingInstanceCommandBuffer = false;
 	s_InstanceCommandBuffer.End();
 	int nSize = s_InstanceCommandBuffer.Size();
-	if ( nSize > 0 )
+	if ( nSize > 0 && s_nPassCount < MAX_RENDER_PASSES )
 	{
 		CPerInstanceContextData *pContextData = s_pInstanceDataPtr[ s_nPassCount ];
 		if ( !pContextData )
@@ -348,10 +356,7 @@ void CBaseShader::PI_EndCommandBuffer()
 		}
 		memcpy( pBuf, s_InstanceCommandBuffer.Base(), nSize );
 
-		// Paint and team tint (TF's ItemTintColor and SelectFirstIfNonZero proxies)
-		// write $color2 per draw, but the commands above captured the value it had
-		// when the snapshot was taken. Materials that declare $colortint_base get it
-		// refreshed at each draw.
+		// Refresh $color2 per draw for materials declaring $colortint_base (ItemTintColor / team tint proxies).
 		bool bTinted = false;
 		s_ppParams[FLAGS]->GetOwningMaterial()->FindVar( "$colortint_base", &bTinted, false );
 		pContextData->m_nColor2Count = bTinted ? s_nColor2Count : 0;

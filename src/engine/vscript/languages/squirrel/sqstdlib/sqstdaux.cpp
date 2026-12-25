@@ -26,7 +26,10 @@ void sqstd_printcallstack(HSQUIRRELVM v)
 			if(si.funcname)fn=si.funcname;
 			if(si.source)src=si.source;
 			pf(v,_SC("*FUNCTION [%s()] %s line [%d]\n"),fn,src,si.line);
-			level++;
+			if(++level > 50) {
+				pf(v,_SC("...\n"));
+				break;
+			}
 		}
 		level=0;
 		pf(v,_SC("\nLOCALS\n"));

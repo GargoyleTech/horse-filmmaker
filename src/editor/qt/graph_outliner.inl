@@ -1,10 +1,5 @@
-// Graph editor curve list (retail CGraphEditorOutliner / CGEOutliner2): one
-// top-level row per control currently being edited. Scalar controls are a
-// single row; a transform is a group of position/rotation axis rows. Row
-// colors match the graph's row colors. Clicking rows drives the graph's
-// active curves (retail SetActiveChannels) and the focused curve, and the
-// graph's active curves are marked back into the tree (retail
-// UpdateSelectionFromActiveCurves).
+// Graph editor curve list: one row per active control (transform axes grouped under it).
+// Row selection and the graph's active/focused curves stay synced both ways.
 GraphCurveTree *graphOutliner=nullptr;
 bool graphOutlinerVisible=false;
 bool graphOutlinerSyncing=false;
@@ -30,9 +25,7 @@ void resumeGraphView(){
         focusRestoredGraphRow();
     }
     const auto rows=t.graphActiveRows();
-    // The time view is shared with the clip editor (CQTimeHelper): use its
-    // own bounds, never the old per-movie clamps, so fit margins and views
-    // past a movie end survive.
+    // Use CQTimeHelper's own bounds (not movie clamps) so fit margins and views past movie end survive.
     t.span=t.boundSpan(v.span);
     t.left=t.boundLeft(v.left,t.span);
     if(rows==v.rows && t.normalizeGraph==v.normalized){t.low=v.low;t.high=v.high;}
@@ -209,9 +202,7 @@ void syncGraphOutlinerSelection(){
 }
 void refreshGraphOutliner(){
     if(!graphOutliner || timeline->mode!=2)return;
-    // A seek can cross an animation clip boundary, changing the active
-    // position or orientation driver without changing the control bank.
-    // Otherwise retain the existing Qt selection anchor and scroll state.
+    // Preserve selection anchor/scroll unless a clip boundary switched the active driver.
     QStringList drivers;
     for(auto i=selectedParts.cbegin();i!=selectedParts.cend();++i){
         auto t=transforms.constFind(i.key());
@@ -346,15 +337,13 @@ void refreshGraphOutliner(){
     graphOutliner->setUpdatesEnabled(true);
     graphOutliner->verticalScrollBar()->setValue(scroll);
 }
-// Retail UpdateTreeSelection: the tree selection drives the graph's active
-// curves; the last-clicked row becomes the focused curve.
+// Tree selection drives active curves; last-clicked row becomes the focused curve.
 void graphOutlinerPicked(){
     if(!graphOutliner || graphOutlinerSyncing || timeline->mode!=2)return;
     graphOutlinerSyncing=true;
     QSet<QTreeWidgetItem*> items;
     for(auto it:graphOutliner->selectedItems()){
-        // Selecting a control selects its listed channels (retail
-        // SelectItemOrParent).
+        // Selecting a control selects its listed channels.
         if(it->isDisabled())continue;
         if(it->childCount()>0){
             for(int n=0;n<it->childCount();++n)if(!it->child(n)->isDisabled())items<<it->child(n);
@@ -411,10 +400,8 @@ void graphOutlinerPicked(){
     for(auto b:graphShapes)b->setEnabled(timeline->curve!=nullptr);
     stripControls->showAxis=graphFilter.axis>=0;stripControls->arrange();
 }
-// Retail Qt 0xd73a0: a fixed 200 px outliner between the upper and lower
-// time strips, which run the full width (0xd74d0); the view's time mapping
-// starts at its right edge, or at 0 when hidden. The tree stays a sibling
-// overlay of the timeline so its keys never propagate into the graph.
+// Fixed 200 px outliner between the full-width time strips; kept as a sibling overlay
+// so its key events do not propagate into the graph.
 void placeGraphOutliner(){
     if(!graphOutliner || !timeline)return;
     const int outlinerWidth=200;
@@ -507,9 +494,7 @@ void refreshOutlinerCaption(){
     }
     curveName->setText(text);curveName->setToolTip(text);
 }
-// AnimSetAttributeSliderPanel 1196-1232: in Graph mode a preset drag over
-// selected keys blends those keys ("Blend Keys") instead of keying the head.
-// Resolve the same targets PresetBlend::begin uses. False keeps the head path.
+// In Graph mode, a preset drag over selected keys blends them ("Blend Keys") instead of keying the head.
 bool beginGraphKeyBlend(const FacePose &pose){
     timeline->endKeyBlend();
     if(timeline->mode!=2 || !timeline->hasGraphSelection())return false;

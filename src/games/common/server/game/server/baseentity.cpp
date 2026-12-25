@@ -2531,6 +2531,28 @@ void CBaseEntity::UpdateOnRemove( void )
 {
 	g_bReceivedChainedUpdateOnRemove = true;
 
+	// Players outlive the vehicle they sit in and everything else they are attached to
+	if ( !gEntList.IsClearingEntities() )
+	{
+		// During the exit animation the player is no child of the vehicle any more
+		IServerVehicle *pVehicle = GetServerVehicle();
+		CBasePlayer *pDriver = pVehicle ? ToBasePlayer( pVehicle->GetPassenger() ) : NULL;
+		if ( pDriver )
+		{
+			pDriver->LeaveVehicle();
+		}
+
+		CUtlVector<CBaseEntity *> childrenList;
+		GetAllChildren( this, childrenList );
+		for ( int i = 0; i < childrenList.Count(); i++ )
+		{
+			if ( childrenList[i]->IsPlayer() )
+			{
+				childrenList[i]->SetParent( NULL );
+			}
+		}
+	}
+
 	// Virtual call to shut down any looping sounds.
 	StopLoopingSounds();
 
@@ -3641,10 +3663,10 @@ int CBaseEntity::ShouldToggle( USE_TYPE useType, int currentState )
 // will keep a pointer to it after this call.
 CBaseEntity *CBaseEntity::Create( const char *szName, const Vector &vecOrigin, const QAngle &vecAngles, CBaseEntity *pOwner )
 {
-	CBaseEntity *pEntity = CreateNoSpawn( szName, vecOrigin, vecAngles, pOwner );
+	EHANDLE hEntity = CreateNoSpawn( szName, vecOrigin, vecAngles, pOwner );
 
-	DispatchSpawn( pEntity );
-	return pEntity;
+	DispatchSpawn( hEntity );
+	return hEntity;		// it can have been deleted
 }
 
 
@@ -3711,6 +3733,9 @@ int CBaseEntity::Restore( IRestore &restore )
 
 	// loops through the data description list, restoring each data desc block in order
 	int status = RestoreDataDescBlock( restore, GetDataDescMap() );
+
+	// SFM: a level change looks up the landmark by name before OnRestore() runs.
+	gEntList.UpdateName( this );
 
 	// ---------------------------------------------------------------
 	// HACKHACK: We don't know the space of these vectors until now
@@ -4590,7 +4615,7 @@ void CBaseEntity::InputUse( inputdata_t &inputdata )
 	IGameEvent *event = gameeventmanager->CreateEvent( "player_use" );
 	if ( event )
 	{
-		event->SetInt( "userid", inputdata.pActivator->IsPlayer() ? static_cast< CBasePlayer* >( inputdata.pActivator )->GetUserID() : 0 );
+		event->SetInt( "userid", ( inputdata.pActivator && inputdata.pActivator->IsPlayer() ) ? static_cast< CBasePlayer* >( inputdata.pActivator )->GetUserID() : 0 );
 		event->SetInt( "entity", entindex() );
 
 		gameeventmanager->FireEvent( event );
@@ -4692,7 +4717,8 @@ void CBaseEntity::InputKillHierarchy( inputdata_t &inputdata )
 	for ( pChild = FirstMoveChild(); pChild; pChild = pNext )
 	{
 		pNext = pChild->NextMovePeer();
-		pChild->InputKillHierarchy( inputdata );
+		if ( !pChild->IsPlayer() )	// UpdateOnRemove detaches players
+			pChild->InputKillHierarchy( inputdata );
 	}
 
 	// tell owner ( if any ) that we're dead. This is mostly for NPCMaker functionality.
@@ -5997,7 +6023,7 @@ void DumpEntity( CBaseEntity *ent )
 						// don't print out empty keys
 						if ( buf[0] )
 						{
-					Msg( UTIL_VarArgs("  %s: %s\n", dmap->dataDesc[i].externalName, buf) );
+					Msg( "  %s: %s\n", dmap->dataDesc[i].externalName, buf );
 						}
 					}
 				}
@@ -8431,11 +8457,9 @@ void CBaseEntity::RunVScripts()
 		}
 	}
 
-	char szScriptsList[255];
-	Q_strcpy( szScriptsList, STRING(m_iszVScripts) );
 	CUtlStringList szScripts;
 
-	V_SplitString( szScriptsList, " ", szScripts);
+	V_SplitString( STRING(m_iszVScripts), " ", szScripts);
 
 	for( int i = 0 ; i < szScripts.Count() ; i++ )
 	{

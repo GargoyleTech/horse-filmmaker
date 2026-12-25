@@ -9,6 +9,7 @@
 
 #include "cpp_shader_constant_register_map.h"
 #include "basevsshader.h"
+#include "phong_dx9_helper.h"
 #include "mathlib/vmatrix.h"
 #include "mathlib/bumpvects.h"
 #include "convar.h"
@@ -834,6 +835,7 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 		}
 		if( bDetail )
 		{
+			ClampDetailBlendModeAndWarn( nDetailBlendMode, 0, 11 );
 			pShaderShadow->EnableTexture( SHADER_SAMPLER8, true );				// detail sampler
 			pShaderShadow->EnableSRGBRead( SHADER_SAMPLER8, IsSRGBDetailTexture( nDetailBlendMode ) );
 		}

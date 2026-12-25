@@ -58,7 +58,6 @@ game/server/ai_speech.cpp
 game/server/ai_speechqueue.cpp
 game/server/ai_expresserfollowup.cpp
 game/server/ai_speechfilter.cpp
-game/server/ai_speechconcept.cpp
 game/server/ai_squad.cpp
 game/server/ai_squadslot.cpp
 game/server/ai_tacticalservices.cpp
@@ -82,7 +81,6 @@ game/server/baseviewmodel.cpp
 game/shared/baseviewmodel_shared.cpp
 game/shared/beam_shared.cpp
 game/server/beamspotlight.cpp
-game/server/bitstring.cpp
 public/tools/bonelist.cpp
 game/server/buttons.cpp
 game/server/cbase.cpp
@@ -262,7 +260,6 @@ game/server/ragdoll_manager.cpp
 game/shared/ragdoll_shared.cpp
 game/server/ragdollboogie.cpp
 game/server/recipientfilter.cpp
-game/server/replaydirector.cpp
 game/server/rope.cpp
 game/shared/rope_helpers.cpp
 game/shared/saverestore.cpp
@@ -297,7 +294,6 @@ game/server/tanktrain.cpp
 game/server/team.cpp
 game/shared/teamplay_gamerules.cpp
 game/server/templateentities.cpp
-game/server/tempmonster.cpp
 game/server/tesla.cpp
 game/shared/test_ehandle.cpp
 game/server/test_proxytoggle.cpp
@@ -488,7 +484,6 @@ game/server/tf/tf_projectile_rocket.cpp
 game/server/tf/serverbenchmark_tf.cpp
 game/shared/tf/tf_shareddefs.cpp
 game/server/tf/tf_team.cpp
-game/server/tf/tf_turret.cpp
 game/server/tf/tf_pushentity.cpp
 game/shared/tf/tf_usermessages.cpp
 game/shared/tf/tf_viewmodel.cpp

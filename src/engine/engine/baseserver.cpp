@@ -879,7 +879,7 @@ bool CBaseServer::GetPlayerInfo( int nClientIndex, player_info_t *pinfo )
 	if ( !pinfo )
 		return false;
 
-	if ( nClientIndex < 0 || nClientIndex >= GetUserInfoTable()->GetNumStrings() )
+	if ( !GetUserInfoTable() || nClientIndex < 0 || nClientIndex >= GetUserInfoTable()->GetNumStrings() )
 	{
 		Q_memset( pinfo, 0, sizeof( player_info_t ) );
 		return false;
@@ -906,6 +906,10 @@ bool CBaseServer::GetPlayerInfo( int nClientIndex, player_info_t *pinfo )
 
 void CBaseServer::UserInfoChanged( int nClientIndex )
 {
+	// A level change that failed to load leaves clients connected to a server without string tables
+	if ( !m_pUserInfoTable )
+		return;
+
 	player_info_t pi;
 
 	bool oldlock = networkStringTableContainerServer->Lock( false );
@@ -1679,7 +1683,7 @@ float CBaseServer::GetFinalTickTime() const
 
 void CBaseServer::DisconnectClient(IClient *client, const char *reason )
 {
-	client->Disconnect( reason );
+	client->Disconnect( "%s", reason );
 }
 
 void CBaseServer::Clear( void )

@@ -3,17 +3,17 @@
 #include "ase_fx_media.inl"
 namespace AseFx {
 struct Entry {const char *model,*sound,*shell,*flash;};
-// 0x298b40 reads the weapon scripts once, through the KeyValues parser with
-// escape sequences enabled, game_sounds_weapons.txt included (0x298ca5).
-// This subset covers quoted and bare strings, braces, // comments and
-// [$PLATFORM] conditionals.
+// Reads weapon scripts once (KeyValues subset: quoted/bare strings, braces,
+// // comments, [$PLATFORM] conditionals), including game_sounds_weapons.txt.
 struct Kv {QByteArray name,value;std::vector<Kv> children;bool block=false;};
 struct KvToken {QByteArray text;char brace;};
 static QVector<KvToken> kvTokens(const QByteArray &d){
     QVector<KvToken> out;
+    // One test for skipping and ending a token, or a byte could do neither.
+    auto space=[](char c){return c==' ' || c=='\t' || c=='\r' || c=='\n' || c=='\f' || c=='\v';};
     for(qsizetype i=0,n=d.size();i<n;){
         const char c=d[i];
-        if(c==' ' || c=='\t' || c=='\r' || c=='\n' || c=='\f' || c=='\v'){++i;continue;}
+        if(space(c)){++i;continue;}
         if(c=='/' && i+1<n && d[i+1]=='/'){while(i<n && d[i]!='\n')++i;continue;}
         if(c=='{' || c=='}'){out.append(KvToken{QByteArray(),c});++i;continue;}
         QByteArray text;
@@ -34,7 +34,7 @@ static QVector<KvToken> kvTokens(const QByteArray &d){
             if(const qsizetype end=text.indexOf('\0');end>=0)text.truncate(end);
         }else{
             const qsizetype start=i;
-            while(i<n && !QChar::isSpace(uchar(d[i])) && d[i]!='{' && d[i]!='}' && d[i]!='"')++i;
+            while(i<n && !space(d[i]) && d[i]!='{' && d[i]!='}' && d[i]!='"')++i;
             text=d.mid(start,i-start);
             if(text.startsWith('[') && text.endsWith(']'))continue;
         }

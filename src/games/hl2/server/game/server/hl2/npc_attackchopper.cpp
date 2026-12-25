@@ -4443,6 +4443,9 @@ void CNPC_AttackHelicopter::ShutdownGunDuringBullrush( )
 //-----------------------------------------------------------------------------
 bool CNPC_AttackHelicopter::ShouldBombIdlePlayer( void )
 {
+	if ( GetEnemy() == NULL )
+		return false;
+
 	// Must be settled over a position and not moving too quickly to do this
 	if ( GetAbsVelocity().LengthSqr() > Square(HELICOPTER_MIN_IDLE_BOMBING_SPEED) )
 		return false;

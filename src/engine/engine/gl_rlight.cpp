@@ -8,6 +8,7 @@
 	   
 
 #include "render_pch.h"
+#include "csm_lightmap.h"
 #include "client.h"
 #include "bitmap/imageformat.h"
 #include "bitmap/tgawriter.h"
@@ -416,6 +417,9 @@ static void ComputeLightmapColor( SurfaceHandle_t surfID, int ds, int dt, bool b
 	{
 		offset *= ( NUM_BUMP_VECTS + 1 );
 	}
+
+	if ( g_CsmLightmaps.Interleaved() )
+		offset += smax * tmax;
 
 	pLightmap += dt * smax + ds;
 	int nMaxMaps = bUseLightStyles ? MAXLIGHTMAPS : 1; 

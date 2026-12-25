@@ -131,7 +131,11 @@ void CBaseCombatWeapon::Operator_FrameUpdate( CBaseCombatCharacter *pOperator )
 
 	CBasePlayer *pOwner = ToBasePlayer( GetOwner() );
 	if ( pOwner == NULL )
+	{
+		// SFM: an NPC has no view model; its shots are events of the weapon's own model.
+		DispatchAnimEvents( pOperator );
 		return;
+	}
 
 	CBaseViewModel *vm = pOwner->GetViewModel( m_nViewModelIndex );
 	if ( vm == NULL )
@@ -142,7 +146,7 @@ void CBaseCombatWeapon::Operator_FrameUpdate( CBaseCombatCharacter *pOperator )
 	// if they're the same, which is the preferred behavior in general.
 	CStudioHdr *w_hdr = GetModelPtr();
 	CStudioHdr *v_hdr = vm->GetModelPtr();
-	if ( w_hdr->GetRenderHdr() != v_hdr->GetRenderHdr() )
+	if ( w_hdr && v_hdr && w_hdr->GetRenderHdr() != v_hdr->GetRenderHdr() )
 	{
 		// Animation events are passed back to the weapon's owner/operator
 		DispatchAnimEvents( pOperator );

@@ -59,7 +59,6 @@ game/server/ai_speech.cpp
 game/server/ai_speechqueue.cpp
 game/server/ai_expresserfollowup.cpp
 game/server/ai_speechfilter.cpp
-game/server/ai_speechconcept.cpp
 game/server/ai_squad.cpp
 game/server/ai_squadslot.cpp
 game/server/ai_tacticalservices.cpp
@@ -89,7 +88,6 @@ game/server/baseviewmodel.cpp
 game/shared/baseviewmodel_shared.cpp
 game/shared/beam_shared.cpp
 game/server/beamspotlight.cpp
-game/server/bitstring.cpp
 game/server/bmodels.cpp
 public/tools/bonelist.cpp
 game/server/buttons.cpp
@@ -281,7 +279,6 @@ game/server/ragdoll_manager.cpp
 game/shared/ragdoll_shared.cpp
 game/server/ragdollboogie.cpp
 game/server/recipientfilter.cpp
-game/server/replaydirector.cpp
 game/server/rope.cpp
 game/shared/rope_helpers.cpp
 game/shared/saverestore.cpp
@@ -322,7 +319,6 @@ game/server/tanktrain.cpp
 game/server/team.cpp
 game/shared/teamplay_gamerules.cpp
 game/server/templateentities.cpp
-game/server/tempmonster.cpp
 game/server/tesla.cpp
 game/shared/test_ehandle.cpp
 game/server/test_proxytoggle.cpp
@@ -501,6 +497,8 @@ game/server/hl2/ai_allymanager.cpp
 game/server/episodic/ai_behavior_alyx_injured.cpp
 game/server/hl2/ai_behavior_holster.cpp
 game/server/hl2/ai_behavior_operator.cpp
+game/server/hl2/ai_behavior_police.cpp
+game/server/hl2/ai_goal_police.cpp
 game/server/ai_behavior_passenger.cpp
 game/server/episodic/ai_behavior_passenger_companion.cpp
 game/server/episodic/ai_behavior_passenger_zombie.cpp
@@ -549,17 +547,21 @@ game/server/hl2/npc_combinecamera.cpp
 game/server/hl2/npc_combinedropship.cpp
 game/server/hl2/npc_combinegunship.cpp
 game/server/hl2/npc_CombineS.cpp
+game/server/hl2/npc_cranedriver.cpp
 game/server/hl2/npc_crow.cpp
 game/server/hl2/npc_dog.cpp
 game/server/hl2/npc_eli.cpp
 game/server/hl2/npc_fastzombie.cpp
 game/server/hl2/npc_gman.cpp
 game/server/hl2/npc_Headcrab.cpp
+game/server/hl2/npc_ichthyosaur.cpp
 game/server/episodic/npc_hunter.cpp
 game/server/hl2/npc_kleiner.cpp
 game/server/hl2/npc_launcher.cpp
 game/server/episodic/npc_magnusson.cpp
 game/server/hl2/npc_Manhack.cpp
+game/server/hl2/npc_metropolice.cpp
+game/server/hl2/npc_monk.cpp
 game/server/hl2/npc_mossman.cpp
 game/server/hl2/npc_playercompanion.cpp
 game/server/hl2/npc_PoisonZombie.cpp
@@ -568,6 +570,7 @@ game/server/hl2/npc_Scanner.cpp
 game/server/hl2/npc_stalker.cpp
 game/server/hl2/npc_strider.cpp
 game/server/hl2/npc_turret_ceiling.cpp
+game/server/hl2/npc_turret_ground.cpp
 game/server/hl2/npc_vortigaunt_episodic.cpp
 game/server/hl2/npc_zombie.cpp
 game/server/hl2/npc_zombine.cpp
@@ -596,6 +599,7 @@ game/server/hl2/weapon_pistol.cpp
 game/server/hl2/weapon_rpg.cpp
 game/server/hl2/weapon_shotgun.cpp
 game/server/hl2/weapon_smg1.cpp
+game/server/hl2/weapon_stunstick.cpp
 game/server/episodic/weapon_striderbuster.cpp
 game/server/episodic/ep1_gamestats.cpp
 game/server/episodic/ep2_gamestats.cpp

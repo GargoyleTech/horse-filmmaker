@@ -209,13 +209,6 @@ void InitPhong_DX9( CBaseVSShader *pShader, IMaterialVar** params, VertexLitGene
 //-----------------------------------------------------------------------------
 // Draws the shader
 //-----------------------------------------------------------------------------
-class CPhong_DX9_Context : public CBasePerMaterialContextData
-{
-public:
-	CCommandBufferBuilder< CFixedCommandStorageBuffer< 800 > > m_SemiStaticCmdsOut;
-	ShaderAPITextureHandle_t m_hEnvmap;
-};
-
 struct PhongShaderInfo_t
 {
 	bool m_bHasBaseTexture;
@@ -256,7 +249,7 @@ static void ComputePhongShaderInfo( CBaseVSShader *pShader, IMaterialVar** param
 void DrawPhong_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDynamicAPI *pShaderAPI, IShaderShadow* pShaderShadow,
 	                         VertexLitGeneric_DX9_Vars_t &info, VertexCompressionType_t vertexCompression, CBasePerMaterialContextData **pContextDataPtr )
 {
-	CPhong_DX9_Context *pContextData = reinterpret_cast< CPhong_DX9_Context *> ( *pContextDataPtr );
+	CVertexLitGeneric_DX9_Context *pContextData = reinterpret_cast< CVertexLitGeneric_DX9_Context *> ( *pContextDataPtr );
 
 	bool bHasFlashlight = pShader->UsingFlashlight( params );
 	bool bHasFlashlightOnly = bHasFlashlight && !IsGameConsole();
@@ -486,7 +479,7 @@ void DrawPhong_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDynami
 		{
 			if ( !pContextData )								// make sure allocated
 			{
-				pContextData = new CPhong_DX9_Context;
+				pContextData = new CVertexLitGeneric_DX9_Context;
 				*pContextDataPtr = pContextData;
 			}
 			pContextData->m_hEnvmap = hEnvmap;

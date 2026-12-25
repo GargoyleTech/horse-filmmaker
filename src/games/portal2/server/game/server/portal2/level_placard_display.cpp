@@ -144,7 +144,10 @@ void CLevelPlacardDisplay::SetTransmit( CCheckTransmitInfo *pInfo, bool bAlways 
 	BaseClass::SetTransmit( pInfo, bAlways );
 
 	// Force our screen to be sent too.
-	m_hScreen->SetTransmit( pInfo, bAlways );
+	if ( m_hScreen )
+	{
+		m_hScreen->SetTransmit( pInfo, bAlways );
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -192,6 +195,9 @@ void CLevelPlacardDisplay::OnRestore( void )
 //-----------------------------------------------------------------------------
 void CLevelPlacardDisplay::ScreenVisible( bool bVisible )
 {
+	if ( !m_hScreen )
+		return;
+
 	// Set its active state
 	m_hScreen->SetActive( bVisible );
 
@@ -252,7 +258,7 @@ void CLevelPlacardDisplay::InputEnable( inputdata_t &inputdata )
 //-----------------------------------------------------------------------------
 void CLevelPlacardDisplay::InputSetDisplayText( inputdata_t &inputdata )
 {
-	Q_strcpy( m_szDisplayText.GetForModify(), inputdata.value.String() );
+	Q_strncpy( m_szDisplayText.GetForModify(), inputdata.value.String(), 128 );
 }
 
 //-----------------------------------------------------------------------------
@@ -324,7 +330,7 @@ void CLevelPlacardDisplay::RestoreControlPanels( void )
 
 		CVGuiScreen *pScreen = (CVGuiScreen *)gEntList.FindEntityByClassname( NULL, pScreenClassname );
 
-		while ( ( pScreen && pScreen->GetOwnerEntity() != this ) || Q_strcmp( pScreen->GetPanelName(), pScreenName ) != 0 )
+		while ( pScreen && ( pScreen->GetOwnerEntity() != this || Q_strcmp( pScreen->GetPanelName(), pScreenName ) != 0 ) )
 		{
 			pScreen = (CVGuiScreen *)gEntList.FindEntityByClassname( pScreen, pScreenClassname );
 		}

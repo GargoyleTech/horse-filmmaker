@@ -128,6 +128,7 @@ public:
 	// Data
 public:
 	int					m_nDataSize;		// bytes requested
+	int					m_nStartPos;		// file position requested
 	int					m_nReadSize;		// bytes actually read
 	void				*m_pvData;			// target buffer
 	void				*m_pAlloc;			// memory of buffer (base may not match)
@@ -177,6 +178,13 @@ struct WaveCache_t
 // count, not link order.
 class CWaveCache
 {
+	enum
+	{
+		// 2048 simultaneous sound handles in the cache
+		HANDLE_BITS = 11,
+		MAX_HANDLES = ( 1 << HANDLE_BITS ),
+	};
+
 public:
 	CWaveCache()
 	{
@@ -308,6 +316,18 @@ public:
 					// not enough memory
 					return INVALID_WAVECACHE_HANDLE;
 				}
+			}
+		}
+
+		if ( m_HandleTable.GetValidHandleCount() >= MAX_HANDLES )
+		{
+			// many small sounds can use up the handles long before the memory, drop the oldest one
+			Purge( 1 );
+
+			if ( m_HandleTable.GetValidHandleCount() >= MAX_HANDLES )
+			{
+				// every sound is locked
+				return INVALID_WAVECACHE_HANDLE;
 			}
 		}
 
@@ -531,8 +551,7 @@ private:
 
 	CThreadFastMutex m_WaveCacheMutex;
 
-	// 2048 simultaneous sound handles in the cache
-	CUtlHandleTable< WaveCache_t, 11 > m_HandleTable;
+	CUtlHandleTable< WaveCache_t, HANDLE_BITS > m_HandleTable;
 
 	CUtlLinkedList< WaveCacheHandle_t > m_UnlockedList;
 };
@@ -543,6 +562,7 @@ CWaveCache s_WaveCache;
 //-----------------------------------------------------------------------------
 CAsyncWaveData::CAsyncWaveData() :
 	m_nDataSize( 0 ),
+	m_nStartPos( 0 ),
 	m_nReadSize( 0 ),
 	m_pvData( 0 ),
 	m_pAlloc( 0 ),
@@ -1098,6 +1118,7 @@ void CAsyncWaveData::StartAsyncLoading( const asyncwaveparams_t& params )
 	m_bLoaded = false;
 	m_bMissing = false;
 	m_nDataSize = params.datasize;
+	m_nStartPos = params.seekpos;
 	m_start = (float)Plat_FloatTime();
 	m_arrival = 0;
 	m_nReadSize = 0;
@@ -1281,6 +1302,9 @@ private:
 	}
 	CUtlRBTree< CacheEntry_t, int >	m_CacheHandles;
 
+	// guards m_CacheHandles, the mixer can run on its own thread while the main thread prefetches
+	CThreadFastMutex		m_CacheHandlesMutex;
+
 	// these are buffers that were still in-flight at time of stream closure
 	// we track these until we can remove an outstanding lock
 	// some of these buffers are allowed to be reclaimed
@@ -1431,6 +1455,8 @@ WaveCacheHandle_t CAsyncWavDataCache::AsyncLoadCache( char const *filename, int 
 	search.name = fnh;
 	search.handle = 0;
 
+	AUTO_LOCK_FM( m_CacheHandlesMutex );
+
 	// find or create the handle
 	int idx = m_CacheHandles.Find( search );
 	if ( idx == m_CacheHandles.InvalidIndex() )
@@ -1442,8 +1468,16 @@ WaveCacheHandle_t CAsyncWavDataCache::AsyncLoadCache( char const *filename, int 
 	CacheEntry_t &entry = m_CacheHandles[idx];
 
 	// Try and pull it into cache
-	CAsyncWaveData *data = s_WaveCache.CacheGet( entry.handle );
-	if ( !data )
+	CAsyncWaveData *data = s_WaveCache.CacheLock( entry.handle );
+	bool bCached = data && data->m_nDataSize == datasize && data->m_nStartPos == startpos;
+	s_WaveCache.CacheUnlock( entry.handle );
+	if ( data && !bCached )
+	{
+		// The file was changed after it was loaded. Callers rely on a buffer of the size they ask for.
+		s_WaveCache.CacheRemove( entry.handle );
+	}
+
+	if ( !bCached )
 	{
 		// Try and reload it
 		asyncwaveparams_t	params;
@@ -1851,16 +1885,23 @@ bool CAsyncWavDataCache::CopyDataIntoMemory( char const *filename, int datasize,
 	search.name = fnh;
 	search.handle = 0;
 
-	// Now look it up, it should be in the system
-	int idx = m_CacheHandles.Find( search );
-	if ( idx == m_CacheHandles.InvalidIndex() )
+	WaveCacheHandle_t handle;
 	{
-		Assert( 0 );
-		return bret;
+		AUTO_LOCK_FM( m_CacheHandlesMutex );
+
+		// Now look it up, it should be in the system
+		int idx = m_CacheHandles.Find( search );
+		if ( idx == m_CacheHandles.InvalidIndex() )
+		{
+			Assert( 0 );
+			return bret;
+		}
+
+		handle = m_CacheHandles[ idx ].handle;
 	}
 
 	// Now see if the handle has been paged out...
-	return CopyDataIntoMemory( m_CacheHandles[ idx ].handle, filename, datasize, startpos, buffer, bufsize, copystartpos, bytestocopy, pbPostProcessed );
+	return CopyDataIntoMemory( handle, filename, datasize, startpos, buffer, bufsize, copystartpos, bytestocopy, pbPostProcessed );
 }
 
 
@@ -1892,6 +1933,8 @@ bool CAsyncWavDataCache::CopyDataIntoMemory( WaveCacheHandle_t& handle, char con
 		CacheEntry_t search;
 		search.name = fnh;
 		search.handle = 0;
+
+		AUTO_LOCK_FM( m_CacheHandlesMutex );
 
 		// Now look it up, it should be in the system
 		int idx = m_CacheHandles.Find( search );
@@ -2343,6 +2386,8 @@ bool CAsyncWavDataCache::GetDataPointer( WaveCacheHandle_t& handle, char const *
 		search.name = fnh;
 		search.handle = 0;
 
+		AUTO_LOCK_FM( m_CacheHandlesMutex );
+
 		int idx = m_CacheHandles.Find( search );
 		if ( idx == m_CacheHandles.InvalidIndex() )
 		{
@@ -2522,6 +2567,8 @@ void CAsyncWavDataCache::SpewMemoryUsage( MemoryUsageType level )
 
 	if ( IsPC() )
 	{
+		AUTO_LOCK_FM( m_CacheHandlesMutex );
+
 		if ( level != SPEW_BASIC )
 		{
 			for ( int i = m_CacheHandles.FirstInorder(); m_CacheHandles.IsValidIndex(i); i = m_CacheHandles.NextInorder(i) )
@@ -2650,6 +2697,8 @@ void CAsyncWavDataCache::SpewMemoryUsage( MemoryUsageType level )
 //-----------------------------------------------------------------------------
 void CAsyncWavDataCache::Clear()
 {
+	AUTO_LOCK_FM( m_CacheHandlesMutex );
+
 	int i;
 	for ( i = m_CacheHandles.FirstInorder(); m_CacheHandles.IsValidIndex(i); i = m_CacheHandles.NextInorder(i) )
 	{
@@ -2820,6 +2869,12 @@ CWaveDataStreamAsync::CWaveDataStreamAsync
 	if ( m_dataSize <= 0 )
 	{
 		DevMsg( 1, "Can't find streaming wav file: sound\\%s\n", GetFileName() );
+		return;
+	}
+
+	if ( source.SampleSize() <= 0 )
+	{
+		// unsupported sample format, and everything below divides by this
 		return;
 	}
 

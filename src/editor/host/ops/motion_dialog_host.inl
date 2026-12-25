@@ -1,6 +1,4 @@
-// The Motion Editor's two sample dialogs use frame-sized intervals, not
-// the procedural sliders' filter passes. See CSmoothPresetOperation
-// (0x26c050), CJitterPresetOperation (0x26bd40) and 0x1d5310.
+// Motion Editor smooth/jitter dialogs use frame-sized intervals, not procedural slider passes.
 namespace QtMotionDialog {
 static float weight(int t,const MotionFilter &f){
     int side=t>f.edge[2];

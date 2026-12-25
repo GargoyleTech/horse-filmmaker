@@ -53,7 +53,7 @@ LINK_ENTITY_TO_CLASS( team_control_point_master, CTeamControlPointMaster );
 ConVar mp_time_between_capscoring( "mp_time_between_capscoring", "30", FCVAR_GAMEDLL, "Delay between scoring of owned capture points.", true, 1, false, 0 );
 
 // sort function for the list of control_point_rounds (we're sorting them by priority...highest first)
-int ControlPointRoundSort( CTeamControlPointRound* const *p1, CTeamControlPointRound* const *p2 )
+int ControlPointRoundSort( const CHandle<CTeamControlPointRound> *p1, const CHandle<CTeamControlPointRound> *p2 )
 {
 	// check the priority
 	if ( (*p2)->GetPriorityValue() > (*p1)->GetPriorityValue() )
@@ -112,7 +112,11 @@ bool CTeamControlPointMaster::KeyValue( const char *szKeyName, const char *szVal
 	if ( !Q_strncmp( szKeyName, "team_base_icon_", 15 ) )
 	{
 		int iTeam = atoi(szKeyName+15);
-		Assert( iTeam >= 0 && iTeam < MAX_TEAMS );
+		if ( iTeam < 0 || iTeam >= MAX_TEAMS )
+		{
+			Warning( "%s '%s' has key '%s' with a bad team number.\n", GetClassname(), GetDebugName(), szKeyName );
+			return true;
+		}
 
 		m_iszTeamBaseIcons[iTeam] = AllocPooledString(szValue);
 	}
@@ -187,7 +191,8 @@ bool CTeamControlPointMaster::FindControlPoints( void )
 	{
 		CTeamControlPoint *pPoint = assert_cast<CTeamControlPoint *>(pEnt);
 
-		if( pPoint->IsActive() )
+		// Points removed below stay in the entity list until the end of the frame
+		if( pPoint->IsActive() && !pPoint->IsMarkedForDeletion() )
 		{
 			int index = pPoint->GetPointIndex();
 
@@ -195,8 +200,16 @@ bool CTeamControlPointMaster::FindControlPoints( void )
 
 			if( m_ControlPoints.Find( index ) == m_ControlPoints.InvalidIndex())
 			{
-				DevMsg( 2, "**** Adding control point %s with index %d to control point master\n", pPoint->GetName(), index );
-				m_ControlPoints.Insert( index, pPoint );
+				if ( m_ControlPoints.Count() < MAX_CONTROL_POINTS )
+				{
+					DevMsg( 2, "**** Adding control point %s with index %d to control point master\n", pPoint->GetName(), index );
+					m_ControlPoints.Insert( index, pPoint );
+				}
+				else
+				{
+					// The objective resource has no room for it
+					UTIL_Remove( pPoint );
+				}
 				numFound++;
 			}
 			else
@@ -211,13 +224,11 @@ bool CTeamControlPointMaster::FindControlPoints( void )
 
 	if( numFound > MAX_CONTROL_POINTS )
 	{
-		Warning( "Too many control points! Max is %d\n", MAX_CONTROL_POINTS );
+		Warning( "Too many control points! Max is %d, the rest are ignored\n", MAX_CONTROL_POINTS );
 	}
 
 	//Remap the indeces of the control points so they are 0-based
 	//======================
-	unsigned int j;
-
 	bool bHandled[MAX_CONTROL_POINTS];
 	memset( bHandled, 0, sizeof(bHandled) );
 
@@ -228,12 +239,12 @@ bool CTeamControlPointMaster::FindControlPoints( void )
 	{
 		//Find the lowest numbered, unhandled point
 		int lowestIndex = -1;
-		int lowestValue = 999;
+		int lowestValue = 0;
 
 		//find the lowest unhandled index
-		for( j=0; j<numPoints; j++ )
+		FOR_EACH_MAP_FAST( m_ControlPoints, j )
 		{
-			if( !bHandled[j] && m_ControlPoints[j]->GetPointIndex() < lowestValue )
+			if( !bHandled[j] && ( lowestIndex == -1 || m_ControlPoints[j]->GetPointIndex() < lowestValue ) )
 			{
 				lowestIndex = j;
 				lowestValue = m_ControlPoints[j]->GetPointIndex();
@@ -256,11 +267,11 @@ bool CTeamControlPointMaster::FindControlPoints( void )
 
 	// Now setup the objective resource
 	ObjectiveResource()->SetNumControlPoints( m_ControlPoints.Count() );
-	for ( unsigned int i = 0; i < m_ControlPoints.Count(); i++ )
+	FOR_EACH_MAP_FAST( m_ControlPoints, i )
 	{
 		CTeamControlPoint *pPoint = m_ControlPoints[i];
 
-		int iPointIndex = m_ControlPoints[i]->GetPointIndex();
+		int iPointIndex = pPoint->GetPointIndex();
 
 		ObjectiveResource()->SetOwningTeam( iPointIndex, pPoint->GetOwner() );
 		ObjectiveResource()->SetCPVisible( iPointIndex, pPoint->PointIsVisible() );
@@ -338,9 +349,10 @@ bool CTeamControlPointMaster::FindControlPointRounds( void )
 bool CTeamControlPointMaster::PointCanBeCapped( CTeamControlPoint *pPoint )
 {
 	// are we playing a round and is this point in the round?
-	if ( m_ControlPointRounds.Count() > 0 && m_iCurrentRoundIndex != -1 )
+	CTeamControlPointRound *pRound = GetCurrentRound();
+	if ( pRound )
 	{
-		return m_ControlPointRounds[m_iCurrentRoundIndex]->IsControlPointInRound( pPoint );
+		return pRound->IsControlPointInRound( pPoint );
 	}
 
 	return true;
@@ -623,10 +635,11 @@ void CTeamControlPointMaster::CheckWinConditions( void )
 
 	if ( m_ControlPointRounds.Count() > 0 )
 	{
-		if ( m_iCurrentRoundIndex != -1 )
+		CTeamControlPointRound *pRound = GetCurrentRound();
+		if ( pRound )
 		{
 			// Check the current round to see if one team is a winner yet
-			int iWinners = m_ControlPointRounds[m_iCurrentRoundIndex]->CheckWinConditions();
+			int iWinners = pRound->CheckWinConditions();
 			if ( iWinners != -1 && iWinners >= FIRST_GAME_TEAM )
 			{
 				bool bForceMapReset = ( FindControlPointRoundToPlay() == false ); // are there any more rounds to play?
@@ -678,10 +691,12 @@ void CTeamControlPointMaster::InputSetWinnerAndForceCaps( inputdata_t &input )
 	int iTeam = input.value.Int();
 
 	// Set all cap points in the current round to be owned by the winning team
-	for ( unsigned int i = 0; i < m_ControlPoints.Count(); i++ )
+	FOR_EACH_MAP_FAST( m_ControlPoints, i )
 	{
 		CTeamControlPoint *pPoint = m_ControlPoints[i];
-		if ( pPoint && (!PlayingMiniRounds() || ObjectiveResource()->IsInMiniRound(pPoint->GetPointIndex()) ) )
+		int iPointIndex = pPoint ? pPoint->GetPointIndex() : -1;
+		bool bValidIndex = iPointIndex >= 0 && iPointIndex < MAX_CONTROL_POINTS;
+		if ( pPoint && (!PlayingMiniRounds() || ( bValidIndex && ObjectiveResource()->IsInMiniRound( iPointIndex ) ) ) )
 		{
 			pPoint->ForceOwner( iTeam );
 		}
@@ -730,10 +745,8 @@ void CTeamControlPointMaster::HandleRandomOwnerControlPoints( void )
 	CUtlVector<CTeamControlPoint*> vecPoints; 
 	CUtlVector<int> vecTeams; 
 
-	int i = 0;
-
 	// loop through and find all of the points that want random owners after a full restart
-	for ( i = 0 ; i < (int)m_ControlPoints.Count() ; i++ )
+	FOR_EACH_MAP_FAST( m_ControlPoints, i )
 	{
 		CTeamControlPoint *pPoint = m_ControlPoints[i];
 
@@ -745,7 +758,7 @@ void CTeamControlPointMaster::HandleRandomOwnerControlPoints( void )
 	}
 
 	// now loop through and mix up the owners (if we found any points with this flag set)
-	for ( i = 0 ; i < vecPoints.Count() ; i++ )
+	for ( int i = 0 ; i < vecPoints.Count() ; i++ )
 	{
 		CTeamControlPoint *pPoint = vecPoints[i];
 
@@ -829,12 +842,17 @@ void CTeamControlPointMaster::InputRoundActivate( inputdata_t &input )
 		CTeamControlPointRound *pRound = GetCurrentRound();
 		if ( pRound )
 		{
-			for ( unsigned int i = 0; i < m_ControlPoints.Count(); i++ )
+			FOR_EACH_MAP_FAST( m_ControlPoints, i )
 			{
 				CTeamControlPoint *pPoint = m_ControlPoints[i];
 				if ( pPoint )
 				{
-					ObjectiveResource()->SetInMiniRound( pPoint->GetPointIndex(), pRound->IsControlPointInRound( pPoint ) );
+					// AddOutput can change the index after FindControlPoints has set it
+					int iPointIndex = pPoint->GetPointIndex();
+					if ( iPointIndex >= 0 && iPointIndex < MAX_CONTROL_POINTS )
+					{
+						ObjectiveResource()->SetInMiniRound( iPointIndex, pRound->IsControlPointInRound( pPoint ) );
+					}
 				}
 			}
 		}
@@ -893,8 +911,9 @@ void CTeamControlPointMaster::FireRoundEndOutput( void )
 	if ( pRound )
 	{
 		pRound->FireOnEndOutput();
-		m_iCurrentRoundIndex = -1;
 	}
+
+	m_iCurrentRoundIndex = -1;
 }
 
 //-----------------------------------------------------------------------------
@@ -933,12 +952,19 @@ int CTeamControlPointMaster::TeamOwnsAllPoints( CTeamControlPoint *pOverridePoin
 	// if TEAM_UNASSIGNED, the group is still being contested 
 
 	// for each control point
-	for( i=0;i<m_ControlPoints.Count();i++ )
+	FOR_EACH_MAP_FAST( m_ControlPoints, iControlPoint )
 	{
-		int group = m_ControlPoints[i]->GetCPGroup();
-		int owner = m_ControlPoints[i]->GetOwner();
+		CTeamControlPoint *pPoint = m_ControlPoints[iControlPoint];
+		if ( !pPoint )
+			continue;
 
-		if ( pOverridePoint == m_ControlPoints[i] )
+		int group = pPoint->GetCPGroup();
+		if ( group < 0 || group >= MAX_CONTROL_POINT_GROUPS )
+			group = 0;	// AddOutput can set it after the point has validated it
+
+		int owner = pPoint->GetOwner();
+
+		if ( pOverridePoint == pPoint )
 		{
 			owner = iOverrideNewTeam;
 		}
@@ -1006,13 +1032,15 @@ int	CTeamControlPointMaster::GetBaseControlPoint( int iTeam )
 {
 	int iRetVal = -1;
 	int nLowestValue = 999, nHighestValue = -1;
-	int iLowestIndex = 0, iHighestIndex = 0;
+	CTeamControlPoint *pLowestPoint = NULL, *pHighestPoint = NULL;
 
-	for( int i = 0 ; i < (int)m_ControlPoints.Count() ; i++ )
+	FOR_EACH_MAP_FAST( m_ControlPoints, i )
 	{
 		CTeamControlPoint *pPoint = m_ControlPoints[i];
+		if ( !pPoint )
+			continue;
 
-		int iPointIndex = m_ControlPoints[i]->GetPointIndex();
+		int iPointIndex = pPoint->GetPointIndex();
 
 		if ( PlayingMiniRounds() && iTeam > LAST_SHARED_TEAM )
 		{
@@ -1021,13 +1049,13 @@ int	CTeamControlPointMaster::GetBaseControlPoint( int iTeam )
 				if ( iPointIndex > nHighestValue )
 				{
 					nHighestValue = iPointIndex;
-					iHighestIndex = i;
+					pHighestPoint = pPoint;
 				}
 
 				if ( iPointIndex < nLowestValue )
 				{
 					nLowestValue = iPointIndex;
-					iLowestIndex = i;
+					pLowestPoint = pPoint;
 				}
 			}
 		}
@@ -1051,9 +1079,6 @@ int	CTeamControlPointMaster::GetBaseControlPoint( int iTeam )
 	{
 		if ( nLowestValue != 999 && nHighestValue != -1 )
 		{
-			CTeamControlPoint *pLowestPoint = m_ControlPoints[iLowestIndex];
-			CTeamControlPoint *pHighestPoint = m_ControlPoints[iHighestIndex];
-
 			// which point is owned by this team?
 			if ( ( pLowestPoint->GetDefaultOwner() == iTeam && pHighestPoint->GetDefaultOwner() == iTeam ) || // if the same team owns both, take the highest value to be the last point
 				 ( pHighestPoint->GetDefaultOwner() == iTeam ) )
@@ -1093,7 +1118,7 @@ int CTeamControlPointMaster::GetNumPointsOwnedByTeam( int iTeam )
 {
 	int nCount = 0;
 
-	for( int i = 0 ; i < (int)m_ControlPoints.Count() ; i++ )
+	FOR_EACH_MAP_FAST( m_ControlPoints, i )
 	{
 		CTeamControlPoint *pPoint = m_ControlPoints[i];
 
@@ -1117,13 +1142,19 @@ int CTeamControlPointMaster::CalcNumRoundsRemaining( int iTeam )
 
 	// vector of control points the team owns in our forward-simulation
 	CUtlVector<CTeamControlPoint *> vecControlPointsOwned;
+	int iNumControlPoints = 0;
 	
 	// start with all the control points the team currently owns 
 	FOR_EACH_MAP_FAST( m_ControlPoints, iControlPoint )
 	{
-		if ( m_ControlPoints[iControlPoint]->GetOwner() == iTeam )
+		CTeamControlPoint *pControlPoint = m_ControlPoints[iControlPoint];
+		if ( !pControlPoint )
+			continue;
+
+		iNumControlPoints++;
+		if ( pControlPoint->GetOwner() == iTeam )
 		{
-			vecControlPointsOwned.AddToTail( m_ControlPoints[iControlPoint] );
+			vecControlPointsOwned.AddToTail( pControlPoint );
 		}
 	}
 
@@ -1131,9 +1162,10 @@ int CTeamControlPointMaster::CalcNumRoundsRemaining( int iTeam )
 
 	// keep simulating what will happen next if this team keeps winning, until
 	// it owns all the control points in the map 
-	while ( vecControlPointsOwned.Count() < (int) m_ControlPoints.Count() )
+	while ( vecControlPointsOwned.Count() < iNumControlPoints )
 	{
 		iRoundsRemaining++;
+		int iNumOwnedBefore = vecControlPointsOwned.Count();
 
 		// choose the next highest-priority round that is playable 
 		for ( int i = 0 ; i < m_ControlPointRounds.Count() ; ++i )
@@ -1144,10 +1176,14 @@ int CTeamControlPointMaster::CalcNumRoundsRemaining( int iTeam )
 
 			// see if one team owns all control points in this round
 			int iRoundOwningTeam = TEAM_INVALID;
+			bool bFirstControlPoint = true;
 			int iControlPoint;
 			for ( iControlPoint = 0; iControlPoint < pRound->m_ControlPoints.Count(); iControlPoint++ )
 			{
 				CTeamControlPoint *pControlPoint = pRound->m_ControlPoints[iControlPoint];
+				if ( !pControlPoint )
+					continue;
+
 				int iControlPointOwningTeam = TEAM_INVALID;
 
 				// determine who owns this control point.
@@ -1163,10 +1199,11 @@ int CTeamControlPointMaster::CalcNumRoundsRemaining( int iTeam )
 					iControlPointOwningTeam = pControlPoint->GetOwner();
 				}
 				
-				if ( 0 == iControlPoint )
+				if ( bFirstControlPoint )
 				{
 					// if this is the first control point, assign ownership to the team that owns this control point
 					iRoundOwningTeam = iControlPointOwningTeam;
+					bFirstControlPoint = false;
 				}
 				else
 				{
@@ -1189,7 +1226,7 @@ int CTeamControlPointMaster::CalcNumRoundsRemaining( int iTeam )
 			FOR_EACH_VEC( pRound->m_ControlPoints, iControlPoint )
 			{
 				CTeamControlPoint *pControlPoint = pRound->m_ControlPoints[iControlPoint];
-				if ( vecControlPointsOwned.InvalidIndex() == vecControlPointsOwned.Find( pControlPoint ) )
+				if ( pControlPoint && vecControlPointsOwned.InvalidIndex() == vecControlPointsOwned.Find( pControlPoint ) )
 				{
 					vecControlPointsOwned.AddToTail( pControlPoint );
 					iNewControlPointsOwned++;
@@ -1203,6 +1240,10 @@ int CTeamControlPointMaster::CalcNumRoundsRemaining( int iTeam )
 			// for this team to win.
 			break;
 		}				
+
+		// No playable round adds a point, so another pass would never end
+		if ( vecControlPointsOwned.Count() == iNumOwnedBefore )
+			break;
 	}
 
 	return iRoundsRemaining;

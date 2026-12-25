@@ -210,6 +210,8 @@ def stage(build_dir: Path, dist_dir: Path):
     scripts_dst.mkdir(parents=True, exist_ok=True)
     for py in (ROOT / "src/editor/qt").glob("workshop_*.py"):
         shutil.copy2(py, scripts_dst / py.name)
+    # Drop the uploader left by older builds; Workshop uploads go through retail SFM.
+    (scripts_dst / "workshop_publish.py").unlink(missing_ok=True)
 
     # Portable game configs (never overwrite user-modified gameinfo.txt if already present? Stage clean if absent)
     migrate_mods(dist_dir)
@@ -219,10 +221,7 @@ def stage(build_dir: Path, dist_dir: Path):
         gi = mod_dst / "gameinfo.txt"
         if not gi.is_file():
             shutil.copy2(ROOT / "assets" / mod / "gameinfo.txt", gi)
-        # Mod files we own are always refreshed; users do not edit them. scripts/: e.g.
-        # ChapterBackgrounds.txt (the profile's startup background). materials/: e.g. hl2's
-        # materials/dev post-process .vmts, which must outrank retail HL2's (the mod folder is the
-        # first Game row).
+        # Always refresh repo-owned mod files (e.g. ChapterBackgrounds.txt, HL2 post-process .vmts).
         for sub in ("scripts", "materials"):
             src = ROOT / "assets" / mod / sub
             if src.is_dir():

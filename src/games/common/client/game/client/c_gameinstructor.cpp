@@ -762,7 +762,7 @@ void C_GameInstructor::PlaySound( const char *pchSoundName )
 		// Local player exists
 		if ( pchSoundName[ 0 ] != '\0' && Q_strcmp( m_szPreviousStartSound, pchSoundName ) != 0 )
 		{
-			Q_strcpy( m_szPreviousStartSound, pchSoundName );
+			Q_strncpy( m_szPreviousStartSound, pchSoundName, sizeof( m_szPreviousStartSound ) );
 			m_fNextStartSoundTime = 0.0f;
 		}
 
@@ -1222,7 +1222,7 @@ void C_GameInstructor::ReadLessonsFromFile( const char *pchFileName )
 			// Add convar group toggler to the list
 			int nLessonGroupConVarToggle = m_LessonGroupConVarToggles.AddToTail( LessonGroupConVarToggle_t( m_pScriptKeys->GetString( "convar" ) ) );
 			LessonGroupConVarToggle_t *pLessonGroupConVarToggle = &(m_LessonGroupConVarToggles[ nLessonGroupConVarToggle ]);
-			Q_strcpy( pLessonGroupConVarToggle->szLessonGroupName, m_pScriptKeys->GetString( "group" ) );
+			Q_strncpy( pLessonGroupConVarToggle->szLessonGroupName, m_pScriptKeys->GetString( "group" ), sizeof( pLessonGroupConVarToggle->szLessonGroupName ) );
 
 			continue;
 		}

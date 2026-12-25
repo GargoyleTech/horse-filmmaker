@@ -128,10 +128,8 @@ template<class T> static int Apply(CDmeTypedLogLayer<T> *source,float fps,int ra
     }else if(fps>0){
         if(!curved)layer->Resample(rate);
         else{
-            // Native Resample asserts on curveInfo despite the release loop
-            // writing CURVE_DEFAULT. Reproduce that loop into a fresh layer
-            // so every new sample has a word and every lookup uses the old
-            // curve settings and original authored neighbors.
+            // Native Resample asserts on curveInfo; copy into a fresh layer so
+            // every new sample has a word while reading original neighbors.
             auto sampled=static_cast<CDmeTypedLogLayer<T>*>(work->AddNewLayer(true));
             if(!sampled)return -1;
             cleanup.layers.push_back(sampled->GetHandle());

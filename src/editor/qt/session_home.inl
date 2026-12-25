@@ -11,10 +11,8 @@ class SessionHome final : public QMainWindow {
 #include "session_entry.inl"
     QLabel *empty=nullptr;
     QMenu *recentMenu=nullptr;
-    // Retail CQSFMNewWizardDialog (ctor.cpp) lists the SessionDocument history,
-    // then the installed Meet the Heavy/Engineer/Soldier sessions, dropping
-    // history rows that name one of those samples. Missing history rows stay
-    // listed (as in the wizard) and offer Locate... like its Open Recent button.
+    // Lists SessionDocument history then installed Meet the Team samples (deduplicated).
+    // Missing history entries stay listed with Locate...
     void populate(){
         recentList->clear();
         QStringList samples;
@@ -109,10 +107,7 @@ class SessionHome final : public QMainWindow {
         if(scripts && !scripts->confirmClose()){e->ignore();return;}
         saveEditorGeometry(editorFrame,settings);closed=true;e->accept();
     }
-    // ontoolactivate.cpp:198 activates the main window before the startup
-    // wizard, so PopulateMenuBar_ae9e0 (mainwindow.cpp:22-35) menus stay usable
-    // without a document. Document commands are disabled, or show the retail
-    // "No Document available" box where CQSFMController does (sfm_controller_r1e.cpp).
+    // Document commands stay disabled or show "No Document available" when no session is open.
     void noDocument(const QString &text){
         QMessageBox::critical(this,tr("No Document available"),text);
     }
@@ -135,10 +130,7 @@ class SessionHome final : public QMainWindow {
         takeConsoleBackquote();console->noteShow(nullptr);
         console->show();console->raise();console->activateWindow();console->input->setFocus();
     }
-    // The Script Editor buffers outlive documents (editor.cpp ScriptPage). With
-    // no document it opens as its own window; the next session's Scripts tab
-    // adopts it again. Running a script still needs an open session
-    // (runEditorScript returns early without one), so say so up front.
+    // Script Editor buffers outlive documents; warn up front that running requires a session.
     void showScriptEditor(){
         auto panel=scriptPanel();
         if(!::window && !panel->isVisible())panel->appendError(tr("Open or create a session to run scripts.\n"));
@@ -148,10 +140,7 @@ class SessionHome final : public QMainWindow {
             panel->resize(900,620);
         panel->show();panel->raise();panel->activateWindow();
     }
-    // Edit > Cut/Copy/Paste/Delete reach the focused text field, as retail
-    // OnAboutToShowEditMenu routes them through the focus widget. The items
-    // stay enabled (mainwindow_edit_r14.cpp:11-44), so a read-only field or
-    // another focus widget ignores them here.
+    // Edit clipboard commands stay enabled and route directly to the focused widget.
     static void editFocus(int command){
         auto focus=QApplication::focusWidget();
         if(auto spin=qobject_cast<QAbstractSpinBox*>(focus))focus=spin->findChild<QLineEdit*>();
@@ -173,8 +162,7 @@ class SessionHome final : public QMainWindow {
             else{auto cursor=rich->textCursor();cursor.deleteChar();rich->setTextCursor(cursor);}
         }
     }
-    // r2x_b.cpp PlayUndoDenySound: tools/ifm/ifm_denyundo.wav at volume 0.5,
-    // as Editor::playUndoDeny (edit_commands.inl). SFM_QT_SILENT mutes it.
+    // Plays tools/ifm/ifm_denyundo.wav at 0.5 volume (muted under SFM_QT_SILENT).
     static void playUndoDeny(){
         static QByteArray riff;
         static bool loaded=false;
@@ -207,8 +195,7 @@ class SessionHome final : public QMainWindow {
             QApplication::beep();
     }
     void fillScripts(QMenu *menu){
-        // buildscriptmenus_1600c0.cpp: scripts, Show in Explorer, Script Editor.
-        // Discovery never executes Python; the commands need an open session.
+        // Discovery never executes Python; running commands requires an open session.
         menu->clear();
         for(auto child:menu->findChildren<QMenu*>(QString(),Qt::FindDirectChildrenOnly))delete child;
         QStringList roots=scriptRoots;
@@ -255,9 +242,7 @@ class SessionHome final : public QMainWindow {
     void buildMenus(QWidget *frame,QAction *&create,QAction *&open,QAction *&recovery){
         // File (mainwindow_file_r18.cpp order; x64 entries keep their editor places).
         auto file=menuBar()->addMenu(tr("&File"));
-        // File, Edit (undo and clipboard) and Help come from SharedMenus, the same
-        // definition the Editor uses. Here a command either reports that it needs a
-        // document, runs (New, Open, Quit, clipboard) or stays disabled.
+        // SharedMenus items either prompt for a document, run directly, or stay disabled.
         migrateFileMenuBindings(settings);
         migrateMenuReorgBindings(settings);
         const QString importText=tr("You can not import settings without a document.");
@@ -300,7 +285,7 @@ class SessionHome final : public QMainWindow {
             }
             else if(name=="ExportImage" || name=="ExportImageToClipboard")run([]{});
             else{
-                // Retail greys these out without a document.
+                // Disabled without a document.
                 action->setEnabled(false);
                 action->setStatusTip(tr("Open or create a session to use this command."));
             }
@@ -321,11 +306,7 @@ class SessionHome final : public QMainWindow {
             });
         };
         host.fileBuilt=[this](QMenu *menu,QMenu *importMenu,QMenu *exportMenu){
-            // createmenus_aa9f0.cpp:137-162: Movie (Ctrl+M), Poster, Image, Image to
-            // Clipboard come first. mainwindow_filemenu_r20.cpp:59-62 greys them
-            // only while the File menu is shown, so before that Ctrl+M reaches
-            // OnExportMovie's "No Document available" box (sfm_controller_r4.cpp:44,70).
-            // ExportViewportImage_a1af0 returns silently without a document.
+            // Movie/Poster grey out only when File menu opens so Ctrl+M shows "No Document available".
             QList<QAction*> exportDoc;
             for(auto action:exportMenu->actions())
                 if(const QByteArray name=action->objectName().toUtf8();name=="ExportMovie" || name=="ExportPoster" ||
@@ -338,8 +319,7 @@ class SessionHome final : public QMainWindow {
             connect(menu,&QMenu::aboutToHide,this,[this,exportDoc]{
                 QTimer::singleShot(0,this,[exportDoc]{for(auto a:exportDoc)a->setEnabled(true);});
             });
-            // registerBinding keys: an item with a default key (Movie, Image) keeps the
-            // label path; an unassigned grouped item uses MenuBindings/<id>.
+            // Items with a default shortcut keep label path; unassigned items use MenuBindings/<id>.
             for(auto sub:{importMenu,exportMenu})for(auto item:sub->actions())
                 applySavedShortcut(settings,item,item->shortcut().isEmpty());
         };
@@ -350,8 +330,7 @@ class SessionHome final : public QMainWindow {
         // Edit (mainwindow_menus_r18.cpp:8-21): nothing to undo without a document.
         auto edit=menuBar()->addMenu(tr("&Edit"));
         SharedMenus::buildEdit(host,edit);
-        // Windows (mainwindow_windows_r18.cpp:19-104): panels need a document;
-        // Console and Script Editor do not.
+        // Panels need a document; Console and Script Editor do not.
         auto windows=menuBar()->addMenu(tr("&Windows"));
         documentOnly(windows,tr("Element Viewer"),"ShowElementViewer",QKeySequence(Qt::Key_F9));
         windows->addSeparator();
@@ -414,7 +393,6 @@ public:
             optionsWindow->setAttribute(Qt::WA_DeleteOnClose);
             if(!optionsWindow->restoreGeometry(settings.value("SessionHome/optionsGeometry").toByteArray()))
                 optionsWindow->resize(740,620);
-            connect(optionsWindow,&QObject::destroyed,this,[this]{optionsWindow=nullptr;});
         }
         if(tabIndex>=0)optionsWindow->openTab(tabIndex);
         else optionsWindow->refreshLiveIfClean();
@@ -425,7 +403,6 @@ public:
             settings.setValue("SessionHome/optionsGeometry",optionsWindow->saveGeometry());
             optionsWindow->hide();
         }
-        if(WorkshopItems::uploadSettings==&settings)WorkshopItems::uploadSettings=nullptr;
         if(console)settings.setValue("SessionHome/consoleGeometry",console->saveGeometry());
         // A floating Script Editor hides with the page, as releaseSessionViews does.
         if(scripts && scripts->isWindow()){

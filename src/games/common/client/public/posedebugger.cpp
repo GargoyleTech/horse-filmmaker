@@ -576,6 +576,9 @@ void CPoseDebuggerImpl::AccumulatePose( const CStudioHdr *pStudioHdr, CIKContext
 		for ( int k = 0; k < seqdesc.numiklocks; ++ k )
 		{
 			mstudioiklock_t *plock = seqdesc.pIKLock( k );
+			if ( plock->chain < 0 || plock->chain >= pStudioHdr->numikchains() )
+				continue;
+
 			mstudioikchain_t *pchain = pStudioHdr->pIKChain( plock->chain );
 
 			Q_snprintf( chBuffer + strlen( chBuffer ), ARRAYSIZE( chBuffer ) - strlen( chBuffer ), "%s ", pchain->pszName() );

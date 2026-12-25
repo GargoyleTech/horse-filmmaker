@@ -20,7 +20,6 @@
 #include "shaderapi/ishadershadow.h"
 #include "shaderapi_global.h"
 #include "videocfg/videocfg.h"
-#include "winutils.h"
 
 
 // NOTE: This has to be the last file included!
@@ -871,7 +870,9 @@ static BOOL CALLBACK EnumChildWindowsProc( VD3DHWND hWnd, LPARAM lParam )
 		copyData.cbData = 0;
 		copyData.lpData = 0;
 
-		SendMessage(hWnd, WM_COPYDATA, 0, (LPARAM)&copyData);
+		// Don't wait for a program that hangs, or longer than this for any other
+		DWORD_PTR dwResult;
+		SendMessageTimeout( hWnd, WM_COPYDATA, 0, (LPARAM)&copyData, SMTO_ABORTIFHUNG, 5000, &dwResult );
 	}
 	return TRUE;
 }

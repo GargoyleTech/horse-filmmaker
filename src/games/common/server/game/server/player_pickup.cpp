@@ -29,7 +29,10 @@ void Pickup_ForcePlayerToDropThisObject( CBaseEntity *pTarget )
 	if ( pPhysics->GetGameFlags() & FVPHYSICS_PLAYER_HELD )
 	{
 		CBasePlayer *pPlayer = UTIL_GetLocalPlayer();
-		pPlayer->ForceDropOfCarriedPhysObjects( pTarget );
+		if ( pPlayer )
+		{
+			pPlayer->ForceDropOfCarriedPhysObjects( pTarget );
+		}
 	}
 }
 

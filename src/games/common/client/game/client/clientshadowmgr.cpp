@@ -2289,6 +2289,9 @@ ClientShadowHandle_t CClientShadowMgr::CreateProjectedTexture( ClientEntityHandl
 	}
 
 	ClientShadowHandle_t h = m_Shadows.AddToTail();
+	if ( h == m_Shadows.InvalidIndex() )
+		return CLIENTSHADOW_INVALID_HANDLE;
+
 	ClientShadow_t& shadow = m_Shadows[h];
 	shadow.m_Entity = entity;
 	if ( ( flags & SHADOW_FLAGS_SIMPLE_PROJECTION ) == 0 )
@@ -2371,6 +2374,16 @@ ClientShadowHandle_t CClientShadowMgr::CreateProjectedTexture( ClientEntityHandl
 	}
 
 	shadow.m_ShadowHandle = shadowmgr->CreateShadowEx( pShadowMaterial, pShadowModelMaterial, pShadowProxyData, createShadowFlags, nEntIndex );
+	if ( shadow.m_ShadowHandle == SHADOW_HANDLE_INVALID )
+	{
+		if ( shadow.m_ClientLeafShadowHandle != CLIENT_LEAF_SHADOW_INVALID_HANDLE )
+		{
+			ClientLeafSystem()->RemoveShadow( shadow.m_ClientLeafShadowHandle );
+		}
+		CleanUpRenderToTextureShadow( h );
+		m_Shadows.Remove( h );
+		return CLIENTSHADOW_INVALID_HANDLE;
+	}
 
 	shadow.m_bUseSplitScreenBits = pSplitScreenBits ? true : false;
 	if ( pSplitScreenBits )
@@ -2392,6 +2405,8 @@ ClientShadowHandle_t CClientShadowMgr::CreateFlashlight( const FlashlightState_t
 	}
 
 	ClientShadowHandle_t shadowHandle = CreateProjectedTexture( invalidHandle, -1, shadowFlags, NULL, true );
+	if ( shadowHandle == CLIENTSHADOW_INVALID_HANDLE )
+		return shadowHandle;
 
 	UpdateFlashlightState( shadowHandle, lightState );
 	UpdateProjectedTexture( shadowHandle, true );
@@ -2404,6 +2419,8 @@ ClientShadowHandle_t CClientShadowMgr::CreateShadow( ClientEntityHandle_t entity
 	flags &= ~SHADOW_FLAGS_PROJECTED_TEXTURE_TYPE_MASK;
 	flags |= SHADOW_FLAGS_SHADOW | SHADOW_FLAGS_TEXTURE_DIRTY;
 	ClientShadowHandle_t shadowHandle = CreateProjectedTexture( entity, nEntIndex, flags, pSplitScreenBits, false );
+	if ( shadowHandle == CLIENTSHADOW_INVALID_HANDLE )
+		return shadowHandle;
 
 	IClientRenderable *pRenderable = ClientEntityList().GetClientRenderableFromHandle( entity );
 	if ( pRenderable )
@@ -2469,6 +2486,8 @@ ClientShadowHandle_t CClientShadowMgr::CreateProjection( const FlashlightState_t
 	int shadowFlags = SHADOW_FLAGS_SIMPLE_PROJECTION;
 
 	ClientShadowHandle_t shadowHandle = CreateProjectedTexture( invalidHandle, -1, shadowFlags, NULL, true );
+	if ( shadowHandle == CLIENTSHADOW_INVALID_HANDLE )
+		return shadowHandle;
 
 	UpdateFlashlightState( shadowHandle, lightState );
 	UpdateProjectedTexture( shadowHandle, true );
@@ -4210,6 +4229,9 @@ void CClientShadowMgr::ReprojectShadows()
 	// only update shadows once per frame
 	Assert( gpGlobals->framecount != m_nPrevFrameCount );
 	m_nPrevFrameCount = gpGlobals->framecount;
+
+	// Free the engine's destroyed shadows here. This runs once per frame, before any view is drawn.
+	shadowmgr->DestroyQueuedShadows();
 
 	VPROF_BUDGET( "CClientShadowMgr::ReprojectShadows", VPROF_BUDGETGROUP_SHADOW_RENDERING );
 	MDLCACHE_CRITICAL_SECTION();

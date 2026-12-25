@@ -213,15 +213,8 @@
                 for(const auto &c:it->elements)if(c.frameAt(c.state.start)>=t)ids<<c.id;
         selectedMark.clear();setClipIds(ids);update();
     }
-    // CMoveFilmStripTimelineOperation (0x196de0, 0x196f30): a left drag on
-    // empty track space slides the strip under the head. Redo forces the
-    // head lock, so the head keeps its screen position and time moves
-    // opposite to the pointer. The x64 strip keeps a click without movement
-    // as a seek. The constructor pauses playback. OnMouseUp 0x196d50 throws:
-    // with the head locked, a gesture under 500 ms and Shift up, it starts
-    // playback at the velocity of the last 100 ms of samples (AddSample
-    // 0x196eb0, GetVelocity 0x196cc0), or pauses when that is zero.
-    // filmStripThrow takes a shuttle rate in eighths of real time; 0 pauses.
+    // Left drag on empty track slides the strip with head lock; click seeks.
+    // Throwing (<500 ms, Shift up, head locked) sets shuttle rate from last 100 ms (in 1/8x, 0 pauses).
     std::function<void(int)> filmStripThrow;
     bool stripDrag=false,stripMoved=false;
     int stripX=0,stripFrame=0,stripLeft=0;
@@ -272,15 +265,8 @@
         stripSamples.clear();
         update();
     }
-    // CQTimelineTrackClipsView::mouseMoveEvent 0x189170 hands the selected
-    // clips to QDrag as a data-ref list (CQDmDataRefMimeData). x64 clip
-    // gestures stay internal until the pointer leaves the Clip Editor; then
-    // the selection becomes an in-process element drag: every clip GUID in
-    // x-sfm-clip-bin-links, and x-sfm-element-ref for one clip, which the
-    // Element Viewer, its root button and the timeline shot drop accept.
-    // Retail refuses a selection that mixes film clips with other clips.
-    // A single shot dropped on the movie view still becomes the active
-    // movie (the retail TargetMoveAction branch, SetCurrentMovie).
+    // Leaving the Clip Editor converts the drag into an element drag (x-sfm-clip-bin-links,
+    // plus x-sfm-element-ref for single clip). Never mixes film and non-film clips.
     bool dragClipsOut(QMouseEvent *e){
         if(dragClip<0 || dragClip>=s.clips.size() || !clipDragged || action!=MoveClip || trackDrag)return false;
         if(!(e->buttons()&Qt::LeftButton) || rect().adjusted(-8,-8,8,8).contains(e->pos()))return false;

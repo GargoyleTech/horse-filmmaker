@@ -348,8 +348,7 @@ void CStudioRender::GenerateMorphAccumulator( mstudiomodel_t *pSubModel )
 		 !g_pMaterialSystemHardwareConfig->HasFastVertexTextures() )
 		return;
 
-	int nActiveMeshCount = 0;
-	mstudiomesh_t *ppMeshes[512];
+	CUtlVectorFixedGrowable< mstudiomesh_t *, 512 > meshes;
 
 	// First, build the list of meshes that need morphing
 	for ( int i = 0; i < pSubModel->nummeshes; ++i )
@@ -369,13 +368,12 @@ void CStudioRender::GenerateMorphAccumulator( mstudiomodel_t *pSubModel )
 			if ( !bIsDeltaFlexed )
 				continue;
 
-			ppMeshes[nActiveMeshCount++] = pMesh;
-			Assert( nActiveMeshCount < 512 );
+			meshes.AddToTail( pMesh );
 			break;
 		}
 	}
 
-	if ( nActiveMeshCount == 0 )
+	if ( meshes.Count() == 0 )
 		return;
 
 	// HACK - Just turn off scissor for this model if it is doing morph accumulation
@@ -384,13 +382,15 @@ void CStudioRender::GenerateMorphAccumulator( mstudiomodel_t *pSubModel )
 	// Next, accumulate morphs for appropriate meshes
 	CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
 	pRenderContext->BeginMorphAccumulation();
-	for ( int i = 0; i < nActiveMeshCount; ++i )
+	CUtlVectorFixedGrowable< MorphWeight_t, 512 > weights;
+	for ( int i = 0; i < meshes.Count(); ++i )
 	{
-		mstudiomesh_t *pMesh = ppMeshes[i];
+		mstudiomesh_t *pMesh = meshes[i];
 		studiomeshdata_t *pMeshData = &m_pStudioMeshes[pMesh->meshid];
 
 		int nFlexCount = pMesh->numflexes;
-		MorphWeight_t *pWeights = (MorphWeight_t*)stackalloc( nFlexCount * sizeof(MorphWeight_t) );
+		weights.EnsureCount( nFlexCount );
+		MorphWeight_t *pWeights = weights.Base();
 		ComputeFlexWeights( nFlexCount, pMesh->pFlex(0), pWeights );
 
 		for ( int j = 0; j < pMeshData->m_NumGroup; ++j )
@@ -438,6 +438,8 @@ int CStudioRender::R_StudioRenderFinal( IMatRenderContext *pRenderContext,
 	for ( int i=0 ; i < nBodyPartCount; i++ ) 
 	{
 		m_pSubModel = pBodyPartInfo[i].m_pSubModel;
+		if ( !m_pSubModel )
+			continue;
 
 		// NOTE: This has to run here because it effects flex targets,
 		// so therefore it must happen prior to GenerateMorphAccumulator.
@@ -554,7 +556,13 @@ void CStudioRender::DrawStaticPropShadows( const DrawModelInfo_t &info, const St
 	m_pStudioHdr = info.m_pStudioHdr;
 	m_pStudioMeshes = info.m_pHardwareData->m_pLODs[info.m_Lod].m_pMeshData;
 	m_pStudioHWData = info.m_pHardwareData;
+
+	// Static props have no flex weights, see DrawModelStaticProp
+	bool flexConfig = m_pRC->m_Config.bFlex;
+	m_pRC->m_Config.bFlex = false;
 	DrawShadows( info, flags, BONE_USED_BY_ANYTHING );
+	m_pRC->m_Config.bFlex = flexConfig;
+
 	m_pRC = NULL;
 	m_pBoneToWorld = NULL;
 	m_pStudioHdr = NULL;

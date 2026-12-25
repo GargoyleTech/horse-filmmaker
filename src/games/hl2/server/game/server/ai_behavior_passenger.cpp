@@ -278,9 +278,6 @@ void CAI_PassengerBehavior::FinishEnterVehicle( void )
 //-----------------------------------------------------------------------------
 void CAI_PassengerBehavior::FinishExitVehicle( void )
 {
-	if ( m_hVehicle == NULL )
-		return;
-
 	// Destroy the blocker
 	if ( m_hBlocker != NULL )
 	{
@@ -301,8 +298,12 @@ void CAI_PassengerBehavior::FinishExitVehicle( void )
 		pPhysObj->EnableCollisions( true );
 	}
 
-	m_hVehicle->NPC_RemovePassenger( GetOuter() );
-	m_hVehicle->NPC_FinishedExitVehicle( GetOuter(), (IsPassengerHostile()==false) );
+	// The vehicle may have been removed while we were getting out
+	if ( m_hVehicle != NULL )
+	{
+		m_hVehicle->NPC_RemovePassenger( GetOuter() );
+		m_hVehicle->NPC_FinishedExitVehicle( GetOuter(), (IsPassengerHostile()==false) );
+	}
 
 	SetPassengerState( PASSENGER_STATE_OUTSIDE );
 
@@ -593,6 +594,9 @@ bool CAI_PassengerBehavior::GetExitPoint( int nSequence, Vector *vecExitPoint, Q
 //-----------------------------------------------------------------------------
 bool CAI_PassengerBehavior::ReserveEntryPoint( VehicleSeatQuery_e eSeatSearchType )
 {
+	if ( m_hVehicle == NULL )
+		return false;
+
 	// FIXME: Move all this logic into the NPC_EnterVehicle function?
 	// Find any seat to get into
 	int nSeatID = m_hVehicle->GetServerVehicle()->NPC_GetAvailableSeat( GetOuter(), GetRoleName(), eSeatSearchType );
@@ -867,7 +871,10 @@ void CAI_PassengerBehavior::DetachFromVehicle( void )
 	GetOuter()->AddFlag( FL_FLY );
 	GetOuter()->SetGroundEntity( NULL );
 	GetOuter()->SetCollisionGroup( COLLISION_GROUP_NPC );
-	m_hVehicle->RemovePhysicsChild( GetOuter() );
+	if ( m_hVehicle != NULL )
+	{
+		m_hVehicle->RemovePhysicsChild( GetOuter() );
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -1397,8 +1404,11 @@ void CAI_PassengerBehavior::PrescheduleThink( void )
 {
 	BaseClass::PrescheduleThink();
 
+	// The vehicle can be removed while we're still on our way to it
+	bool bLostVehicle = ( m_bEnabled && m_hVehicle == NULL );
+
 	// If we're outside the vehicle, we need to turn this behavior off immediately
-	if ( GetPassengerState() == PASSENGER_STATE_OUTSIDE && HasCondition( COND_PASSENGER_CANCEL_ENTER ) )
+	if ( GetPassengerState() == PASSENGER_STATE_OUTSIDE && ( bLostVehicle || HasCondition( COND_PASSENGER_CANCEL_ENTER ) ) )
 	{
 		// Clear out our passenger intent
 		m_PassengerIntent = PASSENGER_INTENT_NONE;

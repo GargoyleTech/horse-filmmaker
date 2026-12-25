@@ -1,10 +1,11 @@
-"""Opt-in F11 round trip on each staged client. Requires Windows, psutil and pywin32."""
+"""Opt-in F11 round trip on each staged client. Requires Windows and pywin32."""
 from pathlib import Path
 import re
 import time
 
 import win32gui
 
+import sandbox
 import live_game as lg
 import sfm_game as sg
 
@@ -49,5 +50,6 @@ def run_profile(profile: sg.Profile, output: Path) -> None:
 
 
 if __name__ == "__main__":
+    sandbox.ensure()
     for profile in sg.selected():
         check(profile, sg.ROOT / "build/dx11/game")

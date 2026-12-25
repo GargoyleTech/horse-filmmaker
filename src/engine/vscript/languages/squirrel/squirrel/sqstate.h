@@ -95,7 +95,10 @@ public:
 	SQObjectPtr _constructoridx;
 #ifndef NO_GARBAGE_COLLECTOR
 	SQCollectable *_gc_chain;
+	SQCollectable *_release_chain;
+	SQInteger _nreleases;
 #endif
+	SQInteger _nexecutes;	// of all threads
 	SQObjectPtr _root_vm;
 	SQObjectPtr _table_default_delegate;
 	static SQRegFunction _table_default_delegate_funcz[];

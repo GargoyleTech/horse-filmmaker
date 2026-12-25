@@ -256,6 +256,7 @@ if 'build' in sys.argv:
                    .arg(s.shot).arg(probeVar).arg(v).arg(base));
             dismiss("end");
             report(QString("CHECK no_modal_left: %1").arg(verdict(!QApplication::activeModalWidget() && !QApplication::activePopupWidget())));
+            report("DONE");
             return false;
         }
         return false;

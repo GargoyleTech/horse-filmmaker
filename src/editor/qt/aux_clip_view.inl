@@ -11,9 +11,7 @@
     // neighbours (element index on auxLane). The editor takes it with the
     // "timing" changeAux so all three clips change in one undo step.
     QMap<int,ClipState> auxSlide;
-    // Retail starts every timeline drag under its operation's scope
-    // (CQTimelineEditorOps 0x16a340/0x16a3e0/0x16a530): sound and overlay
-    // clips use the same names as film clip drags (edgeUndoLabel).
+    // Sound and overlay drags share film clip undo scope names (edgeUndoLabel).
     QString auxDragUndoLabel()const{
         if(auxAction==TrimStart || auxAction==TrimEnd)return tr("Drag Edge Operation");
         if(auxAction==SlipMedia || auxAction==SlideClip || auxAction==ScaleClip)return tr("Drag Clip Operation");
@@ -52,9 +50,7 @@
                 if(!r.intersects(clipViewport()))continue;
                 const bool selected=hasClip(c.id);
                 p.save();p.setClipRect(r,Qt::IntersectClip);
-                // Retail clip colors (InitColors 0x171c20, map +0x300, read by
-                // PaintBackground 0x166cb0 when the clip has no color): FX
-                // 0x793030, channel 0x796f30, opaque.
+                // Default opaque clip colors: FX 0x793030, channel 0x796f30.
                 const QColor fallback=lane->kind==2?QColor(0x79,0x30,0x30):QColor(0x79,0x6f,0x30);
                 drawClipFill(p,r,c,fallback,muted || a.muted,a!=c.state);
                 p.setPen(QPen(selected?QColor(255,194,81):QColor(172,172,172),selected?2:1));
@@ -82,9 +78,7 @@
             if(!SoundTransfer::placement(item,to->binding.base,p))return false;
             ++count;
         }
-        // GetClips_192860 (cdragmoveclipsoperation/undo.cpp:100-120): only the
-        // selected clips on the pressed clip's track change tracks; a
-        // selection on other tracks stays where it is.
+        // Only selected clips on the pressed clip's track change tracks.
         return count>0 && hasClip(c.id);
     }
     QStringList laneSelection(int lane)const{
@@ -210,11 +204,8 @@
         }else{auxScale=0;clipSnapText.clear();}
         update();
     }
-    // CDragClipBodyOperation 0x18f1a0 mode 15 (Clip Roll Stick Roll) on an
-    // effects or channel track: the clip moves by the delta, the previous
-    // clip on the track (FindPrevFilmClip) grows by it and the next clip's
-    // start and offset follow it while its end stays, each neighbour keeping
-    // at least a tick. Without neighbours this is a plain move.
+    // Slide (Clip Roll Stick Roll): move clip by delta, resize prev end and
+    // next start+offset to match (each neighbor keeps at least a tick).
     void slideAux(const Clip &c,int target){
         const auto lane=s.tracks.constFind(auxLane);
         if(lane==s.tracks.cend())return;

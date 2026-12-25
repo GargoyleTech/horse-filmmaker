@@ -117,6 +117,9 @@ public:
 
 	// See CL_HandlePureServerWhitelist for what this is for.
 	virtual void		ReloadFilesInList( IFileList *pFilesToReload ) = 0;
+
+	// Host_Error() has jumped out of a map load
+	virtual void		Map_AbortLoad( void ) = 0;
 };
 
 extern IModelLoader *modelloader;
@@ -147,6 +150,7 @@ public:
 	static void			Init( model_t *pMapModel, const char *pLoadname );
 	static void			InitFromMemory( model_t *pMapModel, const void *pData, int nDataSize );
 	static void			Shutdown( void );
+	static void			Abort( void );
 	static int			GetRefCount( void );
 	
 	// Free the lighting lump (increases free memory during loading on 360)

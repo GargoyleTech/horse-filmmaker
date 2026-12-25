@@ -444,6 +444,12 @@ bool CVTFTexture::Init( int nWidth, int nHeight, int nDepth, ImageFormat fmt, in
 	// Need to do this because Shutdown deallocates the low-res image
 	m_nLowResImageWidth = m_nLowResImageHeight = 0;
 
+	if ( ImageSizeOverflows( 0, m_Format ) )
+	{
+		Warning( "Image is too large!\n" );
+		return false;
+	}
+
 	// Allocate me some bits!
 	int iMemorySize = ComputeTotalSize();
 	AllocateImageData( iMemorySize );
@@ -567,7 +573,12 @@ void CVTFTexture::ImageFileInfo( int nFrame, int nFace, int nMipLevel, int *pSta
 	int iMipDepth;
 
 	ResourceEntryInfo const *pImageDataInfo = FindResourceEntryInfo( VTF_LEGACY_RSRC_IMAGE );
-	Assert( pImageDataInfo );
+	if ( !pImageDataInfo )
+	{
+		*pStartLocation = 0;
+		*pSizeInBytes = 0;
+		return;
+	}
 
 	// The image data start offset
 	int nOffset = pImageDataInfo->resData;
@@ -612,12 +623,17 @@ void CVTFTexture::ImageFileInfo( int nFrame, int nFace, int nMipLevel, int *pSta
 int CVTFTexture::FileSize( int nMipSkipCount ) const
 {
 	ResourceEntryInfo const *pImageDataInfo = FindResourceEntryInfo( VTF_LEGACY_RSRC_IMAGE );
-	Assert( pImageDataInfo );
+
+	// Callers read this many bytes, so 0 makes the following Unserialize fail
+	if ( !pImageDataInfo || ImageSizeOverflows( nMipSkipCount, m_Format ) )
+		return 0;
 
 	int nOffset = pImageDataInfo->resData;
 
 	int nFaceSize = ComputeFaceSize( nMipSkipCount );
 	int nImageSize = nFaceSize * m_nFaceCount * m_nFrameCount;
+	if ( nOffset < 0 || nImageSize > INT_MAX - nOffset )
+		return 0;
 	return nOffset + nImageSize;
 }
 
@@ -655,6 +671,12 @@ bool CVTFTexture::LoadImageData( CUtlBuffer &buf, const VTFFileHeader_t &header,
 
 		ComputeMipLevelDimensions( nSkipMipLevels, &m_nWidth, &m_nHeight, &m_nDepth );
 		m_nMipCount -= nSkipMipLevels;
+	}
+
+	if ( ImageSizeOverflows( 0, m_Format ) )
+	{
+		Warning( "*** Encountered VTF that is too large to load!\n" );
+		return false;
 	}
 
 	// read the texture image (including mipmaps if they are there and needed.)
@@ -823,6 +845,9 @@ bool CVTFTexture::ResourceMemorySection::LoadData( CUtlBuffer &buf, CByteswap &b
 	int iDataSize = 0;
 	buf.Get( &iDataSize, sizeof( iDataSize ) );
 	byteSwap.SwapBufferToTargetEndian( &iDataSize );
+
+	if ( iDataSize < 0 || iDataSize > buf.GetBytesRemaining() )
+		return false;
 
 	// Read the actual data
 	AllocateData( iDataSize );
@@ -1012,6 +1037,22 @@ bool CVTFTexture::Unserialize( CUtlBuffer &buf, bool bHeaderOnly, int nSkipMipLe
 		Warning( "*** Encountered VTF invalid texture size!\n" );
 		return false;
 	}
+	if ( header.numFrames == 0 )
+	{
+		Warning( "*** Encountered VTF without any frames!\n" );
+		return false;
+	}
+	if ( header.imageFormat < 0 || header.imageFormat >= NUM_IMAGE_FORMATS ||
+		 header.lowResImageFormat < IMAGE_FORMAT_UNKNOWN || header.lowResImageFormat >= NUM_IMAGE_FORMATS )
+	{
+		Warning( "*** Encountered VTF with an unknown image format!\n" );
+		return false;
+	}
+	if ( header.numResources > MAX_RSRC_DICTIONARY_ENTRIES )
+	{
+		Warning( "*** Encountered VTF with too many resources!\n" );
+		return false;
+	}
 
 	m_nWidth = header.width;
 	m_nHeight = header.height;
@@ -1106,6 +1147,12 @@ bool CVTFTexture::Unserialize( CUtlBuffer &buf, bool bHeaderOnly, int nSkipMipLe
 		// Image data
 		ResourceEntryInfo &rei = *FindOrCreateResourceEntryInfo( VTF_LEGACY_RSRC_IMAGE );
 		rei.resData = buf.TellGet() + nLowResImageSize;
+	}
+
+	if ( !FindResourceEntryInfo( VTF_LEGACY_RSRC_IMAGE ) )
+	{
+		Warning( "*** Encountered VTF without image data!\n" );
+		return false;
 	}
 
 	// Caller wants the header component only, avoids reading large image data sets
@@ -1674,6 +1721,39 @@ int CVTFTexture::ComputeTotalSize( ) const
 
 
 //-----------------------------------------------------------------------------
+// Checks whether all faces + frames, starting at the specified mip level,
+// are too big for the int math used by the functions above and below
+//-----------------------------------------------------------------------------
+bool CVTFTexture::ImageSizeOverflows( int iStartingMipLevel, ImageFormat fmt ) const
+{
+	int64 nFaceSize = 0;
+	for ( int i = iStartingMipLevel; i < m_nMipCount; ++i )
+	{
+		int w, h, d;
+		ComputeMipLevelDimensions( i, &w, &h, &d );
+
+		// Same rounding as ImageLoader::GetMemRequired, but only one row of texels or blocks goes through it
+		int nRowSize;
+		if ( ImageLoader::IsCompressed( fmt ) )
+		{
+			nRowSize = ImageLoader::GetMemRequired( w, 4, 1, fmt, false );
+			h = MAX( h >> 2, 1 );
+			d = ( d > 1 && d < 4 ) ? 4 : d;
+		}
+		else
+		{
+			nRowSize = ImageLoader::GetMemRequired( w, 1, 1, fmt, false );
+		}
+
+		nFaceSize += (int64)nRowSize * h * d;
+		if ( nFaceSize > INT_MAX )
+			return true;
+	}
+	return nFaceSize * m_nFaceCount * m_nFrameCount > INT_MAX;
+}
+
+
+//-----------------------------------------------------------------------------
 // Computes the location of a particular frame, face, and mip level
 //-----------------------------------------------------------------------------
 int CVTFTexture::GetImageOffset( int iFrame, int iFace, int iMipLevel, ImageFormat fmt ) const
@@ -1804,6 +1884,12 @@ void CVTFTexture::ConvertImageFormat( ImageFormat fmt, bool bNormalToDUDV, bool 
 	{
 		// 360 textures should be baked in final format
 		Assert( 0 );
+		return;
+	}
+
+	if ( ImageSizeOverflows( 0, fmt ) )
+	{
+		Warning( "VTF is too large to convert to %s!\n", ImageLoader::GetName( fmt ) );
 		return;
 	}
 

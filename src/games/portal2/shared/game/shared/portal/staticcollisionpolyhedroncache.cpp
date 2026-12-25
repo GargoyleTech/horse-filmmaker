@@ -529,9 +529,9 @@ int CStaticCollisionPolyhedronCache::GetStaticPropPolyhedrons( ICollideable *pSt
 			CPhysConvex *ConvexesArray[1024];
 			int iConvexes = physcollision->GetConvexesUsedInCollideable( pCollide->solids[i], ConvexesArray, 1024 );
 
-			if( iConvexes > iOutputArraySize )
+			if( iConvexes > iOutputArraySize - iWrotePolyhedrons )
 			{
-				iConvexes = iOutputArraySize;
+				iConvexes = iOutputArraySize - iWrotePolyhedrons;
 			}				
 
 			for( int j = 0; j != iConvexes; ++j )

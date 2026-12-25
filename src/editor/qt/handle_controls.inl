@@ -15,13 +15,9 @@
                 }
         }
     }
-    // CreateTabbedToolButton 0x69cca0 (toolbutton.cpp): the _activated art is the On
-    // state, which CQTabbedStyle requests while a button is sunken or checked.
-    // hover=false for checkable toggles, so hovering an off toggle keeps its off art.
+    // _activated art is the On/checked state; hover=false keeps off toggles displaying off art.
     static QIcon pressedIcon(const QString &key,bool hover=true){
-        // pause() swaps the play art often: build each icon once per application.
-        // QtStop deletes the QApplication and QtStart may make another: drop icons
-        // built under the old one rather than reuse its pixmaps.
+        // Cache icons per QApplication; drop stale pixmaps if QtStart creates a new one.
         static auto *cache=new QHash<QString,QIcon>;
         static QPointer<QCoreApplication> owner;
         if(owner!=QCoreApplication::instance()){cache->clear();owner=QCoreApplication::instance();}
@@ -50,8 +46,7 @@
         display->addAction(panel->labelsAction);
         display->addAction(panel->thirdsAction);
         display->addAction(panel->safeAction);
-        // x64: replaces Allow Pixel Zoom (retail 0x1a1995). Images now have
-        // the viewport's own resolution, so there is nothing to enlarge.
+        // Viewport images match display resolution; replaces Allow Pixel Zoom.
         display->addAction(panel->cropAction);
         display->addSeparator();
         display->addAction(reverseEffectsAction);
@@ -277,9 +272,7 @@
             bar->aim=bar->button(panel->aimAction);bar->loop=bar->button(loop);bar->mute=bar->button(mute);
             bar->gear->setIcon(pressedIcon("gear"));
             auto menu=bar->gear->menu();
-            // OnAboutToShowToolsMenu 0x1af3f0: Mode | Play, Record Game, Transport | Camera.
-            // x64 Manipulators stands where retail has Mode. The editor transport
-            // actions are shared so both views keep the same playback state.
+            // Shared transport actions keep both views' playback state in sync.
             auto manipulators=menu->addMenu(tr("Manipulators"));
             manipulators->setObjectName("ViewportManipulators");
             const QStringList names={tr("Select"),tr("Move"),tr("Global Move"),tr("Rotate"),tr("Global Rotate"),tr("Screen")};
@@ -498,8 +491,7 @@
         }
         k->accept();return true;
     }
-    // Retail matches controller keys only outside text entry (0x98d54). Keep
-    // Tab and Ctrl+Space for fields and the Script Editor's own completion.
+    // Keep Tab and Ctrl+Space for text fields and Script Editor completion.
     bool yieldTextKeys(QEvent *event){
         if(event->type()!=QEvent::ShortcutOverride)return false;
         auto focus=QApplication::focusWidget();
@@ -654,9 +646,7 @@
     };
     QMap<QString,int> framedParts;
     FrameBounds selectionBounds()const{
-        // Retail collects non-bone dags under a game model (rig handles, eye
-        // targets) separately and frames them only when nothing else is
-        // selected. A lone model root frames just its origin (no bone fill).
+        // Frame non-bone model dags only when nothing else is selected; lone model root frames its origin.
         FrameBounds box,helpers;
         auto include=[&](const QString &id){
             auto it=worldHandles.constFind(id);
@@ -743,10 +733,7 @@
             }
             workPose.roll=0;
             framedParts=selectedParts;
-            // FrameBounds_1a12f0: radius=max(|maxs-mins|,10) (full diagonal),
-            // dist=radius*1.7777778/tan(fovx degrees), FOV at least 1.
-            // x64 caps the FOV below 90 so a wide work camera cannot get a
-            // negative distance and face away. The focus is the orbit distance.
+            // dist = max(|maxs-mins|,10) * 1.7777778 / tan(fovx); cap FOV < 90 to keep distance positive.
             float radius=qMax(10.f,(bounds.hi-bounds.lo).length());
             float fov=qBound(1.f,workPose.fov,89.f);
             workPose.focus=radius*1.7777778f/tanf(fov*.0174532925f);

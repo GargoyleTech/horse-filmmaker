@@ -207,15 +207,16 @@ private:
 	void TestAddDecalTri( int iIndexStart, unsigned short decalHandle, CDispDecal *pDispDecal );
 	void TestAddDecalTri( int iIndexStart, unsigned short decalHandle, CDispShadowDecal *pDispDecal );
 
-	// Allocates fragments...
+	// Allocates fragments... Returns NULL if there is no room.
 	CDispDecalFragment* AllocateDispDecalFragment( DispDecalHandle_t h, int nVerts = 6);
 
 	// Clears decal fragment lists
 	void ClearDecalFragments( DispDecalHandle_t h );
 	void ClearAllDecalFragments();
 
-	// Allocates fragments...
-	CDispShadowFragment* AllocateShadowDecalFragment( DispShadowHandle_t h, int nCount );
+	// Allocates fragments... Returns the fragment's vertices and not the fragment, which
+	// moves when another thread adds one. NULL if there is no room.
+	ShadowVertex_t* AllocateShadowDecalFragment( DispShadowHandle_t h, int nCount );
 
 	// Clears shadow decal fragment lists
 	void ClearShadowDecalFragments( DispShadowHandle_t h );

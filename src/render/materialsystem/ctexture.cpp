@@ -2864,6 +2864,12 @@ void CTexture::Precache()
 		goto precacheFailed;
 	}
 
+	if ( pVTFTexture->FrameCount() < 1 )
+	{
+		Warning( "Material \"%s\" has no frames\n", pCacheFileName );
+		goto precacheFailed;
+	}
+
 	// FIXME: Hack for L4D
 	if ( !Q_strnicmp( pCacheFileName, "materials/graffiti/", 19 ) )
 	{
@@ -2900,7 +2906,8 @@ void CTexture::LoadLowResTexture( IVTFTexture *pTexture )
 	delete [] m_pLowResImage;
 	m_pLowResImage = NULL;
 
-	if ( pTexture->LowResWidth() == 0 || pTexture->LowResHeight() == 0 )
+	// The header can give the size of a low-res image that the file does not have
+	if ( pTexture->LowResWidth() == 0 || pTexture->LowResHeight() == 0 || !pTexture->HasResourceEntry( VTF_LEGACY_RSRC_LOW_RES_IMAGE ) )
 	{
 		m_LowResImageWidth = m_LowResImageHeight = 0;
 		return;
@@ -3310,6 +3317,13 @@ IVTFTexture *CTexture::LoadTextureBitsFromFile( char *pCacheFileName, char **ppR
 	if ( !pVTFTexture->Unserialize( buf, true ) )
 	{
 		Warning( "Error reading texture header \"%s\"\n", pCacheFileName );
+		g_pFullFileSystem->Close( fileHandle );
+		return HandleFileLoadFailedTexture( pVTFTexture );
+	}
+
+	if ( pVTFTexture->FrameCount() < 1 )
+	{
+		Warning( "Texture \"%s\" has no frames\n", pCacheFileName );
 		g_pFullFileSystem->Close( fileHandle );
 		return HandleFileLoadFailedTexture( pVTFTexture );
 	}
@@ -3836,6 +3850,12 @@ void CTexture::ReconstructTexture()
 // Get the shaderapi texture handle associated w/ a particular frame
 ShaderAPITextureHandle_t CTexture::GetTextureHandle( int nFrame, int nTextureChannel )
 {
+	// Bind also uses frame 0 for a negative frame
+	if ( nFrame < 0 )
+	{
+		nFrame = 0;
+	}
+
 	if ( nFrame >= m_nFrameCount )
 	{
 		// NOTE: This can happen during alt-tab.  If you alt-tab while loading a level then the first local cubemap bind will do this, for example.

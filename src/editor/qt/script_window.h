@@ -128,11 +128,11 @@ public:
         // cursor to End and calls setTextCursor, so the pane jumps to new output.
         QScrollBar *bar=verticalScrollBar();
         QTextCursor c(document());c.movePosition(QTextCursor::End);
-        auto start=c.block();
+        // A cursor, not a block: the insert can trim the block it starts in.
+        QTextCursor start(c);start.setKeepPositionOnInsert(true);
         QTextCharFormat format;format.setForeground(color);c.insertText(text,format);
         if(executing){
-            if(!start.isValid())start=document()->firstBlock();
-            for(auto b=start;b.isValid();b=b.next()){
+            for(auto b=start.block();b.isValid();b=b.next()){
                 auto source=new Source;source->edit=executing;b.setUserData(source);
                 if(b==c.block())break;
             }

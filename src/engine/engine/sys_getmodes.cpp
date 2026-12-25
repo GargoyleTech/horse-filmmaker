@@ -20,7 +20,6 @@ typedef void *HDC;
 #endif
 
 
-#include "appframework/ilaunchermgr.h"
 
 #include "basetypes.h"
 #include "sysexternal.h"
@@ -57,7 +56,6 @@ typedef void *HDC;
 #include "tier2/tier2.h"
 #include "tier2/renderutils.h"
 #include "tier0/etwprof.h"
-#include "loadscreenupdate.h"
 #include "xbox/xboxstubs.h"
 #include <share.h>
 
@@ -687,10 +685,7 @@ void CVideoMode_Common::SetupStartupGraphic()
             return;
         }
     }
-    // SFM: which startup background loaded, for -sfm_trace_hooks runs (same log and style as
-    // SfmGameModeHooksReport in sfm_game_mode_hooks.cpp). from= is where the filesystem resolves
-    // the file, opened the way LoadVTF's ReadFile opens it: a loose path, or "<vpk base>\<file>"
-    // for a VPK. The engine builds with fopen poisoned; _fsopen keeps the log shared with the editor.
+    // Log which startup background loaded for -sfm_trace_hooks (_fsopen keeps the log shared with the editor).
     if ( CommandLine()->FindParm( "-sfm_trace_hooks" ) )
     {
         char *pszResolved = NULL;

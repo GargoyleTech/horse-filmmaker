@@ -1,15 +1,5 @@
-    // sfmApp document glue (script_methods_r17.cpp:55-59): NewDocument
-    // (dialogs_qt/pyglue_newdoc.cpp), OpenDocument and SaveDocument
-    // (dialogs_qt/pyglue_docio.cpp), CloseDocument and LoadMap
-    // (src/dialogs_qt/pyglue.cpp, SfmPy_CloseDocument_15ace0 and
-    // SfmPy_NewSession_15ada0). Retail runs them inside the script call.
-    // x64: a script cannot replace or save the session it is editing, so each
-    // request is checked now and runs in order after the submission has
-    // committed its edits. The return value reports an accepted request.
-    // Unsaved changes still ask before they are discarded (retail forceSilent
-    // drops them); forceSilent only suppresses the error dialogs.
-    // A New, Open or Close replaces the session, so nothing may follow it:
-    // a later request is refused now rather than accepted and dropped.
+    // Queued sfmApp document/map requests run in order after script edits commit.
+    // Nothing may follow a replacing request (New/Open/Close). forceSilent only suppresses error dialogs.
     struct ScriptDocumentRequest{std::function<void()> work;int run;bool replaces;};
     QList<ScriptDocumentRequest> scriptDocumentWork;
     // Counts runEditorScript calls; each request remembers the script that queued it.
@@ -28,9 +18,7 @@
             if(scriptDocumentWork.at(i).run==run)scriptDocumentWork.removeAt(i);
         return scriptDocumentWork.size()!=before;
     }
-    // forceSilent for the queued work: openFile, saveDmx and save report
-    // through editorWarning instead of message boxes and refuse instead of
-    // opening a file or map picker. The unsaved-changes prompt still asks.
+    // Suppresses error boxes and pickers during queued script calls; unsaved prompt still asks.
     bool scriptSilent=false;
     struct ScriptSilence{
         bool &flag;bool old;
@@ -151,7 +139,7 @@
         },true);
     }
     int scriptLoadMap(QString name,bool silent){
-        // An empty name opens the map picker, as retail does.
+        // Empty name opens the map picker.
         name=QDir::fromNativeSeparators(name.trimmed());
         if(name.isEmpty())return queueScriptDocument([this]{loadMap();})?1:0;
         if(name.startsWith("maps/",Qt::CaseInsensitive))name.remove(0,5);

@@ -1003,8 +1003,8 @@ void C_ProjectedWallEntity::PostDataUpdate( DataUpdateType_t updateType )
 					const byte *predictedFrame = (const byte *)GetPredictedFrame( i );
 				
 					//grab the pointer from the predicted frame
-					CPhysCollide *pPredictedCollide;
-					Q_memcpy( &pPredictedCollide, predictedFrame + s_iActiveCollideableFlatFieldOffset, sizeof( int ) );
+					CPhysCollide *pPredictedCollide = NULL;
+					Q_memcpy( &pPredictedCollide, predictedFrame + s_iActiveCollideableFlatFieldOffset, sizeof( pPredictedCollide ) );
 
 					if( pPredictedCollide )
 					{

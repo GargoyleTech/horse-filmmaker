@@ -42,7 +42,7 @@ bool QtScriptSelectionPose(void **dags,int count,int space,void *reference,float
         VectorTransform(position,inverse,local);
         position=local/frame.scale;
 
-        // Retail re-expresses the rotation axis while preserving the angle.
+        // Re-express the rotation axis while preserving the angle.
         float angle;
         Vector worldAxis,localAxis;
         QuaternionAxisAngle(orientation,worldAxis,angle);

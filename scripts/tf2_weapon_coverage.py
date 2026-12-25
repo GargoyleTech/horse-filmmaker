@@ -1,7 +1,6 @@
-"""Inventory TF Game Mode loadouts from local files. Python 3.9+, standard library only.
+"""Inventory TF Game Mode loadouts from local files (Python 3.9+, stdlib only).
 
-Run python scripts/tf2_weapon_coverage.py for Markdown or add --json for source
-locations, grouped defindices and attribute comparisons. No Steam client required.
+    python scripts/tf2_weapon_coverage.py [--json]
 """
 
 import argparse

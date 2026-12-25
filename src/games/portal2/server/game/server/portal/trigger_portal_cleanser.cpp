@@ -216,7 +216,7 @@ CBaseEntity* ConvertToDissolvingProp ( CBaseAnimating *pEnt )
 		char const* pPeriod = V_strrchr( modelName, '.' );
 		pPeriod = pPeriod ? pPeriod : modelName;
 		const int numToWrite = pPeriod - modelName + 1;
-		const int numWritten = V_snprintf( fizzlerModelName, numToWrite, modelName );
+		const int numWritten = V_snprintf( fizzlerModelName, numToWrite, "%s", modelName );
 		Assert( numWritten <= numToWrite && numWritten < ARRAYSIZE( fizzlerModelName ) );
 		V_snprintf( fizzlerModelName + numWritten - 1, ARRAYSIZE( fizzlerModelName ) - numWritten, "_fx_fizzler.mdl" );
 		newModelName = modelinfo->GetModelIndex( fizzlerModelName ) != -1 ? fizzlerModelName : modelName;

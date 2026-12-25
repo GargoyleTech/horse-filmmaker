@@ -1,7 +1,4 @@
-    // Typed value editors of the retail CQSFMPropertyEditorDelegate.
-    // GetEditorInfo_Slot2 (propdelegate_editorinfo_r17.cpp) chooses one by
-    // attribute name and owner type; each is a line edit (or a disabled
-    // label) with a 26 px "..." button (sfmwidgets_c6.cpp, voiddialog).
+    // Typed value editors (line edit or disabled label + 26 px "..." button).
     enum class AssetEditor { None, Map, Avi, Raw, Material, Texture, Model, Element, Binary, Matrix };
     QByteArray elementOwnerType(int handle){
         FieldData info={};
@@ -133,9 +130,7 @@
         }
         return false;
     }
-    // CQSFMMapnameWidget::OnShowEditor: CQAssetPickerDialog "Select .BSP
-    // file" / "BSP Files", filtered by the current text. Retail stores the
-    // file name of the chosen BSP.
+    // Asset picker for .BSP files; stores the chosen BSP filename.
     QString selectBspFile(const QString &text){
         QStringList names;
         QtMountedMaps(&names,[](void *ctx,const char *path){
@@ -268,9 +263,7 @@
         if(value.isEmpty())return;
         submitField(key,value);
     }
-    // CQSFMElementPickerWidget::OnShowEditor (onshoweditor.cpp:150-199):
-    // AddElementsRecursively from the root, SelectFromList "Select Element"
-    // with the current value preselected, then "Set Attribute".
+    // Element picker dialog populated recursively from root ("Set Attribute").
     void selectElementLink(LinkTarget target){
         pause();
         const QString title=tr("Select Element");
@@ -338,9 +331,7 @@
         error=changeLink(target,LinkOp::Reference,tr("Set Attribute"),clip);
         if(!error.isEmpty())QMessageBox::warning(this,title,error);
     }
-    // CQVoidLabel::OnShowEditor / CQVoidDialog (voiddialog_ctor.cpp:13-50):
-    // "Edit binary data:" with a live size label, Revert and an Overwrite
-    // toggle kept with the geometry under PropertyEditorVoidDialog.
+    // Binary data editor dialog; geometry persisted under PropertyEditorVoidDialog.
     static QString voidHexText(const QByteArray &data){
         QStringList lines;
         for(int i=0;i<data.size();i+=16)lines<<QString::fromLatin1(data.mid(i,16).toHex(' ').toUpper());
@@ -367,10 +358,7 @@
         }catch(const std::exception &ex){return QString::fromLocal8Bit(ex.what());}
         return commitArray(key,-1,tr("Set Attribute"),before,after);
     }
-    // CQVMatrixLabel::OnShowEditor (r3_labels.cpp:92-107): a CQVMatrixDialog
-    // Qt::Popup at the cursor with 16 float edits (vmatrixdialog.cpp);
-    // OnAccepted commits under the undo label "Set Attribute". Like the
-    // retail GetMatrix, unparsable text reads as 0.
+    // 4x4 matrix popup at cursor; unparsable cells read as 0.
     void editMatrixField(QTreeWidgetItem *item){
         FieldKey key;FieldChange field;
         if(!fieldFor(item,key,field) || field.kind()!=14 || field.value.size()<64){

@@ -254,7 +254,7 @@ static void SendToConsole( const char *pszCommand )
 		return;
 	}
 
-	engine->ClientCommand( pPlayer->edict(), pszCommand );
+	engine->ClientCommand( pPlayer->edict(), "%s", pszCommand );
 }
 
 //-----------------------------------------------------------------------------
@@ -523,6 +523,17 @@ static void SetDucking( const char *pszLayerName, const char *pszMixGroupName, f
 		WRITE_FLOAT( factor );
 	MessageEnd();
 }
+
+// SFM: the retail elevator video and voice scripts ask these; this game mode plays no community maps.
+static int GetMapIndexInPlayOrder()
+{
+	return -2;
+}
+
+static int GetNumMapsPlayed()
+{
+	return g_vecLocalMapPlayOrder.Count();
+}
 #endif
 
 
@@ -586,6 +597,8 @@ bool VScriptServerInit()
 				ScriptRegisterFunction( g_pScriptVM, GetDeveloperLevel, "Gets the level of 'develoer'" );
 #if defined ( PORTAL2 )
 				ScriptRegisterFunction( g_pScriptVM, SetDucking, "Set the level of an audio ducking channel" );
+				ScriptRegisterFunction( g_pScriptVM, GetMapIndexInPlayOrder, "Determines which index (by order played) this map is. Returns -1 if entry is not found. -2 if this is not a known community map." );
+				ScriptRegisterFunction( g_pScriptVM, GetNumMapsPlayed, "Returns how many maps the player has played through." );
 #endif	// PORTAL2
 
 				g_pScriptVM->RegisterAllClasses();

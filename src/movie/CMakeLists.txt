@@ -66,22 +66,21 @@ target_compile_options(dmserializers PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/EHsc /FI
 # -----------------------------------------------------------------------------
 set(MO "${CMAKE_CURRENT_SOURCE_DIR}/movieobjects")
 set(MO_UNITS
-    dmeanimationlist dmeanimationset dmeattachment dmeattributereference
+    dmeanimationlist dmeanimationset dmeattributereference
     dmebookmark dmecamera dmechannel dmeclip dmecombinationoperator
-    dmeconnectionoperator dmecontrolgroup dmedag dmedccmakefile
-    dmeeditortypedictionary dmeexpressionoperator dmefaceset dmeflexrules
-    dmegamemodel dmeinput dmejoint dmekeyboardinput dmelight dmelog
-    dmemakefile dmemakefileutils dmematerial dmematerialoverlayfxclip
-    dmemdl dmemdlmakefile dmemesh dmemodel dmemorphoperator dmemouseinput
-    dmeoperator dmeoverlay dmepackoperators dmeparticlesystemdefinition
+    dmeconnectionoperator dmecontrolgroup dmedag
+    dmeeditortypedictionary dmeexpressionoperator dmefaceset
+    dmegamemodel dmeinput dmejoint dmelight dmelog
+    dmematerial dmematerialoverlayfxclip
+    dmemesh dmemodel
+    dmeoperator dmepackoperators dmeparticlesystemdefinition
     dmephonememapping dmerig dmerigconstraintoperators dmerighandle
     dmeselection dmeshape dmesound dmetimeframe dmetimeselection dmetrack
-    dmetrackgroup dmetransform dmetransformcontrol dmetransforminput
-    dmetransformlist dmetransformoperator dmeunpackoperators
-    dmeusersettings dmevertexdata dmmeshcomp dmobjserializer
-    dmedrawsettings exportfacialanimation movieobjects_interfaces
+    dmetrackgroup dmetransform dmetransformcontrol
+    dmetransformlist
+    dmeusersettings dmevertexdata dmmeshcomp
+    exportfacialanimation movieobjects_interfaces
     log offset studio_support
-    attributeboolchoicepanel attributeintchoicepanel attributestringchoicepanel
 )
 list(TRANSFORM MO_UNITS PREPEND "${MO}/")
 list(TRANSFORM MO_UNITS APPEND ".cpp")
@@ -98,7 +97,7 @@ target_include_directories(movieobjects PRIVATE "${MO}" ${MV_PUB_INC})
 target_compile_definitions(movieobjects PRIVATE _LIB MOVIEOBJECTS_LIB)
 target_compile_options(movieobjects PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/EHsc /FI${MV_PRE}>)
 set_source_files_properties(
-    "${MO}/studio_support.cpp" "${MO}/dmemdl.cpp" "${MO}/dmemdlmakefile.cpp"
+    "${MO}/studio_support.cpp"
     "${CMAKE_SOURCE_DIR}/src/core/public_src/collisionutils.cpp"
     "${CMAKE_SOURCE_DIR}/src/core/public_src/studio.cpp"
     PROPERTIES COMPILE_OPTIONS "/EHsc;/FI${MV_PRE};/FImathlib/ssemath.h"
@@ -165,7 +164,6 @@ sfm_configure_source_target(particlequery STD 17)
 target_include_directories(particlequery PRIVATE
     "${CMAKE_SOURCE_DIR}/src/editor/vgui/ifm_src"
     "${CMAKE_SOURCE_DIR}/src/editor/vgui/ifm_src/include"
-    "${CMAKE_SOURCE_DIR}/src/editor/vgui/ifm_src/elements"
     "${CMAKE_SOURCE_DIR}/src/editor/vgui/ifm_src/document"
     "${CMAKE_SOURCE_DIR}/src/games/common/headers/game/shared"
     "${CMAKE_SOURCE_DIR}/src/games/common/headers/game/client"
@@ -180,14 +178,13 @@ add_library(choreoobjects STATIC
     "${CH}/choreochannel.cpp"
     "${CH}/choreoevent.cpp"
     "${CH}/choreoscene.cpp"
-    "${CH}/sceneimage.cpp"
 )
 sfm_configure_source_target(choreoobjects)
 target_include_directories(choreoobjects PRIVATE "${CH}" "${CMAKE_SOURCE_DIR}/src/games/common/headers/game/shared" "${CMAKE_SOURCE_DIR}/src/core/common/utils_common")
 target_compile_definitions(choreoobjects PRIVATE _LIB)
 
 set(RT "${CMAKE_CURRENT_SOURCE_DIR}/raytrace")
-add_library(raytrace STATIC "${RT}/raytrace.cpp" "${RT}/trace2.cpp" "${RT}/trace3.cpp")
+add_library(raytrace STATIC "${RT}/raytrace.cpp")
 sfm_configure_source_target(raytrace)
 target_include_directories(raytrace PRIVATE "${RT}" "${CMAKE_SOURCE_DIR}/src/core/common/utils_common")
 target_compile_definitions(raytrace PRIVATE _LIB)

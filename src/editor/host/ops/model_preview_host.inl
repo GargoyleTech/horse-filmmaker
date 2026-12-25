@@ -88,8 +88,7 @@ bool QtGraphicsAdapter(char *name,int capacity,unsigned &versionHigh,unsigned &v
     versionLow=info.m_nDriverVersionLow;
     return *name!=0;
 }
-// Studio hull used by CMovieDoc::CreateEditorGameModel (0x292800) to
-// place a new model in front of the camera.
+// Studio hull used to place a new model in front of the camera.
 bool QtModelHull(const char *path,float *mins,float *maxs){
     if(!cache || !path || !*path || !mins || !maxs)return false;
     MDLHandle_t handle=cache->FindMDL(path);

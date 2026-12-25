@@ -1031,6 +1031,8 @@ void CSceneEntity::PrecacheScene( CChoreoScene *scene )
 					if ( !subscene )
 					{
 						subscene = LoadScene( event->GetParameters(), this );
+						if ( !subscene )
+							break;
 						subscene->SetSubScene( true );
 						event->SetSubScene( subscene );
 
@@ -2808,6 +2810,8 @@ void CSceneEntity::BuildSortedSpeakEventSoundsPrefetchList(
 					if ( !subscene )
 					{
 						subscene = LoadScene( event->GetParameters(), this );
+						if ( !subscene )
+							break;
 						subscene->SetSubScene( true );
 						event->SetSubScene( subscene );
 
@@ -3368,7 +3372,7 @@ void CSceneEntity::StartEvent( float currenttime, CChoreoScene *scene, CChoreoEv
 
 	case CChoreoEvent::PERMIT_RESPONSES:
 		{
-			if ( IsMultiplayer() )
+			if ( !pActor || IsMultiplayer() )
 				break;
 
 			DispatchStartPermitResponses( scene, pActor, event );
@@ -3526,7 +3530,7 @@ void CSceneEntity::EndEvent( float currenttime, CChoreoScene *scene, CChoreoEven
 
 	case CChoreoEvent::PERMIT_RESPONSES:
 		{
-			if ( IsMultiplayer() )
+			if ( !pActor || IsMultiplayer() )
 				break;
 
 			DispatchEndPermitResponses( scene, pActor, event );

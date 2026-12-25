@@ -180,7 +180,8 @@ bool CPortalGameRules::AllowDamage( CBaseEntity *pVictim, const CTakeDamageInfo 
 
 bool CPortalGameRules::IsSavingAllowed( void )
 {
-	if ( UTIL_GetLocalPlayerOrListenServerHost()->GetBonusChallenge() > 0 )
+	CBasePlayer *pPlayer = UTIL_GetLocalPlayerOrListenServerHost();
+	if ( pPlayer && pPlayer->GetBonusChallenge() > 0 )
 	{
 		return false;
 	}

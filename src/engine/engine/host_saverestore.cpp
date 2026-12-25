@@ -599,6 +599,12 @@ int CSaveRestore::SaveGameSlot( const char *pSaveName, const char *pSaveComment,
 	// open the file to validate it exists, and to clear it
 	if ( bClearFile && !IsX360() )
 	{		
+		// SFM: the first save of a game comes before its save folder exists.
+		if ( !IsXSave() )
+		{
+			g_pFileSystem->CreateDirHierarchy( GetSaveDir(), MOD_DIR );
+		}
+
 		FileHandle_t pSaveFile = g_pSaveRestoreFileSystem->Open( name, "wb" );
 		if (!pSaveFile)
 		{

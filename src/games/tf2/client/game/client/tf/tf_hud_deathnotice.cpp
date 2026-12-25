@@ -430,10 +430,39 @@ void CTFHudDeathNotice::OnGameEvent( IGameEvent *event, DeathNoticeItem &msg )
 			}
 		}
 
-#ifdef SFM_TF_GAME
 		// Resolve after local assists, before AddAdditionalMsg can reallocate
 		// the vector and invalidate the original notice reference.
+#ifdef SFM_TF_GAME
 		ResolveWeaponIcon( event, msg, iCustomDamage );
+#else
+		const wchar_t *pMsg = NULL;
+		switch ( iCustomDamage )
+		{
+		case TF_DMG_CUSTOM_BACKSTAB:
+			Q_strncpy( msg.szIcon, "d_backstab", ARRAYSIZE( msg.szIcon ) );
+			break;
+		case TF_DMG_CUSTOM_HEADSHOT:
+			Q_strncpy( msg.szIcon, "d_headshot", ARRAYSIZE( msg.szIcon ) );
+			break;
+		case TF_DMG_CUSTOM_BURNING:
+			// special-case if custom kill is burning; if the attacker is dead we can't get weapon information, so force flamethrower as weapon
+			Q_strncpy( msg.szIcon, "d_flamethrower", ARRAYSIZE( msg.szIcon ) );
+			msg.wzInfoText[0] = 0;
+			break;
+		case TF_DMG_CUSTOM_SUICIDE:
+			{
+				// display a different message if this was suicide, or assisted suicide (suicide w/recent damage, kill awarded to damager)
+				bool bAssistedSuicide = event->GetInt( "userid" ) != event->GetInt( "attacker" );
+				pMsg = g_pVGuiLocalize->Find( bAssistedSuicide ? "#DeathMsg_AssistedSuicide" : "#DeathMsg_Suicide" );
+				if ( pMsg )
+				{
+					V_wcsncpy( msg.wzInfoText, pMsg, sizeof( msg.wzInfoText ) );
+				}			
+				break;
+			}
+		default:
+			break;
+		}
 #endif
 		if ( !bIsObjectDestroyed )
 		{
@@ -501,37 +530,6 @@ void CTFHudDeathNotice::OnGameEvent( IGameEvent *event, DeathNoticeItem &msg )
 				Assert( false ); // invalid object type
 			}
 		}
-
-#ifndef SFM_TF_GAME
-		const wchar_t *pMsg = NULL;
-		switch ( iCustomDamage )
-		{
-		case TF_DMG_CUSTOM_BACKSTAB:
-			Q_strncpy( msg.szIcon, "d_backstab", ARRAYSIZE( msg.szIcon ) );
-			break;
-		case TF_DMG_CUSTOM_HEADSHOT:
-			Q_strncpy( msg.szIcon, "d_headshot", ARRAYSIZE( msg.szIcon ) );
-			break;
-		case TF_DMG_CUSTOM_BURNING:
-			// special-case if custom kill is burning; if the attacker is dead we can't get weapon information, so force flamethrower as weapon
-			Q_strncpy( msg.szIcon, "d_flamethrower", ARRAYSIZE( msg.szIcon ) );
-			msg.wzInfoText[0] = 0;
-			break;
-		case TF_DMG_CUSTOM_SUICIDE:
-			{
-				// display a different message if this was suicide, or assisted suicide (suicide w/recent damage, kill awarded to damager)
-				bool bAssistedSuicide = event->GetInt( "userid" ) != event->GetInt( "attacker" );
-				pMsg = g_pVGuiLocalize->Find( bAssistedSuicide ? "#DeathMsg_AssistedSuicide" : "#DeathMsg_Suicide" );
-				if ( pMsg )
-				{
-					V_wcsncpy( msg.wzInfoText, pMsg, sizeof( msg.wzInfoText ) );
-				}			
-				break;
-			}
-		default:
-			break;
-		}
-#endif
 	} 
 	else if ( FStrEq( "teamplay_point_captured", pszEventName ) || FStrEq( "teamplay_capture_blocked", pszEventName ) || 
 		FStrEq( "teamplay_flag_event", pszEventName ) )

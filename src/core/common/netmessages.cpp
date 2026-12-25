@@ -1436,6 +1436,12 @@ const char *SVC_SpawnBaseline::ToString(void) const
 bool SVC_GameEvent::WriteToBuffer( bf_write &buffer )
 {
 	m_nLength = m_DataOut.GetNumBitsWritten();
+	if ( m_nLength >= ( 1 << 11 ) )
+	{
+		// The receiver would take the rest of the event for other messages
+		Warning( "A game event of %d bytes is too long to be sent\n", Bits2Bytes( m_nLength ) );
+		return true;
+	}
 
 	buffer.WriteUBitLong( GetType(), NETMSG_TYPE_BITS );
 	buffer.WriteUBitLong( m_nLength, 11 );  // max 8 * 256 bits

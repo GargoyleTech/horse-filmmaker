@@ -1,11 +1,5 @@
-// CQSFMController::OnLoadMap (sfm_controller_r1e.cpp:25-41) opens
-// CQAssetPickerDialog("Select .BSP file","BSP Files","bsp","maps","bspName").
-// CBaseAssetPicker (baseassetpicker.cpp:933-983) shows a Mod Filter with
-// Rescan, a folder tree, the Mod / BSP Files / Times Used list, a read-only
-// Full Path and a filter that must match every space-separated term.
-// assetpicker.cpp:46-71 hides the picker's own Open/Cancel, Find Asset and the
-// used-only check, so the dialog keeps its own buttons. The x64 message,
-// installed-game tip, header details and validation loop stay.
+// BSP picker dialog: Mod Filter with Rescan, folder tree, asset list, Full Path,
+// and space-separated term filter. Hides the base picker's own Open/Cancel and Find Asset.
 class MapPickerFilter:public QSortFilterProxyModel {
     QString mod,prefix;
     QStringList terms;

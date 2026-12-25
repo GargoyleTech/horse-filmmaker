@@ -25,15 +25,12 @@ struct FilmResolve {
     bool aoReady=false,progressiveAO=false;
     int width=0,height=0;
     bool ready=false;
-    // The startup set shares the window's size and depth buffer and resolves
-    // to the swap chain. A private set has an owner, which names its targets
-    // and materials, any size, and a matching byte target so the final combine
-    // never touches the window.
+    // Startup set shares window size/depth and resolves to the swap chain.
+    // Private sets own their targets at any size and never touch the window.
     ITexture *output=nullptr,*previousOutput=nullptr;
     std::string owner;
     FilmTargetOptions options;
     bool hdr=false;
-    unsigned generation=0;
     using QueueColor=bool (*)(void **,int,int);
     using MapColor=int (*)(void *,unsigned char *,int,int,bool);
     QueueColor queueColor=nullptr;
@@ -261,8 +258,8 @@ private:
         ready=true;return true;
     }
     bool findVariables(){
-        // Material reloads replace the IMaterialVar instances of a live material.
-        generation=MovieMaterialGeneration();
+        // Material reloads replace the IMaterialVar instances of a live material
+        // and do not all run the release callback, so every pass starts here.
         bool ok=true;
         auto var=[&](IMaterial *m,const char *name){
             bool found=false;
@@ -302,11 +299,8 @@ public:
         ctx->PopRenderTargetAndViewport();
         return reduced;
     }
-    // Whether this view goes without a normal view of its own. The renderer
-    // then draws the opaque part of the picture twice, the first time for the
-    // occlusion. finishInline tells if that worked. If not, call occlude and
-    // draw the picture again. That stays so for the rest of the shot, or each
-    // of its samples would be drawn once in vain.
+    // Inline occlusion draws opaque geometry twice. If finishInline fails,
+    // fall back to separate occlude + draw for the rest of the shot.
     bool beginInline(IMatRenderContext *ctx,const CViewSetup &view,CDmeCamera *cam,const void *shot,int index,int mode,bool isolate){
         if(!hookOpaque || refused==shot || !reducedOcclusion(mode,isolate))return false;
         // Hardware morphs are rendered to a texture first, which the first of
@@ -398,7 +392,7 @@ public:
     // each corner in addition to screen UVs. Preserve the shifted frustum
     // across aperture samples and subpixel jitter.
     void occlude(IEngineTool *engine,IMatRenderContext *ctx,CViewSetup view,CDmeCamera *cam,int index,int mode,bool isolate){
-        if(generation!=MovieMaterialGeneration() && !findVariables())return;
+        if(!findVariables())return;
         const bool reduced=normalView(engine,ctx,view,reducedOcclusion(mode,isolate)?native:nullptr);
         if(reduced){
             ctx->PushRenderTargetAndViewport(mask,0,0,width,height);
@@ -447,10 +441,8 @@ public:
         ctx->SetVectorRenderingParameter(VECTOR_RENDERPARM_AMBIENT_OCCLUSION_TINT,Vector(0,0,0));
     }
     bool available(int w,int h)const{return ready && w==width && h==height;}
-    // The bloom blur stops at 17 texels, which cuts off a wide one. Scale the
-    // spread it really has, not its nominal sigma, or the bloom would look
-    // wider in a small viewport than in the export. Variances of repeated
-    // blurs add up, so a large viewport repeats a narrower one.
+    // Bloom kernel caps at 17 texels; scale by effective spread and repeat
+    // passes on large viewports so apparent width matches exports.
     static void scaleBlur(float pixelScale,float *sigma,int *repeat){
         auto spread=[](double s){
             double sum=1,moment=0;
@@ -471,7 +463,7 @@ public:
         *sigma=float(high);
     }
     void resolve(IMatRenderContext *ctx,int index,float scale,float radius,bool display,bool floating,float pixelScale=1){
-        if(generation!=MovieMaterialGeneration() && !findVariables())return;
+        if(!findVariables())return;
         auto draw=[&](ITexture *dest,IMaterial *pass,int w,int h){
             ctx->PushRenderTargetAndViewport(dest,0,0,w,h);
             ctx->DrawScreenSpaceRectangle(pass,0,0,w,h,0,0,float(w-1),float(h-1),w,h);

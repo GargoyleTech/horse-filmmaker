@@ -1,6 +1,4 @@
-// CQMotionEditorController::RemoveRedundantKeys (0x11a210) asks each
-// selected channel's log to reduce its entire top layer with keepEnds=false.
-// Use a detached native layer so the Qt command can publish all tracks at once.
+// Reduces each selected channel's top layer (keepEnds=false) on a detached layer for batch publish.
 namespace QtMotionReduction {
 template<class T> static bool reduce(CDmeLog *owner,CDmeLogLayer *layer,void *ctx,
                                      void (*send)(void*,const PoseKey&)){

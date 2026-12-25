@@ -2410,6 +2410,18 @@ void CGameServer::ExecGameTypeCfg( const char *mapname )
 	}
 }
 
+// SpawnServer keeps the files of the map open. A Host_Error can jump out of it, then the host state ends the access.
+static bool s_bMapAccess = false;
+
+void SV_EndMapAccess()
+{
+	if ( !s_bMapAccess )
+		return;
+
+	s_bMapAccess = false;
+	g_pFileSystem->EndMapAccess();
+}
+
 /*
 ================
 SV_SpawnServer
@@ -2604,6 +2616,7 @@ bool CGameServer::SpawnServer( char *mapname, char *startspot )
 	GetMapPathNameOnDisk( szNameOnDisk, szModelName, sizeof( szNameOnDisk ) );
 	g_pFileSystem->AddSearchPath( szNameOnDisk, "GAME", PATH_ADD_TO_HEAD );
 	g_pFileSystem->BeginMapAccess();
+	s_bMapAccess = true;
 
 	if ( !CommandLine()->FindParm( "-allowstalezip" ) )
 	{
@@ -2620,7 +2633,7 @@ bool CGameServer::SpawnServer( char *mapname, char *startspot )
 	{
 		ConMsg( "Couldn't spawn server %s\n", szModelName );
 		m_State = ss_dead;
-		g_pFileSystem->EndMapAccess();
+		SV_EndMapAccess();
 		return false;
 	}
 
@@ -2637,7 +2650,7 @@ bool CGameServer::SpawnServer( char *mapname, char *startspot )
 		{
 			ConMsg( "Couldn't CRC server map: %s\n", szNameOnDisk );
 			m_State = ss_dead;
-			g_pFileSystem->EndMapAccess();
+			SV_EndMapAccess();
 			return false;
 		}
 
@@ -2690,7 +2703,7 @@ bool CGameServer::SpawnServer( char *mapname, char *startspot )
 	for ( i = 1 ; i < host_state.worldbrush->numsubmodels ; i++ )
 	{
 		// Add in world brush models
-		char localmodel[5]; // inline model names "*1", "*2" etc
+		char localmodel[16]; // inline model names "*1", "*2" etc
 		Q_snprintf( localmodel, sizeof( localmodel ), "*%i", i );
 
 		PrecacheModel( localmodel, RES_FATALIFMISSING | RES_PRELOAD, modelloader->GetModelForName( localmodel, IModelLoader::FMODELLOADER_SERVER ) );
@@ -2756,7 +2769,7 @@ bool CGameServer::SpawnServer( char *mapname, char *startspot )
 
 	COM_TimestampedLog( "SV_SpawnServer -- Finished" );
 
-	g_pFileSystem->EndMapAccess();
+	SV_EndMapAccess();
 	return true;
 }
 

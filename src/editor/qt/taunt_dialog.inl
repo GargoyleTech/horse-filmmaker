@@ -59,10 +59,7 @@
             auto state=new QLabel;state->setTextFormat(Qt::RichText);status[row-1]=state;
             auto browse=new QPushButton(tr("..."));browse->setFixedWidth(26);browse->setAutoDefault(false);browse->setDefault(false);browseButtons[row-1]=browse;
             paths->addWidget(text,row,0);paths->addWidget(edit,row,1);paths->addWidget(state,row,2);paths->addWidget(browse,row,3);
-            // exporttaunt5.cpp: each Browse opens a CQTabbedFileDialog with a
-            // "Browse For ..." caption whose state persists per field under
-            // FileDialogs/<key>/dialogstate_1, saved only when accepted.
-            // The field's current path still seeds the folder (x64).
+            // Persist per-field dialog state under FileDialogs/<key>/dialogstate_1 on accept.
             connect(browse,&QPushButton::clicked,&dialog,[&,edit,directory,filter,caption,key]{
                 // Native Windows chooser; only the last folder is remembered per field.
                 const QString dirKey="FileDialogs/"+key+"/directory_1";
@@ -81,8 +78,7 @@
         };
         pathRow(1,tr("Game Tree:"),tr("The root directory of the game tree"),game,true,{},
                 tr("Browse For Game Directory Root"),QStringLiteral("exportTauntGameDir"));
-        // Retail BrowseForContent restores exportTauntContentDir but saves into
-        // exportTauntGameDir; x64 saves to the key it restores.
+        // Save to exportTauntContentDir (retail saved to exportTauntGameDir).
         pathRow(2,tr("Content Tree:"),tr("The root directory of the content tree"),content,true,{},
                 tr("Browse For Content Directory Root"),QStringLiteral("exportTauntContentDir"));
         pathRow(3,tr("Studiomdl:"),tr("The studiomdl.exe which should be used to compile MDLs for the specified game tree"),compiler,false,tr("studiomdl.exe (studiomdl.exe);;Executables (*.exe);;All Files (*.*)"),

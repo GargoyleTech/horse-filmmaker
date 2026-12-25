@@ -112,8 +112,7 @@ namespace {
         state.m_bProjectOnDynamicModels = true;
         if(CommandLine()->FindParm("-sfm_test_unshadowed"))state.m_bEnableShadows=false;
         if (!state.m_pSpotlightTexture || state.m_pSpotlightTexture->IsError()) return "gobo texture unavailable";
-        // The retail slider includes zero, but perspective projection
-        // needs a positive near plane. Keep the authored log unchanged.
+        // Slider allows zero, but projection needs a positive near plane; leave authored log alone.
         if (state.m_NearZ == 0.f) state.m_NearZ = .1f;
         const bool valid=state.m_vecLightOrigin.IsValid() && state.m_quatOrientation.IsValid()
             && state.m_NearZ > 0 && state.m_FarZ > state.m_NearZ && std::isfinite(state.m_FarZ)

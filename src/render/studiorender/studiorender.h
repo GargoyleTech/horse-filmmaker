@@ -618,9 +618,9 @@ private:
 		int nCount, StudioArrayInstanceData_t *pInstanceData, int nInstanceStride, int nFlags );
 	int BuildSortedRenderList( MeshRenderData2_t *pRenderData, int *pTotalStripCount, const StudioModelArrayInfo2_t &drawInfo, 
 		int nCount, StudioArrayData_t *pArrayData, int nInstanceStride, int nFlags );
-	void BuildForcedMaterialRenderList( MeshRenderData_t *pRenderData, int *pTotalStripCount, const StudioModelArrayInfo_t &drawInfo, const StudioRenderContext_t &rc, 
+	int BuildForcedMaterialRenderList( MeshRenderData_t *pRenderData, int *pTotalStripCount, const StudioModelArrayInfo_t &drawInfo, const StudioRenderContext_t &rc, 
 		int nCount, StudioArrayInstanceData_t *pInstanceData, int nInstanceStride );
-	void BuildForcedMaterialRenderList( MeshRenderData2_t *pRenderData, 
+	int BuildForcedMaterialRenderList( MeshRenderData2_t *pRenderData, 
 		int *pTotalStripCount, const StudioModelArrayInfo2_t &drawInfo, const StudioRenderContext_t &rc, int nCount, StudioArrayData_t *pArrayData, int nInstanceStride );
 	void RestoreMeshes( int nCount, BaseMeshRenderData_t *pRenderData, int nStride );
 	void DrawMeshRenderData( IMatRenderContext *pRenderContext, const StudioModelArrayInfo_t &drawInfo, int nCount, MeshRenderData_t *pRenderData, int nTotalStripCount, int nFlashlightMask );

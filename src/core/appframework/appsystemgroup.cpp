@@ -9,8 +9,6 @@
 
 #include "tier0/platform.h"
 
-#include "appframework/ilaunchermgr.h"
-
 #include "tier0/platwindow.h"
 #include "appframework/iappsystemgroup.h"
 #include "appframework/iappsystem.h"

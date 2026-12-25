@@ -1230,11 +1230,8 @@ void VOX_ReplaceVirtualNames( channel_t *pchan )
 				// replace last 2 characters in _MAP__ substring
 				// with imap - this effectively makes all 
 				// '_map_' lookups relative to the mapname
-				pszmaptoken[4] = '0';
-				if (imap < 10)
-					Q_snprintf( &(pszmaptoken[5]), 1, "%1d", imap );	
-				else
-					Q_snprintf( &(pszmaptoken[4]), 2, "%d", imap );
+				pszmaptoken[4] = '0' + ( imap / 10 ) % 10;
+				pszmaptoken[5] = '0' + imap % 10;
 			}
 			
 			if ( Q_strstr(szparseword, "V_MYNAME") )
@@ -1758,11 +1755,8 @@ void VOX_BuildVirtualNameList( char *word, CUtlVector< WordBuf >& list )
 			// replace last 2 characters in _MAP__ substring
 			// with imap - this effectively makes all 
 			// '_map_' lookups relative to the mapname
-			pszmaptoken[4] = '0';
-			if (imap < 10)
-				Q_snprintf( &(pszmaptoken[5]), 1, "%1d", imap );	
-			else
-				Q_snprintf( &(pszmaptoken[4]), 2, "%d", imap );
+			pszmaptoken[4] = '0' + ( imap / 10 ) % 10;
+			pszmaptoken[5] = '0' + imap % 10;
 
 			// Recurse...
 			VOX_BuildVirtualNameList( szparseword, list );

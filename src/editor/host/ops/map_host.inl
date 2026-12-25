@@ -151,10 +151,8 @@ bool QtMapView(const char *map,CameraPose &view){
     return best>0;
 }
 
-// CMovieDoc::GetMapLoadState (moviedoc.cpp:6987): 0 loaded, 1 no map, 2 loading,
-// 3 a different level, -1 before the engine is bound. Retail compares V_FileBase
-// results, which cut workshop names such as cp_x.ugc123 at the first dot. Compare
-// the names without maps/ and .bsp, then the last path component.
+// 0 loaded, 1 no map, 2 loading, 3 different level, -1 engine unbound.
+// Strip maps/ and .bsp rather than V_FileBase so workshop names keep dots.
 int QtMapLoadState(const char *desired){
     if(!qtMapEngine)return -1;
     const bool inGame=qtMapEngine->IsInGame();
@@ -178,8 +176,7 @@ int QtMapLoadState(const char *desired){
     return 0;
 }
 
-// CIFMTool::Init (init.cpp:245, DX support level), SetupSceneImageProcessing
-// (0x2bdfa0, engine window size) and ClientLevelInitPostEntity (r3_hdrcheck.cpp, HDR type).
+// Query DX support level, engine window size and HDR type.
 bool QtRenderHardware(int &dxLevel,int &hdrType,int &width,int &height){
     dxLevel=hdrType=-1;width=height=0;
     if(!qtMapEngine || !g_pMaterialSystemHardwareConfig)return false;
@@ -189,9 +186,8 @@ bool QtRenderHardware(int &dxLevel,int &hdrType,int &width,int &height){
     return true;
 }
 
-// CIFMTool::OnToolActivate (ontoolactivate.cpp:84-130): folders with assets beside
-// usermod that its gameinfo.txt search paths leave out. Returns -1 for another mod.
-// skipped receives the path of usermod/skipped_mods.dat; the editor reads and writes it.
+// Lists mod folders omitted from usermod/gameinfo.txt (-1 for another mod).
+// skipped receives the path of usermod/skipped_mods.dat.
 int QtMissingMods(char *skipped,int capacity,void *ctx,void (*add)(void*,const char*)){
     if(skipped && capacity>0)*skipped=0;
     if(!g_pFullFileSystem || !add)return -1;
@@ -215,7 +211,7 @@ int QtMissingMods(char *skipped,int capacity,void *ctx,void (*add)(void*,const c
         if(searchPaths){
             parsed=true;
             for(auto p=searchPaths->GetFirstValue();p;p=p->GetNextValue()){
-                // x64 gameinfo files may prefix |gameinfo_path| or |all_source_engine_paths|.
+                // gameinfo files may prefix |gameinfo_path| or |all_source_engine_paths|.
                 std::string value=p->GetString();
                 if(!value.empty() && value[0]=='|'){
                     const size_t bar=value.find('|',1);

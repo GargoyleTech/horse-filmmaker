@@ -133,10 +133,8 @@ public:
 	unsigned short		nummarksurfaces;
 
 	short		nummarknodesurfaces;
-	short		unused;
-
-	unsigned short	dispListStart;			// index into displist of first displacement
-	unsigned short	dispCount;				// number of displacements in the list for this leaf
+	unsigned short dispCount;
+	int dispListStart; // A displacement may appear in many leaves.
 };
 
 
@@ -514,7 +512,6 @@ struct msurface2_t
 	int						firstvertindex;	// look up in model->vertindices[] (only uses 17-18 bits?)
 	WorldDecalHandle_t		decals;
 	ShadowDecalHandle_t		m_ShadowDecals; // unsigned short
-	OverlayFragmentHandle_t m_nFirstOverlayFragment;	// First overlay fragment on the surface (short)
 	short					materialSortID;
 	unsigned short			vertBufferIndex;
 
@@ -522,7 +519,8 @@ struct msurface2_t
 	unsigned short			texinfo : 15;
 
 	IDispInfo				*pDispInfo;         // displacement map information
-	int						visframe;		// should be drawn when node is crossed
+	int visframe; // should be drawn when node is crossed
+	OverlayFragmentHandle_t m_nFirstOverlayFragment;
 };
 
 inline unsigned short MSurf_AreDynamicShadowsEnabled( SurfaceHandle_t surfID )

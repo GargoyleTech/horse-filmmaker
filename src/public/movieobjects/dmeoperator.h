@@ -39,4 +39,7 @@ public:
 
 void GatherOperatorsForElement(  CDmElement *pElement, CUtlVector< CDmeOperator * > &operators );
 
+// Adds an operator to the list if it is not there yet, after all of the operators that it depends on
+void GatherOperatorAndInputs( CDmeOperator *pOperator, CUtlVector< CDmeOperator * > &operators );
+
 #endif // DMEOPERATOR_H

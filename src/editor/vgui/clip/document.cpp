@@ -134,12 +134,8 @@ CDmeChannel *CreateRecordingChannel( const char *pName, CDmeChannelsClip *pChann
 	return CreateRecordingChannel_27f630( pName, pChannelsClip, pElement, pAttrName, CM_RECORD ); // SFM: see above
 }
 
-// The client game DLLs fill the full public PortalRecordingState_t (toolframework/itoolframework.h:
-// halfWidth, halfHeight, portalType; isPortal2 at +0x28 on x64), CPortalRenderable_FlatBasic::
-// GetToolRecordingState in src/games/common. The stock SFM layout (isPortal2 at +0x14) read the
-// low byte of halfWidth as isPortal2 and picked the wrong portal render target.
-// halfWidth/halfHeight/portalType are dynamic DmeGamePortal attributes (CDmeGamePortal has no
-// CDmaVar for them); UpdateGamePortalState and the Qt host send them back to the client.
+// Client fills full PortalRecordingState_t (isPortal2 at +0x28 on x64); stock layout (+0x14)
+// misread halfWidth's low byte. Extra fields are stored as dynamic DmeGamePortal attributes.
 void CMovieDoc::RecordPortal( DmeEntityLog_t *log, PortalRecordingState_t *pPortal, bool bCreateChannels )
 {
 	VPROF_BUDGET( "CMovieDoc::RecordPortal", VPROF_BUDGETGROUP_TOOLS );

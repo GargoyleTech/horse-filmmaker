@@ -601,7 +601,7 @@ void CSpectatorGUI::Update()
 
 		m_pPlayerLabel->SetFgColor( c );
 		
-		wchar_t playerText[ 80 ], playerName[ 64 ], health[ 10 ];
+		wchar_t playerText[ 80 ], playerName[ 64 ], health[ 12 ];
 		wcscpy( playerText, L"Unable to find #Spec_PlayerItem*" );
 		memset( playerName, 0x0, sizeof( playerName ) );
 
@@ -609,7 +609,7 @@ void CSpectatorGUI::Update()
 		int iHealth = gr->GetHealth( playernum );
 		if ( iHealth > 0  && gr->IsAlive(playernum) )
 		{
-			Q_snwprintf( health, sizeof( health ), L"%i", iHealth );
+			Q_snwprintf( health, ARRAYSIZE( health ), L"%i", iHealth );
 			g_pVGuiLocalize->ConstructString( playerText, sizeof( playerText ), g_pVGuiLocalize->Find( "#Spec_PlayerItem_Team" ), 2, playerName,  health );
 		}
 		else
@@ -674,7 +674,7 @@ void CSpectatorGUI::UpdateTimer()
 
 	int timer = 0;
 
-	Q_snwprintf ( szText, sizeof( szText ), L"%d:%02d\n", (timer / 60), (timer % 60) );
+	Q_snwprintf ( szText, ARRAYSIZE( szText ), L"%d:%02d\n", (timer / 60), (timer % 60) );
 
 	szText[63] = 0;
 

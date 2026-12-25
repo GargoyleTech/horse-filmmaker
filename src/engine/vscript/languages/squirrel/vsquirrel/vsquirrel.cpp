@@ -1532,6 +1532,8 @@ public:
 		Msg( "BEGIN WRITE\n" );
 #endif
 		m_pBuffer = pBuffer;
+		m_nWriteDepth = 0;
+		m_bWriteTooDeep = false;
 		sq_collectgarbage( m_hVM );
 
 		m_pBuffer->PutInt( SAVEVERSION );
@@ -1579,6 +1581,14 @@ public:
 		ReadVM( m_hVM );
 		m_pBuffer = NULL;
 		m_PtrMap.Purge();
+		for ( int i = 0; i < m_ReadObjects.Count(); i++ )
+		{
+			if ( sq_isinstance( m_ReadObjects[i] ) )
+			{
+				m_ReadObjects[i]._unVal.pInstance->_class->Lock();
+			}
+		}
+		m_ReadObjects.Purge();
 		m_hVM->_sharedstate->_gc_disableDepth--;
 		sq_collectgarbage( m_hVM );
 
@@ -1630,7 +1640,7 @@ private:
 		Q_vsnprintf (string,sizeof(string),s,argptr);
 		va_end (argptr);
 		
-		Msg( string );
+		Msg( "%s", string );
 	}
 
 	//-------------------------------------------------------------
@@ -1676,28 +1686,28 @@ private:
 		SQClosure *pClosure = hFunction._unVal.pClosure;
 		SQFunctionProto *pProto = pClosure->_function._unVal.pFunctionProto;
 
-		strncat( result,
+		V_strncat( result,
 			"function ",
 			sizeof( result ) );
 		if ( pszName && *pszName )
 		{
-			strncat( result,
+			V_strncat( result,
 				pszName,
 				sizeof( result ) );
 		}
 		else if ( sq_isstring( pProto->_name ) )
 		{
-			strncat( result,
+			V_strncat( result,
 				pProto->_name._unVal.pString->_val,
 				sizeof( result ) );
 		}
 		else
 		{
-			strncat( result,
+			V_strncat( result,
 				"<unnamed>",
 				sizeof( result ) );
 		}
-		strncat( result,
+		V_strncat( result,
 			"(",
 			sizeof( result ) );
 
@@ -1705,24 +1715,24 @@ private:
 		{
 			if ( i != 1 )
 			{
-				strncat( result,
+				V_strncat( result,
 					", ",
 					sizeof( result ) );
 			}
 			if ( sq_isstring( pProto->_parameters[i] ) )
 			{
-				strncat( result,
+				V_strncat( result,
 					pProto->_parameters[i]._unVal.pString->_val,
 					sizeof( result ) );
 			}
 			else
 			{
-				strncat( result,
+				V_strncat( result,
 					"arg",
 					sizeof( result ) );
 			}
 		}
-		strncat( result,
+		V_strncat( result,
 			")",
 			sizeof( result ) );
 
@@ -2230,11 +2240,25 @@ private:
 	//-------------------------------------------------------------------------
 	enum
 	{
-		SAVEVERSION = 2
+		SAVEVERSION = 2,
+		SAVED_FIRST = 0x7ffffff0,	// before an object: another one that has to be read before it
+		MAX_SAVED_DEPTH = 2800		// reading takes up to 320 bytes of the stack for each level
 	};
 
 	void WriteObject( const SQObjectPtr &object )
 	{
+		if ( m_nWriteDepth >= MAX_SAVED_DEPTH && ISREFCOUNTED( object._type ) && object._type != OT_STRING && !( object._unVal.pRefCounted->_uiRef & MARK_FLAG ) )
+		{
+			if ( !m_bWriteTooDeep )
+			{
+				Warning( "Script data that is nested more than %d levels deep is missing in this saved game!\n", MAX_SAVED_DEPTH );
+				m_bWriteTooDeep = true;
+			}
+			m_pBuffer->PutInt( OT_NULL );
+			return;
+		}
+
+		m_nWriteDepth++;
 		switch ( object._type )
 		{
 			case OT_NULL:
@@ -2271,6 +2295,7 @@ private:
 			case OT_WEAKREF:		WriteWeakRef( object._unVal.pWeakRef );				break;
 			default:				Assert( 0 ); break;
 		}
+		m_nWriteDepth--;
 
 #ifdef VSQUIRREL_DEBUG_SERIALIZATION
 		SQObjectPtr res;
@@ -2356,8 +2381,22 @@ private:
 	//-------------------------------------------------------------
 	//
 	//-------------------------------------------------------------
+	void WriteFirst( SQClass *pClass )
+	{
+		// It can refer to the object that needs it
+		if ( pClass && !( pClass->_uiRef & MARK_FLAG ) && m_nWriteDepth < MAX_SAVED_DEPTH )
+		{
+			m_nWriteDepth++;
+			m_pBuffer->PutInt( SAVED_FIRST );
+			WriteClass( pClass );
+			m_nWriteDepth--;
+		}
+	}
+
 	void WriteClass( SQClass *pClass )
 	{
+		if ( pClass )
+			WriteFirst( pClass->_base );
 		m_pBuffer->PutInt( OT_CLASS );
 		m_pBuffer->PutPtr( pClass );
 
@@ -2387,7 +2426,7 @@ private:
 				WriteObject( pClass->_base );
 			}
 
-			WriteObject( pClass->_members );
+			WriteTable( pClass->_members );
 			WriteObject( pClass->_attributes );
 			m_pBuffer->PutInt( pClass->_defaultvalues.size() );
 			for( i = 0; i< pClass->_defaultvalues.size(); i++) 
@@ -2443,6 +2482,7 @@ private:
 	//-------------------------------------------------------------
 	void WriteInstance( SQInstance *pInstance )
 	{
+		WriteFirst( pInstance->_class );
 		m_pBuffer->PutInt( OT_INSTANCE );
 		m_pBuffer->PutPtr( pInstance );
 
@@ -2489,8 +2529,6 @@ private:
 	void WriteGenerator( SQGenerator *pGenerator )
 	{
 		ExecuteOnce( Msg( "Save load of generators not well tested. caveat emptor\n" ) );
-		WriteObject(pGenerator->_closure);
-
 		m_pBuffer->PutInt( OT_GENERATOR );
 		m_pBuffer->PutPtr( pGenerator );
 
@@ -2516,7 +2554,7 @@ private:
 			return;
 		pClosure->_uiRef |= MARK_FLAG;
 
-		WriteObject( pClosure->_function );
+		WriteFuncProto( pClosure->_function._unVal.pFunctionProto );
 		WriteObject( pClosure->_env );
 
 		m_pBuffer->PutInt( pClosure->_outervalues.size() );
@@ -2635,6 +2673,12 @@ private:
 		SQObject object;
 		bool bResult = true;
 		object._type = (SQObjectType)m_pBuffer->GetInt();
+		while ( (int)object._type == SAVED_FIRST )
+		{
+			SQObjectPtr first;
+			ReadObject( first );
+			object._type = (SQObjectType)m_pBuffer->GetInt();
+		}
 		if ( _RAW_TYPE(object._type) < _RT_TABLE )
 		{
 			switch ( object._type )
@@ -2646,6 +2690,7 @@ private:
 				object._unVal.nInteger = m_pBuffer->GetInt();
 				break;
 			case OT_FLOAT:
+				object._unVal.raw = 0; // a float doesn't fill it
 				object._unVal.fFloat = m_pBuffer->GetFloat();
 				break;
 			case OT_BOOL:			
@@ -2654,7 +2699,7 @@ private:
 			case OT_STRING:
 				{
 					int len = m_pBuffer->GetInt();
-					char *pString = (char *)stackalloc( len + 1 );
+					char *pString = m_hVM->_sharedstate->GetScratchPad( len + 1 );
 					m_pBuffer->GetString( pString, len + 1 );
 					pString[len] = 0;
 					object._unVal.pString = SQString::Create( m_hVM->_sharedstate, pString, len );
@@ -2772,6 +2817,10 @@ private:
 #endif
 #endif
 		objectOut = object;
+		if ( ISREFCOUNTED( object._type ) )
+		{
+			m_ReadObjects.AddToTail( objectOut ); // m_PtrMap has no references
+		}
 		return bResult;
 	}
 
@@ -2780,8 +2829,27 @@ private:
 	//-------------------------------------------------------------
 	SQVM *ReadVM()
 	{
-		SQVM *pVM = sq_newthread( m_hVM, MIN_STACK_OVERHEAD + 2 );
+		SQVM *pOld;
+		SQVM *pVM;
+		if ( !BeginRead( &pOld, &pVM ) )
+		{
+			return pVM;
+		}
+
+		pVM = sq_newthread( m_hVM, MIN_STACK_OVERHEAD + 2 );
+		m_ReadObjects.AddToTail( m_hVM->Top() );
 		m_hVM->Pop();
+		MapPtr( pOld, pVM );
+		ReadVM( pVM );
+
+		// How far it was isn't saved, so it can only be called again
+		pVM->_vargsstack.resize( 0 );
+		pVM->_stackbase = 0;
+		sq_settop( pVM, 1 );
+		if ( !sq_istable( pVM->_roottable ) )
+		{
+			pVM->_roottable = m_hVM->_roottable;
+		}
 		return pVM;
 	}
 
@@ -2802,6 +2870,7 @@ private:
 			ReadObject( pVM->_stack[i] );
 		}
 		stackSize = m_pBuffer->GetUnsignedInt();
+		pVM->_vargsstack.resize( stackSize );
 		for( i = 0; i < pVM->_vargsstack.size(); i++ ) 
 		{
 			ReadObject( pVM->_vargsstack[i] );
@@ -2811,7 +2880,7 @@ private:
 	//-------------------------------------------------------------
 	//
 	//-------------------------------------------------------------
-	SQTable *ReadTable()
+	SQTable *ReadTable( SQTable *pInto = NULL )
 	{
 		SQTable *pOld;
 		SQTable *pTable;
@@ -2821,7 +2890,7 @@ private:
 			return pTable;
 		}
 
-		pTable = SQTable::Create(_ss(m_hVM), 0);
+		pTable = pInto ? pInto : SQTable::Create(_ss(m_hVM), 0);
 
 		MapPtr( pOld, pTable );
 
@@ -2892,26 +2961,27 @@ private:
 			return pClass;
 		}
 
-		SQClass *pBase = NULL;
  		bool bIsNative = !!m_pBuffer->GetInt();
 		// If it's not a C++ defined type...
 		if ( !bIsNative )
 		{
+			// Its base and its values can refer to it and to its instances
+			SQClass *pClass = SQClass::Create( _ss(m_hVM), NULL );
+			MapPtr( pOld, pClass );
+
 			if ( m_pBuffer->GetInt() )
 			{
 				SQObjectPtr base;
 				ReadObject( base );
-				pBase = base._unVal.pClass;
+				pClass->_base = base._unVal.pClass;
+				if ( pClass->_base )
+				{
+					__ObjAddRef( pClass->_base );
+				}
 			}
 
-			SQClass *pClass = SQClass::Create( _ss(m_hVM), pBase );
-			MapPtr( pOld, pClass );
-
-			SQObjectPtr members;
-			ReadObject( members );
-			pClass->_members->Release();
-			pClass->_members = members._unVal.pTable;
-			__ObjAddRef( members._unVal.pTable );
+			Verify( m_pBuffer->GetInt() == OT_TABLE );
+			ReadTable( pClass->_members );
 
 			ReadObject( pClass->_attributes );
 			unsigned i, n;
@@ -2969,18 +3039,33 @@ private:
 			return pInstance;
 		}
 
+		MapPtr( pOld, NULL ); // in old saves its class can refer to it
+
 		SQObjectPtr pClass;
 		ReadObject( pClass );
 
 		unsigned i, n;
 		if ( pClass._unVal.pClass )
 		{
-			pInstance = SQInstance::Create( _ss(m_hVM), pClass._unVal.pClass );
-
 			n = m_pBuffer->GetUnsignedInt();
+			if ( !pClass._unVal.pClass->_locked && pClass._unVal.pClass->_defaultvalues.size() < n )
+			{
+				pClass._unVal.pClass->_defaultvalues.resize( n ); // ReadClass hasn't come to them yet
+			}
+			pInstance = SQInstance::Create( _ss(m_hVM), pClass._unVal.pClass ); // ReadState locks the class
+			m_PtrMap[ m_PtrMap.Find( pOld ) ] = pInstance;
+			SQObjectPtr instance( pInstance );
+			m_ReadObjects.AddToTail( instance );
+
+			unsigned nValues = pInstance->_class->_defaultvalues.size();
 			for ( i = 0; i < n; i++ ) 
 			{
-				ReadObject(pInstance->_values[i]);
+				SQObjectPtr value;
+				ReadObject( value );
+				if ( i < nValues )
+				{
+					pInstance->_values[i] = value;
+				}
 			}
 			m_pBuffer->GetPtr(); // ignored in this path
 			if ( pInstance->_class->_typetag )
@@ -2992,6 +3077,7 @@ private:
 					pValue->y = m_pBuffer->GetFloat();
 					pValue->z = m_pBuffer->GetFloat();
 					pInstance->_userpointer = pValue;
+					pInstance->_hook = &VectorRelease;
 				}
 				else
 				{
@@ -3029,7 +3115,8 @@ private:
 							HSQOBJECT hExistingObject = LookupObject( pszName, NULL, false );
 							if ( sq_isinstance(hExistingObject) && hExistingObject._unVal.pInstance->_class == pInstance->_class )
 							{
-								delete pInstance;
+								delete pContext;
+								m_PtrMap[ m_PtrMap.Find( pOld ) ] = hExistingObject._unVal.pInstance;
 								return hExistingObject._unVal.pInstance;	
 							}
 
@@ -3037,6 +3124,7 @@ private:
 						}
 					}
 					pInstance->_userpointer = pContext;
+					pInstance->_hook = &ExternalInstanceReleaseHook;
 				}
 			}
 			else 
@@ -3046,11 +3134,9 @@ private:
 				Assert( pInstance->_userpointer == NULL );
 			}
 
-			MapPtr( pOld, pInstance );
 		}
 		else
 		{
-			MapPtr( pOld, NULL );
 			n = m_pBuffer->GetUnsignedInt();
 			for ( i = 0; i < n; i++ ) 
 			{
@@ -3096,11 +3182,9 @@ private:
 			return pGenerator;
 		}
 
-		SQObjectPtr closure;
-		ReadObject( closure );
-
-		pGenerator = SQGenerator::Create( _ss(m_hVM), closure._unVal.pClosure );
+		pGenerator = SQGenerator::Create( _ss(m_hVM), NULL );
 		MapPtr( pOld, pGenerator );
+		ReadObject( pGenerator->_closure );
 
 		unsigned i, n;
 		n = m_pBuffer->GetUnsignedInt();
@@ -3115,6 +3199,7 @@ private:
 		{
 			ReadObject(pGenerator->_vargsstack[i]);
 		}
+		pGenerator->Kill(); // how far it was isn't saved
 		return pGenerator;
 	}
 
@@ -3267,17 +3352,10 @@ private:
 		int len = pTable->_numofnodes;
 		for(int i = 0; i < len; i++)
 		{
-			if ( pTable->_nodes[i].val._unVal.pUserPointer == p )
+			if ( pTable->_nodes[i].val._unVal.pUserPointer == p && sq_isstring( pTable->_nodes[i].key ) )
 			{
 				key = pTable->_nodes[i].key;
 				return true;
-			}
-			if ( sq_istable( pTable->_nodes[i].val ) )
-			{
-				if ( FindKeyForObject( pTable->_nodes[i].val, p, key ) )
-				{
-					return true;
-				}
 			}
 		}
 		return false;
@@ -3306,7 +3384,10 @@ private:
 
 	// Serialization support
 	CUtlBuffer *m_pBuffer;
-	CUtlMap<void *, void *> m_PtrMap;
+	CUtlMap<void *, void *, int> m_PtrMap;
+	CUtlVector<SQObjectPtr> m_ReadObjects; // everything read so far, until the end of ReadState
+	int m_nWriteDepth;
+	bool m_bWriteTooDeep;
 };
 
 //-----------------------------------------------------------------------------

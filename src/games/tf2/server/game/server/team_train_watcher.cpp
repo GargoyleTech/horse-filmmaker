@@ -258,8 +258,12 @@ void CTeamTrainWatcher::WatcherActivate( void )
 
 		// don't check the start node for links. If it's linked, it will have 0 distance anyway
 
-		while ( pNode )
+		// a circular path without the goal node on it has no end
+		BEGIN_PATH_TRACK_ITERATION();
+		while ( pNode && !pNode->HasBeenVisited() )
 		{
+			pNode->Visit();
+
 			Vector dir = pNode->GetLocalOrigin() - pPrev->GetLocalOrigin();
 			float length = dir.Length();
 
@@ -454,8 +458,11 @@ void CTeamTrainWatcher::WatcherThink( void )
 				// walk this until we get to goal node, or a dead end
 				CPathTrack *pPrev = pNode;
 				pNode = pNode->GetNext();
-				while ( pNode )
+				BEGIN_PATH_TRACK_ITERATION();
+				while ( pNode && !pNode->HasBeenVisited() )
 				{
+					pNode->Visit();
+
 					vecDir = pNode->GetLocalOrigin() - pPrev->GetLocalOrigin();
 					flDistanceToGoal += vecDir.Length();
 

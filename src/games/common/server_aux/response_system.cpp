@@ -1664,8 +1664,7 @@ void CResponseSystem::ParseResponseGroup_Start( char const *responseGroupName, R
 		{
 			while ( 1 )
 			{
-				ParseToken();
-				if ( !Q_stricmp( token, "}" ) )
+				if ( !ParseToken() || !Q_stricmp( token, "}" ) )
 					break;
 
 				if ( !Q_stricmp( token, "permitrepeats" ) )
@@ -1777,7 +1776,8 @@ void CResponseSystem::ParseResponse( void )
 
 	while ( 1 )
 	{
-		ParseToken();
+		if ( !ParseToken() )
+			break;
 
 		unsigned int hash = RR_HASH( token );
 
@@ -1827,7 +1827,8 @@ int CResponseSystem::ParseOneCriterion( const char *criterionName )
 
 	while ( TokenWaiting() || !gotbody )
 	{
-		ParseToken();
+		if ( !ParseToken() )
+			break;
 
 		// Oops, part of next definition
 		if( IsRootCommand() )
@@ -1842,8 +1843,7 @@ int CResponseSystem::ParseOneCriterion( const char *criterionName )
 
 			while ( 1 )
 			{
-				ParseToken();
-				if ( !Q_stricmp( token, "}" ) )
+				if ( !ParseToken() || !Q_stricmp( token, "}" ) )
 					break;
 
 				// Look up subcriteria index
@@ -2091,6 +2091,14 @@ void CResponseSystem::ParseRule( void )
 		unsigned int hash = RR_HASH( token );
 		if ( DispatchParseRule( token, hash, m_RuleDispatch, *newRule ) )
 			continue;
+
+		// Oops, part of next definition
+		if ( IsRootCommand( hash ) )
+		{
+			ResponseWarning( "Missing '}' in rule '%s'\n", ruleName );
+			Unget();
+			break;
+		}
 
 		// It's an inline criteria, generate a name and parse it in
 		Q_snprintf( sz, sizeof( sz ), "[%s%03i]", ruleName, ++instancedCriteria );

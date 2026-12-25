@@ -2210,7 +2210,8 @@ void CMatQueuedRenderContext::DeferredBeginBatch( )
 byte *CMatQueuedRenderContext::AllocVertices( int nVerts, int nVertexSize, bool *pExternalVB )
 {
 	MEM_ALLOC_CREDIT();
-	size_t nSizeInBytes = nVerts * nVertexSize;
+	// The same spare bytes behind the last vertex as in CVertexBuffer (VERTEX_BUFFER_PADDING)
+	size_t nSizeInBytes = nVerts * nVertexSize + sizeof( ModelVertexDX8_t );
 	byte *pMemory = ( byte * )Vertices().Alloc( nSizeInBytes, false );
 
 #ifdef MS_NO_DYNAMIC_BUFFER_COPY

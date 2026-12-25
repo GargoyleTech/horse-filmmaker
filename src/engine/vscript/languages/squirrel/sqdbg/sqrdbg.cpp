@@ -95,7 +95,7 @@ SQRESULT sq_rdbg_update(HSQREMOTEDBG rdbg)
 		while((res = recv(rdbg->_endpoint,&c,1,0))>0){
 			
 			if(c=='\n')break;
-			if(c!='\r'){
+			if(c!='\r' && size<(int)sizeof(temp)-2){
 				temp[size]=c;
 				prev=c;
 				size++;

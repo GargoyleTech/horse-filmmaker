@@ -1,10 +1,5 @@
-// File > Downloadable Content (mainwindow_filemenu_r20.cpp OnAboutToShowFileMenu).
-// Retail asks ISteamApps for subscribed, available DLC every time the File menu
-// opens and offers "Install %s" or "Uninstall %s"; a DLC already requested this
-// session (CQSteamController m_A/m_B) shows a disabled "Restart the SFM to finish
-// ..." entry instead. x64 queries Steam through the isolated Workshop helper, so
-// the list comes from the last explicit Refresh DLC List (an x64 entry placed
-// after the retail items) and is never fetched just by opening the menu.
+// File > Downloadable Content. Uses the isolated Workshop helper, so the list
+// updates only on explicit Refresh DLC List instead of every menu open.
 struct DlcEntry {quint32 id=0;QString name;bool installed=false;};
 static QVector<DlcEntry> dlcCache;
 static bool dlcRefreshed=false;

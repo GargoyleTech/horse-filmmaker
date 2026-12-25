@@ -143,7 +143,7 @@ LINK_ENTITY_TO_CLASS( prop_laser_catcher, CLaserCatcher );
 
 BEGIN_DATADESC( CLaserCatcher )
 
-DEFINE_FIELD( m_pCatcherLaserTarget,	FIELD_CLASSPTR ),
+DEFINE_FIELD( m_pCatcherLaserTarget,	FIELD_EHANDLE ),
 DEFINE_THINKFUNC( AnimateThink ),
 
 DEFINE_FIELD( m_IdleSequence, FIELD_INTEGER ),

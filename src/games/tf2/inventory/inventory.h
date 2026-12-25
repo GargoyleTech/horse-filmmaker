@@ -12,7 +12,7 @@
 namespace SfmTf
 {
     enum Slot { Primary, Secondary, Melee, Utility, Building, Pda, Pda2, Cosmetic1, Cosmetic2, Cosmetic3, SlotCount };
-    enum class Status { Closed, NoContent, NoSdk, Offline, Requesting, Denied, Failed, Ready };
+    enum class Status { Closed, NoContent, NoSdk, Offline, Requesting, Denied, Failed, Ready, NoTicket };
 
     struct ItemView
     {

@@ -262,6 +262,10 @@ public:
 	virtual CMatCallQueue *GetRenderCallQueue() = 0;
 
 	virtual void UnbindMaterial( IMaterial *pMaterial ) = 0;
+
+	// Call before the texture is destroyed, the render contexts hold no reference to the bound cubemap
+	virtual void UnbindLocalCubemap( ITexture *pTexture ) = 0;
+
 	virtual uint GetRenderThreadId() const = 0 ;
 };
 

@@ -1,7 +1,5 @@
-    // CQViewportArea::ShowManipulatorMenu 0x1a94f0. Samples live in world
-    // space so moving the view and animating the pulse only reproject them.
-    // CDmeTransformPath ctor 0x305480: 24 fps, Time Selection, flags 0x9c
-    // (bookmarks, work camera, pulse, show; bumpers off). Show stays opt-in.
+    // Samples are world-space so view moves/pulse only reproject.
+    // Defaults: 24 fps, Time Selection, flags 0x9c (show stays opt-in).
     struct PathDisplay {
         bool show=false,marks=true,pulse=true,bumpers=false;
         // Retail stops the Time Pulse while the movie plays; set by the editor.
@@ -263,11 +261,8 @@ private:
         p.restore();
         if(t.pulse && !t.playing && last>first && !t.timer.isActive())t.timer.start(33);
     }
-    // CQViewportArea drag state 7: Ctrl+middle-click or drag in the Motion or
-    // Graph Editor (mousePressEvent viewport_area_r7g.cpp, BeginTimeScrub
-    // 0x1a7eb0). Trace the puppet under the cursor, take the bone control whose
-    // origin is nearest the hit and plot the path through that surface point.
-    // Shift also moves that control's pivot to the hit (SetPivotFromWorld 0x1a16b0).
+    // Drag state 7 (Ctrl+middle in Motion/Graph): pick nearest bone control to cursor
+    // and plot through the traced surface point. Shift also moves its pivot there.
     bool plotting=false,plotPivot=false,plotPivotFailed=false;
     QString plotControl,plotPivotControl;
     QVector3D plotHit,plotPivotOffset;
@@ -318,11 +313,8 @@ private:
         }
         update();
     }
-    // paintevent.cpp state 7: the plot control and its name in the bone
-    // highlight color, with a marker on the traced surface point.
-    // 3dmovetransformtool.cpp:971-1000 (sfm_showplotpointtriangle): 2 draws
-    // each animation set puppet's wireframe in green (DrawWireFrameVGui), 1 the
-    // traced triangle in red. Both are 2D and ignore depth, like the VGUI lines.
+    // sfm_showplotpointtriangle: 1 draws traced triangle (red), 2 puppet wireframes (green);
+    // both 2D, ignoring depth.
     void paintPlotTriangles(QPainter &p,const HandleView &view){
         const int mode=QtPlotPointTriangle();
         if(mode!=1 && mode!=2)return;

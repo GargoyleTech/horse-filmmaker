@@ -134,8 +134,11 @@ void CTrackGroupBar::OnThink()
 
 	// Make expand button match trackgroup state
 	m_pExpand->SetVisible( !GetSplitter()->IsTrackGroupExpanded() );
-	m_pExpand->SetSelected( !pTrackGroup->IsMinimized() );
-	m_pMuteBox->SetSelected( !pTrackGroup->IsMute( ) );
+	if ( pTrackGroup )
+	{
+		m_pExpand->SetSelected( !pTrackGroup->IsMinimized() );
+		m_pMuteBox->SetSelected( !pTrackGroup->IsMute( ) );
+	}
 
 	m_pExpand->SetSilentMode( false );
 	m_pMuteBox->SetSilentMode( false );
@@ -172,7 +175,11 @@ bool CTrackGroupBar::IsDroppable( CUtlVector< KeyValues * >& msglist )
 	if ( GetSplitter()->IsTrackGroupExpanded() )
 		return false;
 
-	CDmeClip* pMyOwnerClip = GetTrackGroup()->GetOwnerClip();
+	CDmeTrackGroup *pMyTrackGroup = GetTrackGroup();
+	if ( !pMyTrackGroup )
+		return false;
+
+	CDmeClip* pMyOwnerClip = pMyTrackGroup->GetOwnerClip();
 
 	int nCount = msglist.Count();
 	for ( int i = 0; i < nCount; ++i )
@@ -218,6 +225,9 @@ void CTrackGroupBar::OnDroppablePanelPaint( CUtlVector< KeyValues * >& msglist, 
 void CTrackGroupBar::OnPanelDropped( CUtlVector< KeyValues * >& msglist )
 {
 	CDmeTrackGroup *pMyTrackGroup = GetTrackGroup();
+	if ( !pMyTrackGroup )
+		return;
+
 	CDmeClip *pMyOwnerClip = pMyTrackGroup->GetOwnerClip();
 
 	int nCount = msglist.Count();
@@ -260,9 +270,12 @@ void CTrackGroupBar::OnMouseDoublePressed( MouseCode code )
 	if ( GetSplitter()->IsTrackGroupExpanded() )
 		return;
 
+	CDmeTrackGroup *pTrackGroup = GetTrackGroup();
+	if ( !pTrackGroup )
+		return;
+
 	{
 		CAppDisableUndoScopeGuard guard( "CTrackGroupBar::OnMouseDoublePressed", NOTIFY_SETDIRTYFLAG );
-		CDmeTrackGroup *pTrackGroup = GetTrackGroup();
 		pTrackGroup->SetMinimized( !pTrackGroup->IsMinimized() );
 	}
 
@@ -699,8 +712,17 @@ void CTrackGroupSplitter::RemoveTimeline( CClipTimeline *pClipTimeline )
 		if ( m_nExpandedTrackGroup == i )
 		{
 			m_nExpandedTrackGroup = -1;
-			m_Splitters[ i ].m_pBar->GetTrackGroup()->SetDisplayScale( m_flExpandedTrackGroupSavedScale );
+			CDmeTrackGroup *pTrackGroup = m_Splitters[ i ].m_pBar->GetTrackGroup();
+			if ( pTrackGroup )
+			{
+				CDisableUndoScopeGuard guard;
+				pTrackGroup->SetDisplayScale( m_flExpandedTrackGroupSavedScale );
+			}
 			m_flExpandedTrackGroupSavedScale = 1.0f;
+		}
+		else if ( m_nExpandedTrackGroup > i )
+		{
+			--m_nExpandedTrackGroup;
 		}
 		m_Splitters.Remove( i );
 		--c;
@@ -984,6 +1006,9 @@ void CTrackGroupSplitter::SetSplitterPosition( int nIndex, int nPos )
 	SplitterInfo_t &info = m_Splitters[ nIndex ];
 
 	CDmeTrackGroup *pGroup = info.m_pBar->GetTrackGroup();
+	if ( !pGroup )
+		return;
+
 	CClipTimeline *pTimeline = info.m_pClipTimeline;
 
 	int nPixels = pTimeline->ComputeVerticalPixelsUsedByScaledElements();
@@ -1304,7 +1329,12 @@ void CTrackGroupSplitter::ToggleExpandTrackGroup()
 {
 	if ( m_nExpandedTrackGroup != -1 )
 	{
-		m_Splitters[ m_nExpandedTrackGroup ].m_pBar->GetTrackGroup()->SetDisplayScale( m_flExpandedTrackGroupSavedScale );
+		CDmeTrackGroup *pTrackGroup = m_Splitters[ m_nExpandedTrackGroup ].m_pBar->GetTrackGroup();
+		if ( pTrackGroup )
+		{
+			CDisableUndoScopeGuard guard;
+			pTrackGroup->SetDisplayScale( m_flExpandedTrackGroupSavedScale );
+		}
 		m_flExpandedTrackGroupSavedScale = 1.0f;
 		m_nExpandedTrackGroup = -1;
 	}
@@ -1312,10 +1342,11 @@ void CTrackGroupSplitter::ToggleExpandTrackGroup()
 	{
 		// Determine which panel the mouse is over
 		int i = GetSplitterUnderCursor();
-		if ( i >= 0 )
+		CDmeTrackGroup *pTrackGroup = ( i >= 0 ) ? GetTrackGroup( i ) : NULL;
+		if ( pTrackGroup )
 		{
 			m_nExpandedTrackGroup = i;
-			m_flExpandedTrackGroupSavedScale = m_Splitters[ i ].m_pBar->GetTrackGroup()->GetDisplayScale();
+			m_flExpandedTrackGroupSavedScale = pTrackGroup->GetDisplayScale();
 		}
 	}
 
@@ -1385,6 +1416,9 @@ void CTrackGroupSplitter::PerformLayoutExpandedMode( )
 	  
 	CTrackGroupBar *pBar = m_Splitters[m_nExpandedTrackGroup].m_pBar;
 	CClipTimeline *pClipTimeline = m_Splitters[m_nExpandedTrackGroup].m_pClipTimeline;
+	CDmeTrackGroup *pTrackGroup = pBar->GetTrackGroup();
+	if ( !pTrackGroup )
+		return;
 
 	pBar->SetVisible( true );
 	pClipTimeline->SetVisible( true );
@@ -1403,15 +1437,17 @@ void CTrackGroupSplitter::PerformLayoutExpandedMode( )
 	pClipTimeline->SetWide( w );
 	pClipTimeline->SizeToContent();
 
-	float flCurrentScale = pBar->GetTrackGroup()->GetDisplayScale();
-	if ( flCurrentScale > 0.001f )
+	// Nothing can be scaled in a group that has no tracks or only collapsed ones
+	float flCurrentScale = pTrackGroup->GetDisplayScale();
+	int nScaledPixels = pClipTimeline->ComputeVerticalPixelsUsedByScaledElements();
+	if ( flCurrentScale > 0.001f && nScaledPixels != 0 )
 	{
-		int nFixedPixels = pClipTimeline->GetTall() - pClipTimeline->ComputeVerticalPixelsUsedByScaledElements();
-		float flCurrentHeight = (float)pClipTimeline->ComputeVerticalPixelsUsedByScaledElements();
-		float flRatio = (float)( h - nFixedPixels ) / flCurrentHeight;
+		int nFixedPixels = pClipTimeline->GetTall() - nScaledPixels;
+		float flRatio = (float)( h - nFixedPixels ) / (float)nScaledPixels;
 		float flNewScale = flCurrentScale * flRatio;
 
-		pBar->GetTrackGroup()->SetDisplayScale( flNewScale );
+		CDisableUndoScopeGuard guard;
+		pTrackGroup->SetDisplayScale( flNewScale );
 		pClipTimeline->SizeToContent();
 	}
 

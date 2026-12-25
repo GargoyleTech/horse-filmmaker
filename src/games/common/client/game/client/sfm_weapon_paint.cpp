@@ -34,11 +34,8 @@ C_BaseEntity *boundEntity(void *argument)
     return unknown ? unknown->GetBaseEntity() : nullptr;
 }
 
-// TF2 item VMTs name their paintable base texture through the WeaponSkin proxy. Every game
-// registers it, so a TF2 weapon looks the same whichever client draws it:
-// - inside a Draw scope (live finish, backpack preview) the variable shows the finish;
-// - on any other entity draw it shows the VMT's own texture, never a texture another draw left;
-// - recorded puppets have no entity: the host binds their recorded finish itself.
+// Shows the active Draw scope's finish, restores the VMT's own texture on other entity draws,
+// and leaves unbound puppet draws alone (the host binds their recorded finish).
 class WeaponSkinProxy : public IMaterialProxy
 {
     IMaterialVar *base = nullptr;

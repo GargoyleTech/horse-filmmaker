@@ -86,11 +86,7 @@
         }
         refreshEditMenu();
     }
-    // CDragClipInOutOperation 0x190ed0 mode 11 (In/Out Scale Scale): two
-    // adjoining shots on the film track move their shared cut and each
-    // stretches its media over the new duration. The outer ends stay put,
-    // so nothing ripples; synchronized clips that start inside either shot
-    // keep their media time, as in rippleShotData.
+    // In/Out Scale Scale: move shared cut and stretch both shots' media without rippling.
     QByteArray rescaleCutData(const QByteArray &data,const Clip &out,const ClipState &outAfter,float outScale,
                               const Clip &in,const ClipState &inAfter,float inScale)const{
         using namespace SessionFile;

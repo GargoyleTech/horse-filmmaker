@@ -58,7 +58,11 @@ public:
 		_sourcename = SQString::Create(_ss(v), sourcename);
 		_lineinfo = lineinfo;_raiseerror = raiseerror;
 		compilererror = NULL;
+		_nesting = 0;
 	}
+	// Nested code is compiled by functions that call each other, on a stack of 1 MB
+	void Enter() { if(++_nesting > MAX_NESTING) Error(_SC("the code is nested too deeply")); }
+	void Leave() { _nesting--; }
 	static void ThrowError(void *ud, const SQChar *s) {
 		SQCompiler *c = (SQCompiler *)ud;
 		c->Error(s);
@@ -199,7 +203,8 @@ public:
 			if(_lex._prevtoken != _SC('}') && _lex._prevtoken != _SC(';')) OptionalSemicolon();
 		}
 	}
-	void Statement()
+	void Statement() { Enter(); StatementBody(); Leave(); }
+	void StatementBody()
 	{
 		_fs->AddLineInfos(_lex._currentline, _lineinfo);
 		switch(_token){
@@ -339,9 +344,16 @@ public:
 	}
 	void CommaExpr()
 	{
-		for(Expression();_token == ',';_fs->PopTarget(), Lex(), CommaExpr());
+		for(Expression();_token == ',';_fs->PopTarget(), Lex(), Expression());
 	}
 	ExpState Expression(bool funcarg = false)
+	{
+		Enter();
+		ExpState es = ExpressionBody(funcarg);
+		Leave();
+		return es;
+	}
+	ExpState ExpressionBody(bool funcarg)
 	{
 		PushExpState();
 		_exst._class_or_delete = false;
@@ -524,8 +536,9 @@ public:
 		default: return;
 		}
 	}
+	void PrefixedExpr() { Enter(); PrefixedExprBody(); Leave(); }
 	//if 'pos' != -1 the previous variable is a local variable
-	void PrefixedExpr()
+	void PrefixedExprBody()
 	{
 		SQInteger pos = Factor();
 		for(;;) {
@@ -566,7 +579,7 @@ public:
 					SQInteger src = _fs->PopTarget();
 					_fs->AddInstruction(_OP_PINCL, _fs->PushTarget(), src, 0, tok == TK_MINUSMINUS?-1:1);
 				}
-				
+				_exst._deref = DEREF_NO_DEREF; //can't be assigned or deleted
 			}
 			return;
 			break;	
@@ -597,6 +610,7 @@ public:
 	}
 	SQInteger Factor()
 	{
+		_exst._deref = DEREF_NO_DEREF; //still has the operand before
 		switch(_token)
 		{
 		case TK_STRING_LITERAL: {
@@ -641,7 +655,7 @@ public:
 							Expect('.'); constid = Expect(TK_IDENTIFIER);
 							if(!_table(constant)->Get(constid,constval)) {
 								constval.Null();
-								Error(_SC("invalid constant [%s.%s]"), _stringval(id),_stringval(constid));
+								Error(_SC("invalid constant [%.100s.%.100s]"), _stringval(id),_stringval(constid));
 							}
 						}
 						else {
@@ -858,32 +872,47 @@ public:
 		
 		} while(_token == _SC(','));
 	}
+	struct ElseBranch { SQInteger jmppos, jnepos, endifblock, stacksize; };
 	void IfStatement()
 	{
-		SQInteger jmppos;
-		bool haselse = false;
-		Lex(); Expect(_SC('(')); CommaExpr(); Expect(_SC(')'));
-		_fs->AddInstruction(_OP_JZ, _fs->PopTarget());
-		SQInteger jnepos = _fs->GetCurrentPos();
-		SQInteger stacksize = _fs->GetStackSize();
-		
-		Statement();
-		//
-		if(_token != _SC('}') && _token != TK_ELSE) OptionalSemicolon();
-		
-		CleanStack(stacksize);
-		SQInteger endifblock = _fs->GetCurrentPos();
-		if(_token == TK_ELSE){
-			haselse = true;
-			stacksize = _fs->GetStackSize();
-			_fs->AddInstruction(_OP_JMP);
-			jmppos = _fs->GetCurrentPos();
-			Lex();
-			Statement(); OptionalSemicolon();
+		//a chain of 'else if' can be long, so it isn't compiled as statements that are nested in each other
+		sqvector<ElseBranch> chain;
+		for(;;) {
+			ElseBranch branch;
+			Lex(); Expect(_SC('(')); CommaExpr(); Expect(_SC(')'));
+			_fs->AddInstruction(_OP_JZ, _fs->PopTarget());
+			branch.jnepos = _fs->GetCurrentPos();
+			SQInteger stacksize = _fs->GetStackSize();
+
+			Statement();
+			//
+			if(_token != _SC('}') && _token != TK_ELSE) OptionalSemicolon();
+
 			CleanStack(stacksize);
-			_fs->SetIntructionParam(jmppos, 1, _fs->GetCurrentPos() - jmppos);
+			branch.endifblock = _fs->GetCurrentPos();
+			if(_token != TK_ELSE) {
+				_fs->SetIntructionParam(branch.jnepos, 1, branch.endifblock - branch.jnepos);
+				break;
+			}
+			branch.stacksize = _fs->GetStackSize();
+			_fs->AddInstruction(_OP_JMP);
+			branch.jmppos = _fs->GetCurrentPos();
+			chain.push_back(branch);
+			Lex();
+			if(_token != TK_IF) {
+				Statement();
+				break;
+			}
+			_fs->AddLineInfos(_lex._currentline, _lineinfo);
 		}
-		_fs->SetIntructionParam(jnepos, 1, endifblock - jnepos + (haselse?1:0));
+		for(; !chain.empty(); chain.pop_back()) {
+			const ElseBranch &branch = chain.top();
+			_fs->SnoozeOpt();
+			OptionalSemicolon();
+			CleanStack(branch.stacksize);
+			_fs->SetIntructionParam(branch.jmppos, 1, _fs->GetCurrentPos() - branch.jmppos);
+			_fs->SetIntructionParam(branch.jnepos, 1, branch.endifblock - branch.jnepos + 1);
+		}
 	}
 	void WhileStatement()
 	{
@@ -1092,6 +1121,7 @@ public:
 	SQObject ExpectScalar()
 	{
 		SQObject val;
+		val._unVal.raw = 0; //a float doesn't fill it
 		switch(_token) {
 			case TK_INTEGER:
 				val._type = OT_INTEGER;
@@ -1337,6 +1367,8 @@ public:
 		}
 	}
 private:
+	enum { MAX_NESTING = 500 };
+	SQInteger _nesting;
 	SQInteger _token;
 	SQFuncState *_fs;
 	SQObjectPtr _sourcename;

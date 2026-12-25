@@ -168,7 +168,7 @@ private:
 		BrushArrayInstanceData_t &instance, matrix3x4a_t &brushToWorld );
 	void SetupPerInstanceColorModulation( int nCount, ModelRenderSystemData_t *pModels, BrushArrayInstanceData_t *pInstanceData, ModelRenderMode_t renderMode );
 
-	CMemoryStack m_BoneToWorld;
+	CMemoryStack m_ScratchMemory;	// bone-to-world transforms and model lists, freed when a list of models is done
 	CTextureReference m_DefaultCubemap;
 	CMaterialReference m_DebugMaterial;
 	CMaterialReference m_ShadowBuild;
@@ -196,12 +196,12 @@ extern IModelRenderSystem *g_pModelRenderSystem = &s_ModelRenderSystem;
 CModelRenderSystem::CModelRenderSystem()
 {
 	m_bHasInstanceData = false;
-	m_BoneToWorld.Init( "CModelRenderSystem::m_BoneToWorld", 32 * 1024 * 1024, 32 * 1024, 0, 32 );	// as large as the material system's render data
+	m_ScratchMemory.Init( "CModelRenderSystem::m_ScratchMemory", 36 * 1024 * 1024, 32 * 1024, 0, 32 );	// as large as the material system's render data, plus the model lists
 }
 
 CModelRenderSystem::~CModelRenderSystem()
 {
-	m_BoneToWorld.Term();
+	m_ScratchMemory.Term();
 }
 
 
@@ -643,7 +643,7 @@ void CModelRenderSystem::SetupBones( int nModelTypeCount, ModelListByType_t *pMo
 		{
 			RenderModelInfo_t *pModel = &list.m_pRenderModels[j];
 			const int nBoneMask = BONE_USED_BY_VERTEX_AT_LOD( pModel->m_nLOD ) | nAttachmentMask;
-			pModel->m_pBoneToWorld = (matrix3x4a_t*)m_BoneToWorld.Alloc( nBoneCount * sizeof(matrix3x4a_t) );
+			pModel->m_pBoneToWorld = (matrix3x4a_t*)m_ScratchMemory.Alloc( nBoneCount * sizeof(matrix3x4a_t) );
 			const bool bOk = pModel->m_Entry.m_pRenderable->SetupBones( pModel->m_pBoneToWorld, nBoneCount, nBoneMask, flCurTime );
 			if ( !bOk )
 			{
@@ -817,7 +817,7 @@ void CModelRenderSystem::ComputeLightingOrigin( ModelListByType_t &list, Lightin
 			const matrix3x4_t &renderToWorld = pModel->m_Entry.m_pRenderable->RenderableToWorldTransform();
 			pLightingQuery->m_InstanceHandle = pModel->m_hInstance;
 			VectorTransform( vecIllumPosition, renderToWorld, pLightingQuery->m_LightingOrigin );
-			//pLightingQuery->m_ParentInstanceHandle = MODEL_INSTANCE_INVALID;
+			pLightingQuery->m_LightingParentHandle = MODEL_INSTANCE_INVALID;
 			pLightingQuery->m_bAmbientBoost = bAmbientBoost;
 		}
 	}
@@ -856,7 +856,7 @@ void CModelRenderSystem::ComputeLightingOrigin( ModelListByType_t &list, Lightin
 			//nBoneMergeCount += pModel->m_bBoneMerge;
 			pLightingQuery->m_InstanceHandle = pModel->m_hInstance;
 			VectorTransform( attachmentOffset, pModel->m_pBoneToWorld[iBone], pLightingQuery->m_LightingOrigin );
-			//pLightingQuery->m_ParentInstanceHandle = MODEL_INSTANCE_INVALID;
+			pLightingQuery->m_LightingParentHandle = MODEL_INSTANCE_INVALID;
 			pLightingQuery->m_bAmbientBoost = bAmbientBoost;
 		}
 	}
@@ -976,14 +976,14 @@ int CModelRenderSystem::SetupStaticPropLighting( LightingList_t &lightingList, D
 
 	// Build list of everything that needs lighting
 	int nTotalModels;
-	ModelListByType_t **ppLists = (ModelListByType_t**)stackalloc( lightingList.m_nCount * sizeof(ModelListByType_t*) );
-	unsigned char *pFlags = (unsigned char*)stackalloc( lightingList.m_nCount * sizeof(unsigned char) );
+	ModelListByType_t **ppLists = (ModelListByType_t**)m_ScratchMemory.Alloc( lightingList.m_nCount * sizeof(ModelListByType_t*) );
+	unsigned char *pFlags = (unsigned char*)m_ScratchMemory.Alloc( lightingList.m_nCount * sizeof(unsigned char) );
 	int nSetupCount = BuildLightingList( ppLists, pFlags, &nTotalModels, lightingList );
 	if ( nSetupCount == 0 )
 		return 0;
 
 	// Build queries used to compute lighting
-	StaticLightingQuery_t *pLightingQuery = (StaticLightingQuery_t*)stackalloc( nTotalModels * sizeof(StaticLightingQuery_t) );
+	StaticLightingQuery_t *pLightingQuery = (StaticLightingQuery_t*)m_ScratchMemory.Alloc( nTotalModels * sizeof(StaticLightingQuery_t) );
 	int nOffset = 0;
 	for ( int i = 0; i < nSetupCount; ++i )
 	{
@@ -1002,8 +1002,8 @@ int CModelRenderSystem::SetupStaticPropLighting( LightingList_t &lightingList, D
 		sizeof(StaticLightingQuery_t), nTotalModels, &pLightingQuery[0].m_pRenderable, sizeof(StaticLightingQuery_t) );
 			   
 	// Does all lighting computations for all models
-	ColorMeshInfo_t **ppColorMeshInfo = (ColorMeshInfo_t**)stackalloc( nTotalModels * sizeof(ColorMeshInfo_t*) );
-	ITexture **ppEnvCubemap = (ITexture**)stackalloc( nTotalModels * sizeof(ITexture*) );
+	ColorMeshInfo_t **ppColorMeshInfo = (ColorMeshInfo_t**)m_ScratchMemory.Alloc( nTotalModels * sizeof(ColorMeshInfo_t*) );
+	ITexture **ppEnvCubemap = (ITexture**)m_ScratchMemory.Alloc( nTotalModels * sizeof(ITexture*) );
 
 	CMatRenderData< MaterialLightingState_t > rdLightingState( m_pRenderContext, 2 * nTotalModels );
 	// bring this into cache and clear it, we're going to write to most of it anyway
@@ -1026,8 +1026,8 @@ void CModelRenderSystem::SetupStandardLighting( LightingList_t &lightingList )
 		return;
 
 	// Determine which groups need lighting
-	ModelListByType_t **ppLists = (ModelListByType_t**)stackalloc( lightingList.m_nCount * sizeof(ModelListByType_t*) );
-	unsigned char *pFlags = (unsigned char*)stackalloc( lightingList.m_nCount * sizeof(unsigned char) );
+	ModelListByType_t **ppLists = (ModelListByType_t**)m_ScratchMemory.Alloc( lightingList.m_nCount * sizeof(ModelListByType_t*) );
+	unsigned char *pFlags = (unsigned char*)m_ScratchMemory.Alloc( lightingList.m_nCount * sizeof(unsigned char) );
 	int nTotalModels = 0;
 	int nSetupCount = BuildLightingList( ppLists, pFlags, &nTotalModels, lightingList );
 	if ( nSetupCount == 0 )
@@ -1035,7 +1035,7 @@ void CModelRenderSystem::SetupStandardLighting( LightingList_t &lightingList )
 
 	// Compute data necessary for lighting computations
 	int nOffset = 0;
-	LightingQuery_t *pLightingQuery = (LightingQuery_t*)stackalloc( nTotalModels * sizeof(LightingQuery_t) );
+	LightingQuery_t *pLightingQuery = (LightingQuery_t*)m_ScratchMemory.Alloc( nTotalModels * sizeof(LightingQuery_t) );
 	CMatRenderData<MaterialLightingState_t> rdLightingState( m_pRenderContext, nTotalModels );
 	MaterialLightingState_t *pLightingState = rdLightingState.Base();
 	PREFETCH360( pLightingState, 0 );
@@ -1057,7 +1057,7 @@ void CModelRenderSystem::SetupStandardLighting( LightingList_t &lightingList )
 	memset( pLightingState, 0, nTotalModels * sizeof(MaterialLightingState_t) );
 
 	// Does all lighting computations for all models
-	ITexture **ppEnvCubemap = (ITexture**)stackalloc( nTotalModels * sizeof(ITexture*) );
+	ITexture **ppEnvCubemap = (ITexture**)m_ScratchMemory.Alloc( nTotalModels * sizeof(ITexture*) );
 	modelrender->ComputeLightingState( nTotalModels, pLightingQuery, pLightingState, ppEnvCubemap );
 
 	// Hook up pointers
@@ -1096,14 +1096,14 @@ int CModelRenderSystem::SetupPhysicsPropLighting( LightingList_t &lightingList, 
 	// NOTE: Physics prop lighting is the same as static prop lighting, only
 	// the static lighting is *always* used (the system goes to the standard path
 	// for physics props which are moving or which use bumpmapping).
-	ModelListByType_t **ppLists = (ModelListByType_t**)stackalloc( lightingList.m_nCount * sizeof(ModelListByType_t*) );
-	unsigned char *pFlags = (unsigned char*)stackalloc( lightingList.m_nCount * sizeof(unsigned char) );
+	ModelListByType_t **ppLists = (ModelListByType_t**)m_ScratchMemory.Alloc( lightingList.m_nCount * sizeof(ModelListByType_t*) );
+	unsigned char *pFlags = (unsigned char*)m_ScratchMemory.Alloc( lightingList.m_nCount * sizeof(unsigned char) );
 	int nTotalModels = 0;
 	int nSetupCount = BuildLightingList( ppLists, pFlags, &nTotalModels, lightingList );
 	if ( nSetupCount == 0 )
 		return 0;
 
-	StaticLightingQuery_t *pLightingQuery = (StaticLightingQuery_t*)stackalloc( nTotalModels * sizeof(StaticLightingQuery_t) );
+	StaticLightingQuery_t *pLightingQuery = (StaticLightingQuery_t*)m_ScratchMemory.Alloc( nTotalModels * sizeof(StaticLightingQuery_t) );
 	int nOffset = 0;
 	for ( int i = 0; i < nSetupCount; ++i )
 	{
@@ -1117,8 +1117,8 @@ int CModelRenderSystem::SetupPhysicsPropLighting( LightingList_t &lightingList, 
 	}
 
 	// Does all lighting computations for all models
-	ColorMeshInfo_t **ppColorMeshInfo = (ColorMeshInfo_t**)stackalloc( nTotalModels * sizeof(ColorMeshInfo_t*) );
-	ITexture **ppEnvCubemap = (ITexture**)stackalloc( nTotalModels * sizeof(ITexture*) );
+	ColorMeshInfo_t **ppColorMeshInfo = (ColorMeshInfo_t**)m_ScratchMemory.Alloc( nTotalModels * sizeof(ColorMeshInfo_t*) );
+	ITexture **ppEnvCubemap = (ITexture**)m_ScratchMemory.Alloc( nTotalModels * sizeof(ITexture*) );
 	CMatRenderData< MaterialLightingState_t > rdLightingState( m_pRenderContext, 2 * nTotalModels );
 	MaterialLightingState_t *pLightingState = rdLightingState.Base();
 	MaterialLightingState_t *pDecalLightingState = &pLightingState[ nTotalModels ];
@@ -1172,7 +1172,7 @@ void CModelRenderSystem::SetupFlashlightsAndDecals( StudioModelArrayInfo2_t *pIn
 
 	ShadowHandle_t pFlashlights[MAX_FLASHLIGHTS_PER_INSTANCE_DRAW_CALL];
 	int nInstCount = 0;
-	ModelInstanceHandle_t *pModelInstanceHandle = (ModelInstanceHandle_t*)stackalloc( nTotalModelCount * sizeof(ModelInstanceHandle_t) );
+	ModelInstanceHandle_t *pModelInstanceHandle = (ModelInstanceHandle_t*)m_ScratchMemory.Alloc( nTotalModelCount * sizeof(ModelInstanceHandle_t) );
 	for ( int i = 0; i < nModelTypeCount; ++i )
 	{
 		ModelListByType_t &list = pModelList[ i ];
@@ -1499,10 +1499,10 @@ void CModelRenderSystem::DrawModels( ModelRenderSystemData_t *pEntities, int nCo
 	DataCacheHandle_t *pColorMeshHandles = NULL;
 	if ( renderMode == MODEL_RENDER_MODE_NORMAL )
 	{
-		pColorMeshHandles = (DataCacheHandle_t*)stackalloc( nCount * sizeof(DataCacheHandle_t) );
+		pColorMeshHandles = (DataCacheHandle_t*)m_ScratchMemory.Alloc( nCount * sizeof(DataCacheHandle_t) );
 	}
-	ModelListByType_t *pModelList = (ModelListByType_t*)stackalloc( nCount * sizeof(ModelListByType_t) );
-	ModelListNode_t *pModelListNode = (ModelListNode_t*)stackalloc( nCount * sizeof(ModelListNode_t) );
+	ModelListByType_t *pModelList = (ModelListByType_t*)m_ScratchMemory.Alloc( nCount * sizeof(ModelListByType_t) );
+	ModelListNode_t *pModelListNode = (ModelListNode_t*)m_ScratchMemory.Alloc( nCount * sizeof(ModelListNode_t) );
 	int nModelsRenderingStencilCount = 0;
 	int nModelTypeCount = BucketModelsByMDL( pModelList, pModelListNode, pEntities, nCount, renderMode, &nModelsRenderingStencilCount );
 
@@ -1554,13 +1554,12 @@ void CModelRenderSystem::DrawModels( ModelRenderSystemData_t *pEntities, int nCo
 	if ( renderMode == MODEL_RENDER_MODE_NORMAL )
 	{
 		modelrender->CleanupStaticLightingState( nColorMeshHandles, pColorMeshHandles );
-		stackfree( pColorMeshHandles );
 	}
 
-	// Blat out temporary memory for bone-to-world transforms
-	m_BoneToWorld.FreeAll( false );
-
 	RenderDebugOverlays( nModelTypeCount, pModelList, renderMode );
+
+	// Blat out temporary memory for bone-to-world transforms and model lists
+	m_ScratchMemory.FreeAll( false );
 
 	m_pRenderContext = NULL;
 }
@@ -1596,8 +1595,8 @@ void CModelRenderSystem::ComputeTranslucentRenderData( ModelRenderSystemData_t *
 	// FIXME: This is infected-specific for perf test reasons.
 	// Will break into a more fixed pipeline at a later date
 	DataCacheHandle_t *pColorMeshHandles = pTempData->m_pColorMeshHandles;
-	ModelListByType_t *pModelList = (ModelListByType_t*)stackalloc( nCount * sizeof(ModelListByType_t) );
-	ModelListNode_t *pModelListNode = (ModelListNode_t*)stackalloc( nCount * sizeof(ModelListNode_t) );
+	ModelListByType_t *pModelList = (ModelListByType_t*)m_ScratchMemory.Alloc( nCount * sizeof(ModelListByType_t) );
+	ModelListNode_t *pModelListNode = (ModelListNode_t*)m_ScratchMemory.Alloc( nCount * sizeof(ModelListNode_t) );
 	int nModelsRenderingStencilCount = 0;
 	int nModelTypeCount = BucketModelsByMDL( pModelList, pModelListNode, pModels, nCount, renderMode, &nModelsRenderingStencilCount );
 
@@ -1609,7 +1608,7 @@ void CModelRenderSystem::ComputeTranslucentRenderData( ModelRenderSystemData_t *
 	ComputeModelLODs( nModelTypeCount, pModelList, pModelListNode, renderMode );
 
 	// Sort processing list by body, lod, skin, etc.
-	RenderModelInfo_t *pSortedModelListNode = (RenderModelInfo_t*)stackalloc( nCount * sizeof(RenderModelInfo_t) );
+	RenderModelInfo_t *pSortedModelListNode = (RenderModelInfo_t*)m_ScratchMemory.Alloc( nCount * sizeof(RenderModelInfo_t) );
 	SortModels( pSortedModelListNode, nCount, nModelTypeCount, pModelList, pModelListNode );
 
 	// Setup bones
@@ -1634,10 +1633,10 @@ void CModelRenderSystem::ComputeTranslucentRenderData( ModelRenderSystemData_t *
 	// Draw models
 	SetupTranslucentData( nModelTypeCount, pModelList, nCount, pRenderData );
 	
-	// Blat out temporary memory for bone-to-world transforms
-	m_BoneToWorld.FreeAll( false );
-
 	RenderDebugOverlays( nModelTypeCount, pModelList, renderMode );
+
+	// Blat out temporary memory for bone-to-world transforms and model lists
+	m_ScratchMemory.FreeAll( false );
 
 	m_pRenderContext = NULL;
 }

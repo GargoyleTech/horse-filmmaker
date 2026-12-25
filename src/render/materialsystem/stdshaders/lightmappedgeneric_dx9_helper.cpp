@@ -8,8 +8,10 @@
 
 #include "lightmappedgeneric_dx9_helper.h"
 #include "basevsshader.h"
+#include "phong_dx9_helper.h"
 #include "shaderlib/commandbuilder.h"
 #include "convar.h"
+#include "renderparm.h"
 #include "lightmappedgeneric_ps20.inc"
 #include "lightmappedgeneric_vs20.inc"
 #include "lightmappedgeneric_ps20b.inc"
@@ -507,6 +509,7 @@ void DrawLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, 
 						else
 							nDetailBlendMode = DETAIL_BLEND_MODE_SSBUMP_NOBUMP;
 					}
+					ClampDetailBlendModeAndWarn( nDetailBlendMode, 0, 12 );
 					pShaderShadow->EnableTexture( SHADER_SAMPLER12, true );
 					pShaderShadow->EnableSRGBRead( SHADER_SAMPLER12, IsSRGBDetailTexture( nDetailBlendMode ) );
 				}
@@ -1035,7 +1038,11 @@ void DrawLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, 
 		DynamicCmdsOut.End();
 		ShaderApiFast( pShaderAPI )->ExecuteCommandBuffer( DynamicCmdsOut.Base() );
 	}
+	// With lighting off the lightmap is one flat color that holds no sunlight to take away.
+	const bool csm = pShaderAPI && g_pConfig->nFullbright != 1 && pShaderAPI->GetIntRenderingParameter( INT_RENDERPARM_CSM_ENABLED );
+	if ( csm ) pShaderAPI->SetIntRenderingParameter( INT_RENDERPARM_CSM_DRAW, 1 );
 	pShader->Draw();
+	if ( csm ) pShaderAPI->SetIntRenderingParameter( INT_RENDERPARM_CSM_DRAW, 0 );
 
 	if( IsPC() && (IS_FLAG_SET( MATERIAL_VAR_ALPHATEST ) != 0) && pContextData->m_bFullyOpaqueWithoutAlphaTest )
 	{

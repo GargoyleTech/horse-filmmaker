@@ -145,12 +145,13 @@ public:
 		m_directory.RemoveAll();
 
 		// read each entry
-		char placeName[256];
+		char placeName[256] = { 0 };
 		unsigned short len;
 		for( int i=0; i<count; ++i )
 		{
 			len = fileBuffer.GetUnsignedShort();
 			fileBuffer.Get( placeName, MIN( sizeof( placeName ), len ) );
+			placeName[ sizeof( placeName ) - 1 ] = 0;
 
 			Place place = TheNavMesh->NameToPlace( placeName );
 			if (place == UNDEFINED_PLACE)
@@ -389,6 +390,16 @@ void CNavArea::Save( CUtlBuffer &fileBuffer, unsigned int version ) const
 
 //--------------------------------------------------------------------------------------------------------------
 /**
+ * Return true if the rest of the file is large enough to hold this many entries
+ */
+static bool IsLoadCountValid( const CUtlBuffer &fileBuffer, unsigned int count, unsigned int entrySize )
+{
+	return count <= (unsigned int)fileBuffer.GetBytesRemaining() / entrySize;
+}
+
+
+//--------------------------------------------------------------------------------------------------------------
+/**
  * Load a navigation area from the file
  */
 NavErrorType CNavArea::Load( CUtlBuffer &fileBuffer, unsigned int version, unsigned int subVersion )
@@ -448,6 +459,9 @@ NavErrorType CNavArea::Load( CUtlBuffer &fileBuffer, unsigned int version, unsig
 		// load number of connections for this direction
 		unsigned int count = fileBuffer.GetUnsignedInt();
 		Assert( fileBuffer.IsValid() );
+
+		if ( !IsLoadCountValid( fileBuffer, count, sizeof( unsigned int ) ) )
+			return NAV_CORRUPT_DATA;
 
 		m_connect[d].EnsureCapacity( count );
 		for( unsigned int i=0; i<count; ++i )
@@ -523,6 +537,10 @@ NavErrorType CNavArea::Load( CUtlBuffer &fileBuffer, unsigned int version, unsig
 	// Load encounter paths for this area
 	//
 	unsigned int count = fileBuffer.GetUnsignedInt();
+
+	// each path is at least two area IDs, two directions and a spot count
+	if ( !IsLoadCountValid( fileBuffer, count, 2 * sizeof( unsigned int ) + 3 ) )
+		return NAV_CORRUPT_DATA;
 
 	if (version < 3)
 	{
@@ -601,6 +619,9 @@ NavErrorType CNavArea::Load( CUtlBuffer &fileBuffer, unsigned int version, unsig
 	for ( int dir=0; dir<CNavLadder::NUM_LADDER_DIRECTIONS; ++dir )
 	{
 		count = fileBuffer.GetUnsignedInt();
+		if ( !IsLoadCountValid( fileBuffer, count, sizeof( unsigned int ) ) )
+			return NAV_CORRUPT_DATA;
+
 		for( unsigned int i=0; i<count; ++i )
 		{
 			NavLadderConnect connect;
@@ -647,6 +668,9 @@ NavErrorType CNavArea::Load( CUtlBuffer &fileBuffer, unsigned int version, unsig
 
 	// load visibility information
 	unsigned int visibleAreaCount = fileBuffer.GetUnsignedInt();
+	if ( !IsLoadCountValid( fileBuffer, visibleAreaCount, sizeof( unsigned int ) + 1 ) )
+		return NAV_CORRUPT_DATA;
+
 	m_potentiallyVisibleAreas.EnsureCapacity( visibleAreaCount );
 
 	for( unsigned int j=0; j<visibleAreaCount; ++j )
@@ -676,7 +700,7 @@ NavErrorType CNavArea::PostLoad( void )
 
 	for ( int dir=0; dir<CNavLadder::NUM_LADDER_DIRECTIONS; ++dir )
 	{
-		FOR_EACH_VEC( m_ladder[dir], it )
+		for ( int it = m_ladder[dir].Count() - 1; it >= 0; --it )
 		{
 			NavLadderConnect& connect = m_ladder[dir][it];
 
@@ -687,10 +711,11 @@ NavErrorType CNavArea::PostLoad( void )
 				connect.ladder = TheNavMesh->GetLadderByID( id );
 			}
 
-			if (id && connect.ladder == NULL)
+			if (connect.ladder == NULL)
 			{
 				Msg( "CNavArea::PostLoad: Corrupt navigation ladder data. Cannot connect Navigation Areas.\n" );
 				error = NAV_CORRUPT_DATA;
+				m_ladder[dir].Remove( it );
 			}
 		}
 	}
@@ -698,17 +723,20 @@ NavErrorType CNavArea::PostLoad( void )
 	// connect areas together
 	for( int d=0; d<NUM_DIRECTIONS; d++ )
 	{
-		FOR_EACH_VEC( m_connect[d], it )
+		for ( int it = m_connect[d].Count() - 1; it >= 0; --it )
 		{
 			NavConnect *connect = &m_connect[ d ][ it ];
 
 			// convert connect ID into an actual area
 			unsigned int id = connect->id;
 			connect->area = TheNavMesh->GetNavAreaByID( id );
-			if (id && connect->area == NULL)
+			if (connect->area == NULL)
 			{
+				// everything that walks the connections expects a valid area, so drop this one
 				Msg( "CNavArea::PostLoad: Corrupt navigation data. Cannot connect Navigation Areas.\n" );
 				error = NAV_CORRUPT_DATA;
+				m_connect[ d ].Remove( it );
+				continue;
 			}
 			connect->length = ( connect->area->GetCenter() - GetCenter() ).Length();
 		}
@@ -1377,8 +1405,21 @@ NavErrorType CNavMesh::Load( void )
 	for( i=0; i<count; ++i )
 	{
 		CNavArea *area = TheNavMesh->CreateArea();
-		area->Load( fileBuffer, version, subVersion );
+		NavErrorType areaResult = area->Load( fileBuffer, version, subVersion );
 		TheNavAreas.AddToTail( area );
+
+		// TF2 areas (sub-version 2) are followed by their TF2 specific attribute flags, which we don't use
+		if ( subVersion == 2 )
+		{
+			fileBuffer.GetUnsignedInt();
+		}
+
+		if ( areaResult != NAV_OK || !fileBuffer.IsValid() )
+		{
+			Msg( "Corrupt navigation file '%s' (version %u, sub-version %u).\n", filename, version, subVersion );
+			Reset();
+			return NAV_CORRUPT_DATA;
+		}
 
 		area->GetExtent( &areaExtent );
 
@@ -1390,6 +1431,15 @@ NavErrorType CNavMesh::Load( void )
 			extent.hi.x = areaExtent.hi.x;
 		if (areaExtent.hi.y > extent.hi.y)
 			extent.hi.y = areaExtent.hi.y;
+	}
+
+	// garbage coordinates would ask for an impossibly large grid
+	if ( extent.lo.x < -COORD_EXTENT || extent.lo.y < -COORD_EXTENT || extent.hi.x > COORD_EXTENT || extent.hi.y > COORD_EXTENT ||
+		 extent.lo.x > extent.hi.x || extent.lo.y > extent.hi.y )
+	{
+		Msg( "Corrupt navigation file '%s' (version %u, sub-version %u).\n", filename, version, subVersion );
+		Reset();
+		return NAV_CORRUPT_DATA;
 	}
 
 	// add the areas to the grid
@@ -1407,6 +1457,15 @@ NavErrorType CNavMesh::Load( void )
 	if (version >= 6)
 	{
 		count = fileBuffer.GetUnsignedInt();
+
+		// each ladder is eight floats, an ID, a direction and five area IDs
+		if ( !IsLoadCountValid( fileBuffer, count, 8 * sizeof( float ) + 7 * sizeof( unsigned int ) ) )
+		{
+			Msg( "Corrupt navigation file '%s' (version %u, sub-version %u).\n", filename, version, subVersion );
+			Reset();
+			return NAV_CORRUPT_DATA;
+		}
+
 		m_ladders.EnsureCapacity( count );
 
 		// load the ladders

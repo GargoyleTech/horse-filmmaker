@@ -21,11 +21,8 @@ static bool resolve() {
     return donor!=NULL;
 }
 template<class F> static F method(void *p,int slot) { return (F)(*(void ***)p)[slot]; }
-// SFM's (Portal 2 era) cmodel.h inserts m_pWorldAxisTransform at +64, so its
-// m_IsRay/m_IsSwept sit at +72/+73. SDK 2013, which vphysics_tf.dll was built
-// against, keeps them at +64/+65. Convert every Ray_t handed to the donor, or
-// it reads the low bytes of the pointer (normally NULL) as m_IsRay.
-// The engine applies m_pWorldAxisTransform itself (ClipRayToBBox only).
+// SFM Ray_t puts m_pWorldAxisTransform at +64 and m_IsRay/m_IsSwept at +72/+73;
+// SDK 2013 donor expects them at +64/+65 (engine applies the transform itself).
 struct alignas(16) SfmRay { float start[4],delta[4],offset[4],extents[4]; const void *axis; bool isRay,isSwept; };
 struct alignas(16) TfRay { float start[4],delta[4],offset[4],extents[4]; bool isRay,isSwept; };
 static_assert(sizeof(SfmRay)==80 && offsetof(SfmRay,axis)==64 && offsetof(SfmRay,isRay)==72 && offsetof(SfmRay,isSwept)==73,"SFM Ray_t ABI");
@@ -33,6 +30,10 @@ static_assert(sizeof(TfRay)==80 && offsetof(TfRay,isRay)==64 && offsetof(TfRay,i
 static void toTf(TfRay &out,const SfmRay &in) {
     memcpy(&out,&in,offsetof(TfRay,isRay));
     out.isRay=in.isRay; out.isSwept=in.isSwept;
+}
+static void toSfm(SfmRay &out,const TfRay &in) {
+    memcpy(&out,&in,offsetof(TfRay,isRay));
+    out.axis=NULL; out.isRay=in.isRay; out.isSwept=in.isSwept;
 }
 // trace_t (CGameTrace) has the same layout in both trees: SFM's extra
 // worldSurfaceIndex fills SDK padding. This view only reads hit flags.
@@ -117,8 +118,8 @@ static void *environmentTable[]={
     BRIDGE(10,DestroyBody),
     BRIDGE(11,Fluid),
     (void *)&slot12,
-    BRIDGE(13,Spring),
-    (void *)&slot14,
+    BRIDGE(13,makeSpring),
+    BRIDGE(14,dropSpring),
     BRIDGE(15,(ConstraintFn)&Constraint<15>),
     BRIDGE(16,(ConstraintFn)&Constraint<16>),
     BRIDGE(17,(ConstraintFn)&Constraint<17>),
@@ -126,17 +127,17 @@ static void *environmentTable[]={
     BRIDGE(19,(ConstraintFn)&Constraint<19>),
     BRIDGE(20,(ConstraintFn)&Constraint<20>),
     BRIDGE(21,(ConstraintFn)&Constraint<21>),
-    (void *)&slot22,
-    (void *)&slot23,
-    (void *)&slot24,
+    BRIDGE(22,dropConstraint),
+    BRIDGE(23,makeGroup),
+    BRIDGE(24,dropGroup),
     BRIDGE(25,Shadow),
     (void *)&slot26,
     BRIDGE(27,makePlayer),
     BRIDGE(28,dropPlayer),
     BRIDGE(29,makeMotion),
     BRIDGE(30,dropMotion),
-    BRIDGE(31,Vehicle),
-    (void *)&slot32,
+    BRIDGE(31,makeVehicle),
+    BRIDGE(32,dropVehicle),
     BRIDGE(33,Bind33),
     BRIDGE(34,simulate),
     (void *)&slot35,
@@ -147,18 +148,18 @@ static void *environmentTable[]={
     (void *)&slot40,
     BRIDGE(41,Bind41),
     BRIDGE(42,Bind42),
-    (void *)&slot43,
+    BRIDGE(43,Bind43),
     (void *)&slot44,
     (void *)&slot45,
     BRIDGE(46,Active),
     BRIDGE(47,All),
     BRIDGE(48,transfer),
     BRIDGE(49,cleanup),
-    (void *)&slot50,
-    (void *)&slot51,
-    (void *)&slot52,
-    (void *)&slot53,
-    (void *)&slot54,
+    BRIDGE(50,deleteQueue),
+    BRIDGE(51,saveObject),
+    BRIDGE(52,preRestore),
+    BRIDGE(53,restoreObject),
+    BRIDGE(54,postRestore),
     (void *)&slot55,
     BRIDGE(56,TraceRayEnv),
     (void *)&slot57,
@@ -246,9 +247,13 @@ struct SolidHandler : Handler {
     SfmSolid *s; Handler *h;
     virtual void Defaults(void *out) {
         if (h) h->Defaults(s); else memset(s,0,sizeof(*s));
+        s->contents=1; // CONTENTS_SOLID
         translate(*(TfSolid *)out,*s);
     }
     virtual void Key(void *out,const char *k,const char *v) {
+        // The TF2 record has no contents, so its parser hands the key on: maps tell their
+        // player and NPC clip brushes from solid ones with it.
+        if (!_stricmp(k,"contents")) { s->contents=atoi(v); return; }
         translate(*s,*(TfSolid *)out);
         if (h) h->Key(s,k,v);
         translate(*(TfSolid *)out,*s);
@@ -394,9 +399,8 @@ struct Collision {
         if(!solid) return 0;
         float r=method<float (__thiscall *)(void *)>(solid,10)(solid);
         if(r>0) return r;
-        // TF2 inherits a zero-returning GetSphereRadius for compact solids.
-        // Recover the immutable IVP upper_limit_radius (metres) through the
-        // public serialization API, without reading TF2 private pointers.
+        // TF2 returns 0 for compact-solid GetSphereRadius; recover IVP
+        // upper_limit_radius (metres) via the public serialization API.
         int bytes=method<int (__thiscall *)(void *,void *)>(d,17)(d,solid);
         if(bytes<76) return 0;
         char *buf=(char *)malloc(bytes);
@@ -439,11 +443,8 @@ struct Collision {
         TfRay r; toTf(r,ray);
         method<void (__thiscall *)(void *,const TfRay &,const void *,const float *,const float *,TraceView *)>(d,32)(d,r,collide,origin,angles,tr);
     }
-    // SFM 57: bool TraceBoxAA(const Ray_t&,const CPhysCollide*,trace_t*). Portal 2
-    // traces the player against portal-local collision with it. The SDK 2013 donor
-    // has no such slot: sweep at the origin with no rotation. Always fill the trace
-    // (several callers ignore the result) and report CGameTrace::DidHit(): a true
-    // return makes UTIL_Portal_TraceRay stamp the portal surface onto the trace.
+    // SFM 57: TraceBoxAA has no donor slot; sweep at origin unrotated.
+    // Always fill trace and return DidHit() (UTIL_Portal_TraceRay stamps the surface on true).
     virtual bool TraceBoxAA(const SfmRay &ray,const void *collide,TraceView *tr) {
         static const float zero[3]={0,0,0};
         if(!tr) return false;

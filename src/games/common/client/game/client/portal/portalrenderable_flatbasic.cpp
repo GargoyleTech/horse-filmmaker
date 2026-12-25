@@ -430,6 +430,10 @@ void CPortalRenderable_FlatBasic::RenderPortalViewToBackBuffer( CViewRender *pVi
 	bool bReplaceOldPortalClipPlane = (g_pPortalRender->GetViewRecursionLevel() != 0) && (dynamic_cast<CPortalRenderable_FlatBasic *>(g_pPortalRender->GetCurrentViewExitPortal()) != NULL);
 	Vector4D vClipPlaneToRestore( 0.0f, 0.0f, 0.0f, 0.0f );
 
+	//a prop_mirror is its own exit portal and only pushes its clip plane on the render context, not on our stack
+	bool bOldClipPlaneOnStack = bReplaceOldPortalClipPlane && (ms_clipPlaneStack.Count() != 0) &&
+		(g_pPortalRender->GetCurrentViewEntryPortal() != g_pPortalRender->GetCurrentViewExitPortal());
+
 	Assert( ( g_pPortalRender->GetViewRecursionLevel() == 0 ) ? ( ms_clipPlaneStack.Count() == 0 ) : true );
 
 	{
@@ -455,7 +459,17 @@ void CPortalRenderable_FlatBasic::RenderPortalViewToBackBuffer( CViewRender *pVi
 		if( bReplaceOldPortalClipPlane )
 		{
 			pRenderContext->PopCustomClipPlane(); //HACKHACK: We really only want to remove the clip plane of the current portal view. This assumes we're the only ones leaving clip planes on the stack
-			ms_clipPlaneStack.Pop( vClipPlaneToRestore );
+			if( bOldClipPlaneOnStack )
+			{
+				ms_clipPlaneStack.Pop( vClipPlaneToRestore );
+			}
+			else
+			{
+				//the plane C_Prop_Mirror::RenderPortalViewToBackBuffer pushed
+				CPortalRenderable_FlatBasic *pOldExitPortal = static_cast<CPortalRenderable_FlatBasic *>(g_pPortalRender->GetCurrentViewExitPortal());
+				vClipPlaneToRestore.AsVector3D() = pOldExitPortal->m_vForward;
+				vClipPlaneToRestore.w = pOldExitPortal->m_vForward.Dot( pOldExitPortal->m_ptOrigin );
+			}
 		}
 
 		pRenderContext->PushCustomClipPlane( vCustomClipPlane.Base() );
@@ -514,7 +528,8 @@ void CPortalRenderable_FlatBasic::RenderPortalViewToBackBuffer( CViewRender *pVi
 	if( bReplaceOldPortalClipPlane )
 	{
 		pRenderContext->PushCustomClipPlane( vClipPlaneToRestore.Base() );
-		ms_clipPlaneStack.Push( vClipPlaneToRestore );
+		if( bOldClipPlaneOnStack )
+			ms_clipPlaneStack.Push( vClipPlaneToRestore );
 	}
 
 	//restore old vis data
@@ -1561,7 +1576,7 @@ void CPortalRenderable_FlatBasic::DrawSimplePortalMesh( IMatRenderContext *pRend
 	
 	if( mat_wireframe.GetBool() )
 	{
-		pRenderContext->Bind( (IMaterial *)(const IMaterial *)g_pPortalRender->m_MaterialsAccess.m_Wireframe, (CPortalRenderable*)this );
+		pRenderContext->Bind( (IMaterial *)(const IMaterial *)g_pPortalRender->m_MaterialsAccess.m_Wireframe, GetClientRenderable() );
 
 		IMesh* pMesh = pRenderContext->GetDynamicMesh( false );
 		meshBuilder.Begin( pMesh, MATERIAL_TRIANGLE_STRIP, 2 );
@@ -1721,7 +1736,7 @@ void CPortalRenderable_FlatBasic::Internal_DrawRenderFixMesh( IMatRenderContext 
 
 	ProjectPortalPolyToPlane( clippedVerts, nClippedVertCount, nearPlaneFrustum[ FRUSTUM_NEARZ ].m_Normal, nearPlaneFrustum[ FRUSTUM_NEARZ ].m_Dist - PROJECT_NEARPLANE_OFFSET, vCameraPos );
 	pRenderContext->OverrideDepthEnable( true, true, false );
-	RenderPortalMeshConvexPolygon( clippedVerts, nClippedVertCount, pMaterial, this );
+	RenderPortalMeshConvexPolygon( clippedVerts, nClippedVertCount, pMaterial, GetClientRenderable() );
 	pRenderContext->OverrideDepthEnable( false, true, true );
 
 	pRenderContext->MatrixMode( MATERIAL_MODEL );
@@ -1813,9 +1828,9 @@ void CPortalRenderable_FlatBasic::ClipFixToBoundingAreaAndDraw( PortalMeshPoint_
 		pRenderContext->PushMatrix();
 		pRenderContext->LoadIdentity();
 
-		RenderPortalMeshConvexPolygon( pInVerts, iVertCount, pMaterial, this );
+		RenderPortalMeshConvexPolygon( pInVerts, iVertCount, pMaterial, GetClientRenderable() );
 		if( mat_wireframe.GetBool() )
-			RenderPortalMeshConvexPolygon( pInVerts, iVertCount, materials->FindMaterial( "shadertest/wireframe", TEXTURE_GROUP_CLIENT_EFFECTS, false ), this );
+			RenderPortalMeshConvexPolygon( pInVerts, iVertCount, materials->FindMaterial( "shadertest/wireframe", TEXTURE_GROUP_CLIENT_EFFECTS, false ), GetClientRenderable() );
 
 		pRenderContext->MatrixMode( MATERIAL_MODEL );
 		pRenderContext->PopMatrix();

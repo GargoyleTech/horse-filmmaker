@@ -163,9 +163,9 @@ const float BLUR_DEPTH = 500.0f;
 void CEnvDOFController::UpdateParamBlend( void )
 { 
 	// Update our focal target if we have one
-	if ( m_hFocusTarget )
+	CBasePlayer *pPlayer = AI_GetSinglePlayer();
+	if ( m_hFocusTarget && pPlayer )
 	{
-		CBasePlayer *pPlayer = AI_GetSinglePlayer();
 		float flDistToFocus = ( m_hFocusTarget->GetAbsOrigin() - pPlayer->GetAbsOrigin() ).Length();
 		m_flFarFocusDepth.GetForModify() = flDistToFocus + m_flFocusTargetRange;
 		m_flFarBlurDepth.GetForModify() = m_flFarFocusDepth + BLUR_DEPTH;

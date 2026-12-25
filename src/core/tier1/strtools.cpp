@@ -770,11 +770,8 @@ char const* V_strnistr( char const* pStr, char const* pSearch, int n )
 	char const* pLetter = pStr;
 
 	// Check the entire string
-	while (*pLetter != 0)
+	while (n > 0 && *pLetter != 0)
 	{
-		if ( n <= 0 )
-			return 0;
-
 		// Skip over non-matches
 		if (tolower_fast(*pLetter) == tolower_fast(*pSearch))
 		{
@@ -924,8 +921,8 @@ int V_snprintf( char *pDest, int maxLen, char const *pFormat, ... )
 #endif
 	va_end( marker );
 
-	// Len < 0 represents an overflow
-	if( len < 0 )
+	// Len < 0 represents an overflow. A result of exactly maxLen characters has no terminator.
+	if ( ( len < 0 ) || ( maxLen > 0 && len >= maxLen ) )
 	{
 		len = maxLen;
 		pDest[maxLen-1] = 0;
@@ -943,7 +940,7 @@ int V_vsnprintf( char *pDest, int maxLen, char const *pFormat, va_list params )
 
 	int len = _vsnprintf( pDest, maxLen, pFormat, params );
 
-	if( len < 0 )
+	if ( ( len < 0 ) || ( maxLen > 0 && len >= maxLen ) )
 	{
 		len = maxLen;
 		pDest[maxLen-1] = 0;
@@ -963,10 +960,10 @@ int V_vsnprintfRet( char *pDest, int maxLen, const char *pFormat, va_list params
 
 	if ( pbTruncated )
 	{
-		*pbTruncated = len < 0;
+		*pbTruncated = ( len < 0 ) || ( len >= maxLen );
 	}
 
-	if( len < 0 )
+	if ( ( len < 0 ) || ( maxLen > 0 && len >= maxLen ) )
 	{
 		len = maxLen;
 		pDest[maxLen-1] = 0;

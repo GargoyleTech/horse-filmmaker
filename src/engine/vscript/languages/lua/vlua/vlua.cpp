@@ -170,7 +170,7 @@ public:
 		}
 		else
 		{
-			Msg( pszErrorText );
+			Msg( "%s", pszErrorText );
 		}
 	}
 
@@ -189,7 +189,7 @@ public:
 		}
 		else
 		{
-			Msg( pszError );
+			Msg( "%s", pszError );
 		}
 	}
 

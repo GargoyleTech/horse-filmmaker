@@ -13,6 +13,7 @@ os.environ.setdefault("OPENCV_IO_ENABLE_OPENEXR", "1")
 import cv2
 import numpy as np
 
+import sandbox
 import sfm_game as sg
 from test_qt_editor import find_retail_sfm_game
 
@@ -188,4 +189,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sandbox.ensure()
     main()

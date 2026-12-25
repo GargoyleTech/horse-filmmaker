@@ -59,6 +59,9 @@ void CPaintStream::RemoveAllPaintBlobs( void )
 #ifdef CLIENT_DLL
 	RemoveFromLeafSystem();
 #endif
+
+	PaintStreamManager.QueueBlobsForFree( m_blobs );
+	m_blobs.RemoveAll();
 }
 
 

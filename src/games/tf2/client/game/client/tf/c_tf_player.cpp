@@ -1737,7 +1737,10 @@ void C_TFPlayer::ShowNemesisIcon( int nSlot, bool bShow )
 			return;	// shouldn't get called if we're not on a team; bail out if it does
 		}
 		CNewParticleEffect *pEffect = ParticleProp()->Create( pszEffect, PATTACH_POINT_FOLLOW, "head" );
-		pEffect->SetDrawOnlyForSplitScreenUser( nSlot );
+		if ( pEffect )
+		{
+			pEffect->SetDrawOnlyForSplitScreenUser( nSlot );
+		}
 	}
 	else
 	{
@@ -1912,7 +1915,10 @@ void C_TFPlayer::ClientThink()
 			{
 				int iSmokeAttachment = LookupAttachment( "cig_smoke" );
 				CNewParticleEffect *pEffect = ParticleProp()->Create( "cig_smoke", PATTACH_POINT_FOLLOW, iSmokeAttachment );
-				pEffect->SetDrawOnlyForSplitScreenUser( slot );
+				if ( pEffect )
+				{
+					pEffect->SetDrawOnlyForSplitScreenUser( slot );
+				}
 				m_bCigaretteSmokeActive[ slot ] = true;
 			}
 		}
@@ -3143,7 +3149,10 @@ void C_TFPlayer::CreateSaveMeEffect( void )
 	}
 
 	m_pSaveMeEffect[ slot ] = ParticleProp()->Create( "speech_mediccall", PATTACH_POINT_FOLLOW, "head" );
-	m_pSaveMeEffect[ slot ]->SetDrawOnlyForSplitScreenUser( slot );
+	if ( m_pSaveMeEffect[ slot ] )
+	{
+		m_pSaveMeEffect[ slot ]->SetDrawOnlyForSplitScreenUser( slot );
+	}
 
 	// If the local player is a medic, add this player to our list of medic callers
 	if ( pLocalPlayer && pLocalPlayer->IsPlayerClass( TF_CLASS_MEDIC ) && pLocalPlayer->IsAlive() == true )

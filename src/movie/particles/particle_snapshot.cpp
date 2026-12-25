@@ -51,6 +51,14 @@ void CParticleSnapshot::Purge( void )
 //-----------------------------------------------------------------------------
 bool CParticleSnapshot::AddAttributeMapping( int nFieldNumber, int nParticleAttribute, const char *pFunc )
 {
+	if ( ( nFieldNumber < 0 ) || ( nFieldNumber >= ARRAYSIZE( m_ContainerAttributeToParticleAttribute ) ) ||
+		 ( nParticleAttribute < 0 ) || ( nParticleAttribute >= ARRAYSIZE( m_ParticleAttributeToContainerAttribute ) ) )
+	{
+		Warning( "CParticleSnapshot::%s - Invalid attribute mapping specified (field %d, attribute %d is out of range)!\n", pFunc, nFieldNumber, nParticleAttribute );
+		Purge();
+		return false;
+	}
+
 	if ( ( ( m_ParticleAttributeToContainerAttribute[ nParticleAttribute ] != -1 ) && ( m_ParticleAttributeToContainerAttribute[ nParticleAttribute ] != nFieldNumber       ) ) ||
 		 ( ( m_ContainerAttributeToParticleAttribute[ nFieldNumber       ] != -1 ) && ( m_ContainerAttributeToParticleAttribute[ nFieldNumber       ] != nParticleAttribute ) ) )
 	{
@@ -222,8 +230,9 @@ bool CParticleSnapshot::Unserialize( const char *pFullPath )
 
 	CDmxElement *pRootElement = NULL;
 	bool bTextMode = true, bBinaryMode = false;
-	if ( !UnserializeDMX( pFullPath, "GAME", bTextMode,   &pRootElement ) &&
-		 !UnserializeDMX( pFullPath, "GAME", bBinaryMode, &pRootElement ) ) // TODO: shouldn't UnserializeDMX automatically detect text mode?
+	if ( ( !UnserializeDMX( pFullPath, "GAME", bTextMode,   &pRootElement ) &&
+		   !UnserializeDMX( pFullPath, "GAME", bBinaryMode, &pRootElement ) ) || // TODO: shouldn't UnserializeDMX automatically detect text mode?
+		 !pRootElement )
 	{
 		Warning( "ERROR: CParticleSnapshot::Unserialize - could not load file %s!\n", pFullPath );
 		return false;
@@ -257,7 +266,7 @@ bool CParticleSnapshot::Unserialize( const char *pFullPath )
 		pParticleSnapshotElement->UnpackIntoStructure( this, s_pParticleSnapshotUnpack );
 		// Unserialize the embedded CSOAContainer:
 		CDmxElement *pContainerElement = pParticleSnapshotElement->GetValue< CDmxElement * >( "container" );
-		if ( !UnserializeCSOAContainer( &m_Container, pContainerElement ) )
+		if ( !pContainerElement || !UnserializeCSOAContainer( &m_Container, pContainerElement ) )
 		{
 			Warning( "ERROR: CParticleSnapshot::Unserialize - error reading embedded CSOAContainer in file %s\n", pFullPath );
 			bSuccess = false;

@@ -100,10 +100,7 @@ BEGIN_VS_SHADER_FLAGS( MotionBlur_dx9, "Motion Blur", SHADER_NOT_EDITABLE )
 			pShaderAPI->SetPixelShaderConstant( 1, params[MOTIONBLURINTERNAL]->GetVecValue(), 1 );
 			pShaderAPI->SetPixelShaderConstant( 2, params[MOTIONBLURVIEWPORTINTERNAL]->GetVecValue(), 1 );
 
-			// SFM: one sample per pixel of the longest blur, up to the 14 the shader has. The number used
-			// to depend on how close the blur was to mat_motion_blur_percent_of_screen_max. With a high
-			// maximum that left a single sample, which shows the picture twice instead of blurring it.
-			// The falling and roll blur grow towards the corners of the screen, by 2.83 and 1.42.
+			// One sample per pixel up to 14; falling/roll blur scale toward screen corners by 2.83 and 1.42.
 			const float *pBlur = params[MOTIONBLURINTERNAL]->GetVecValue();
 			const float flEdgeBlur = 2.83f * fabs( pBlur[2] ) + 1.42f * fabs( pBlur[3] );
 			const float flBlurX = MIN( fabs( pBlur[0] ) + flEdgeBlur, vConst[0] ) * flTextureWidth;

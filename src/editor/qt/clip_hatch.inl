@@ -1,12 +1,6 @@
-    // CQTimelineTrackClipsView::PaintClip 0x1869c0 and PaintStripes 0x186260,
-    // called by paintEvent 0x188340 for the clip of the active drag. Slanted
-    // stripes tinted by time scale (g_ClipColorNormal yellow at 1, Slow green,
-    // Fast red, alternating with black) run 4 px above and below the proposed
-    // clip and fade out 125 px past each edge. They are brighter (alpha 120
-    // instead of 60) over the estimated source media range, and a white 4 px
-    // bar marks media zero. The clips paint over the hatch afterwards. An
-    // in/out roll hatches the outgoing clip's upper and the incoming clip's
-    // lower half.
+    // Drag hatch stripes tinted by time scale (yellow=1, green=slow, red=fast),
+    // fading 125 px past edges; alpha 120 over media range (60 outside), white bar at 0.
+    // Drawn under clips; in/out roll hatches outgoing top half and incoming bottom half.
     static QColor hatchScaleColor(float scale){
         if(scale==1.f)return QColor(255,255,0);
         return scale<1.f?QColor(0,255,0):QColor(255,0,0);

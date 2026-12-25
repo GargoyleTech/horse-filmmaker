@@ -995,12 +995,15 @@ void SetBodygroup( CStudioHdr *pstudiohdr, int& body, int iGroup, int iValue )
 	if (! pstudiohdr)
 		return;
 
-	if (iGroup >= pstudiohdr->numbodyparts())
+	if (iGroup < 0 || iGroup >= pstudiohdr->numbodyparts())
 		return;
 
 	mstudiobodyparts_t *pbodypart = pstudiohdr->pBodypart( iGroup );
 
-	if (iValue >= pbodypart->nummodels)
+	if (iValue < 0 || iValue >= pbodypart->nummodels)
+		return;
+
+	if (pbodypart->base <= 0 || pbodypart->nummodels <= 0)
 		return;
 
 	int iCurrent = (body / pbodypart->base) % pbodypart->nummodels;
@@ -1014,12 +1017,12 @@ int GetBodygroup( CStudioHdr *pstudiohdr, int body, int iGroup )
 	if (! pstudiohdr)
 		return 0;
 
-	if (iGroup >= pstudiohdr->numbodyparts())
+	if (iGroup < 0 || iGroup >= pstudiohdr->numbodyparts())
 		return 0;
 
 	mstudiobodyparts_t *pbodypart = pstudiohdr->pBodypart( iGroup );
 
-	if (pbodypart->nummodels <= 1)
+	if (pbodypart->base <= 0 || pbodypart->nummodels <= 1)
 		return 0;
 
 	int iCurrent = (body / pbodypart->base) % pbodypart->nummodels;
@@ -1032,7 +1035,7 @@ const char *GetBodygroupName( CStudioHdr *pstudiohdr, int iGroup )
 	if ( !pstudiohdr)
 		return "";
 
-	if (iGroup >= pstudiohdr->numbodyparts())
+	if (iGroup < 0 || iGroup >= pstudiohdr->numbodyparts())
 		return "";
 
 	mstudiobodyparts_t *pbodypart = pstudiohdr->pBodypart( iGroup );
@@ -1044,11 +1047,11 @@ const char *GetBodygroupPartName( CStudioHdr *pstudiohdr, int iGroup, int iPart 
 	if ( !pstudiohdr)
 		return "";
 
-	if (iGroup >= pstudiohdr->numbodyparts())
+	if (iGroup < 0 || iGroup >= pstudiohdr->numbodyparts())
 		return "";
 
 	mstudiobodyparts_t *pbodypart = pstudiohdr->pBodypart( iGroup );
-	if ( iPart < 0 && iPart >= pbodypart->nummodels )
+	if ( iPart < 0 || iPart >= pbodypart->nummodels )
 		return "";
 
 	return pbodypart->pModel( iPart )->name;
@@ -1077,7 +1080,7 @@ int GetBodygroupCount( CStudioHdr *pstudiohdr, int iGroup )
 	if ( !pstudiohdr )
 		return 0;
 
-	if (iGroup >= pstudiohdr->numbodyparts())
+	if (iGroup < 0 || iGroup >= pstudiohdr->numbodyparts())
 		return 0;
 
 	mstudiobodyparts_t *pbodypart = pstudiohdr->pBodypart( iGroup );

@@ -926,16 +926,8 @@ void CSoundOperatorOutput::Execute( void *memory, channel_t *channel, CScratchPa
 }
 
 
-// In stock SFM registration starts by inserting the global instance into the operator
-// dictionary. Each array then records its value offset, optional connection
-// offset, and element count in parallel vectors.
-//
-// This engine's operator system (sos_system.cpp) is the CSosOperator one, and sos_op_*.cpp
-// register a CSosOperator for every key below. CSoundOperator is not layout-compatible with
-// CSosOperator (no virtual destructor or OpHelp slot, different per-op memory), so these
-// instances must not go into m_vOperatorCollection: the dictionary allows duplicate keys and a
-// lookup could hand sos_system a CSoundOperator, whose GetSize() slot is Execute(). TF content
-// ships no scripts/sound_operator_stacks.txt; Portal 2's does and crashed in S_Init.
+// CSoundOperator is not layout-compatible with sos_system's CSosOperator (different vtable/layout;
+// GetSize() maps to Execute()). Skip inserting into m_vOperatorCollection to avoid duplicate-key crashes.
 #define BEGIN_SOUND_OPERATOR( name, key ) \
     CSoundOperator##name g_CSoundOperator##name; \
     CSoundOperator##name::CSoundOperator##name() \

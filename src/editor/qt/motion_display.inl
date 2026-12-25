@@ -73,9 +73,7 @@ public:
     }
     bool viewPreviewOutsideShot()const{return viewPreview>=0 && (viewPreview<first || viewPreview>last);}
     int viewPreviewInShot()const{return qBound(first,viewPreview,last);}
-    // A viewport preview past the current shot renders the other shot through
-    // the shot edge preview (requestEdgePreview), so the published shot, its
-    // scene items and the selection stay put until the preview ends.
+    // Preview out-of-shot frames via requestEdgePreview so published shot state stays put.
     QString requestViewShotPreview(EditorRequest &r)const{
         if(!viewPreviewOutsideShot())return {};
         const int f=viewPreview;
@@ -120,10 +118,7 @@ public:
     void viewWheel(QWheelEvent *e){
         if(viewPreview>=0 && viewOrigin<0 && mode==1 && e->modifiers().testFlag(Qt::ShiftModifier))motionWheel(e);
     }
-    // Unk_1182b0: a Motion Editor operation that starts while paused
-    // previews the nearest hold edge: the left hold before it, the right
-    // hold minus one tick after it, or the left hold when it has no width.
-    // SlotAc19_1f3e50 ends the preview when the operation finishes.
+    // Paused Motion Editor drags preview the nearest hold edge (right hold minus 1 tick if after).
     int holdEdgePreview=-1;
     void beginHoldEdgePreview(){
         holdEdgePreview=-1;
@@ -176,9 +171,7 @@ private:
             setToolTip(tr("%1   Double-click to add a bookmark.").arg(time));
             return;
         }
-        // CQTimestripWidget::GetCursor_19abf0: SizeHor within 10 px of the
-        // head, the sfm_ts_full_region cursor over the time selection and the
-        // arrow elsewhere (upper HitTest 0x19d860, lower 0x19afa0).
+        // Cursor: SizeHor within 10 px of head, full-region over selection, arrow elsewhere.
         const bool nearHead=qAbs(x(s.frame)-px)<10;
         const bool selection=!nearHead && motionRulerSelection(px);
         if(selection)setCursor(fullRegionCursor());
@@ -269,9 +262,7 @@ private:
         }
         drawMarks(p);
     }
-    // CMovieDoc::IsPreviewing / GetPreviewTime: viewport Shift-preview,
-    // bookmark drags, Motion Editor hover and time-selection drags, and
-    // Graph Editor key drags with edit preview.
+    // Active preview sources: viewport Shift-preview, bookmark drags, Motion hover/selection, Graph edit preview.
     int previewHeadFrame()const{
         if(int frame=bookmarkRenderFrame();frame>=0)return frame;
         if(int frame=motionRenderFrame();frame>=0)return frame;
@@ -294,9 +285,7 @@ private:
         }
         return fullRegion;
     }
-    // DrawPlayhead_19a820 for the Clip and Graph editors: the line runs
-    // from below the upper head pixmap to the top of the lower ruler, and
-    // a green preview head follows while the document is previewing.
+    // Draw playhead line between rulers, plus green preview head while previewing.
     void drawPlayheads(QPainter &p){
         const int top=mode==2?graphTop():27,bottom=mode==2?graphBottom():height()-19;
         auto head=[&](int frame,bool preview){
@@ -351,8 +340,7 @@ private:
                 if(type==4)return t*t*(3-2*t);
                 return t;
             };
-            // Keep retail's double ease for the four common choices.
-            // Extended modes use the evaluator instead of a straight ramp.
+            // Double ease for the four standard choices; evaluator for extended modes.
             bool extended=type!=6 && (type<2 || type>4);
             int n=type==6?2:type==15?3:qBound(2,qAbs(dx),100);
             QPolygon polygon(2*n);
@@ -393,9 +381,7 @@ private:
         }
         p.restore();
     }
-    // RebuildSoundClipRects_11f810 adds a wave only for sound clips with
-    // Show Waveform set, not muted at group, track or clip level, that
-    // overlap the current shot. Solo exclusion is the x64 mixer's mute.
+    // Only include unmuted (not solo-excluded) sound clips with Show Waveform overlapping the shot.
     void drawMotionAudio(QPainter &p){
         if(!showSoundwave || s.shotId==-1)return;
         p.save();p.setOpacity(.55);
@@ -415,9 +401,7 @@ private:
         p.restore();
     }
     void drawMotionSamples(QPainter &p){
-        // ComputeBounds_11de70 shares one padded range per position
-        // component across the entire selection. Quaternion tracks show
-        // their angular distance from identity as a fraction of pi.
+        // Shared padded range per position component; quaternions plot angle/pi from identity.
         GraphRange bounds[3];
         for(const auto &id:sampleRows){
             auto m=motions.constFind(id);

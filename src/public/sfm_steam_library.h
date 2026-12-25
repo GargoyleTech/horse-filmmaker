@@ -1,18 +1,6 @@
-// Steam install detection shared by the engine (src/engine/filesystem/retail_content.cpp) and the
-// launcher (src/launcher/launcher_ui.cpp), so both pick the same library, manifest and install
-// folder for every app. Header-only: each binary compiles its own copy (the engine with the static
-// CRT, the launcher with Qt's dynamic one), which keeps the build graph unchanged.
-//
-// Qt-free and Tier0-free; every probe is a registry read, a small text file read or a stat of a
-// known path, never a directory scan, so it is cheap enough to run on every launch.
-//   roots:     SFM_STEAM_ROOT (tests / portable setups; exclusive) or HKCU SteamPath, HKLM InstallPath
-//              (WOW6432Node and native views) and Steam under %ProgramFiles(x86)%, %ProgramW6432%, %ProgramFiles%.
-//   libraries: each root plus every path in <root>/steamapps/libraryfolders.vdf (both the current
-//              "N" { "path" ... } layout and the old "N" "path" layout).
-//   apps:      <library>/steamapps/appmanifest_<id>.acf; "StateFlags" bit 4 = fully installed.
-//
-// The includer must include <windows.h> first (with its own WIN32_LEAN_AND_MEAN / NOMINMAX choice).
-// Needs C++17 and exceptions enabled (std::filesystem).
+// Header-only Steam install/library/app detector shared by engine and launcher (Qt/Tier0-free).
+// SFM_STEAM_ROOT overrides registry + default Program Files roots exclusively.
+// Include <windows.h> first; requires C++17 and exceptions.
 #ifndef SFM_STEAM_LIBRARY_H
 #define SFM_STEAM_LIBRARY_H
 #pragma once
@@ -342,9 +330,7 @@ inline bool safeFolderName(const std::wstring &n) {
     return !n.empty() && n != L"." && n != L".." && n.find_first_of(L"\\/:*?\"<>|") == std::wstring::npos;
 }
 
-// A stale manifest can linger in one library after a move; prefer the copy that is fully
-// installed and present on disk (with <contentSub> inside it when one is named), else report the
-// first manifest found. The engine and the launcher both pick installs through this one rule.
+// Prefer a fully installed copy present on disk (ignoring stale manifests after moves); else first found.
 inline App findApp(const Install &in, unsigned appId, const wchar_t *contentSub = nullptr) {
     App best;
     const std::string id = std::to_string(appId);

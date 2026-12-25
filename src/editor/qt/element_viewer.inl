@@ -1,9 +1,7 @@
     enum {HandleRole=Qt::UserRole+20,GuidRole,ArrayRole,SizeRole,StartRole,ReadRole,FieldRole,IndexRole,
           LabelRole,ClassRole,NameRole,ValueRole};
-    // The retail column text (addField) is not the row's identity: LabelRole
-    // keeps the attribute name or "[i]" used by paths, links and restores,
-    // ClassRole the linked element's class and NameRole its name. ValueRole
-    // holds the real value of a row whose Data column shows a placeholder.
+    // LabelRole keeps attr name/"[i]", ClassRole linked class, NameRole linked name,
+    // and ValueRole the real value when Data displays a placeholder.
     static QString rowLabel(const QTreeWidgetItem *item){
         const auto v=item->data(0,LabelRole);return v.isValid()?v.toString():item->text(0);
     }
@@ -113,10 +111,8 @@
         sets->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(sets,SIGNAL(customContextMenuRequested(QPoint)),this,SLOT(setMenu(QPoint)));
     }
-    // Retail CQPropertyEditorItem::GetColor_12c8b0 colours the Tree column
-    // (shared/qt_c31.cpp): green for the root and element array items, yellow
-    // for renamable whole attributes, grey otherwise. Alpha 128 marks a linked
-    // element whose visible is false or whose mute is true.
+    // Tree colors: green root/array items, yellow renamable attrs, grey otherwise;
+    // alpha 128 for visible==false or mute==true elements.
     static void colorElementRow(QTreeWidgetItem *item,bool element,bool renamable,int target){
         bool muted=false;
         if(target!=-1 && fieldAccess)for(const char *field:{"visible","mute"}){
@@ -133,12 +129,10 @@
         QString title=utf(name),kind=utf(type),data=count<0?utf(value):(count==1?tr("%1 item"):tr("%1 items")).arg(count);
         const bool cell=parent->data(0,ArrayRole).isValid() && count<0;
         const bool linked=guid || (handle!=-1 && count<0) || (cell && kind==QLatin1String("element"));
-        // Retail GetAttributeType_12dea0 reports an array item by its value type.
+        // Report an array item by its value type.
         if(cell && !linked && kind.endsWith(QLatin1String("_array")))kind.chop(6);
-        // Retail columns (slot44_12e8b0, getname_12c9d0, slot46_12dfb0): an
-        // element row shows its class in Data and "element" in Type, an
-        // element array item is named after its element (or "<null>") and a
-        // value array item reads "attr [i]".
+        // Elements show class in Data and "element" in Type; element array items
+        // show element name (or "<null>"), value array items show "attr [i]".
         const QString label=title;
         const bool elementRow=count<0 && (linked || kind==QLatin1String("element"));
         QString elementClass,elementName;
@@ -147,7 +141,7 @@
             kind=QStringLiteral("element");data=elementClass;
             if(cell)title=guid?elementName:QStringLiteral("<null>");
         }else if(cell)title=QStringLiteral("%1 %2").arg(parent->data(0,ArrayRole).toString(),label);
-        // Retail Slot44_12e8b0 shows "4x4 matrix"; inspect and copy keep the numbers.
+        // Display "4x4 matrix"; inspect and copy keep the numbers.
         const QString realValue=data;
         const bool matrixRow=!cell && count<0 && !elementRow && kind==QLatin1String("matrix");
         if(matrixRow)data=QStringLiteral("4x4 matrix");
@@ -385,8 +379,7 @@
 #include "element_color_rows.inl"
     void editFieldDialog(QTreeWidgetItem *item){
         FieldKey key;FieldChange current;
-        // Binary data and the DmeFilmClip camera/scene picker have no
-        // text value; they open their retail dialogs instead.
+        // Binary data and camera/scene pickers open dialogs instead of inline text.
         if(!fieldFor(item,key,current)){openSpecialEditor(item);return;}
         pause();
         QString title=QString::fromUtf8(key.name);
@@ -422,9 +415,7 @@
         history.push(new FieldCommand(key,FieldChange(),value));
         return true;
     }
-    // Retail Add Attribute selects and scrolls to the created attribute.
-    // Element and array attributes get this through arrayFocus/restoreArray;
-    // primitive fields refresh the viewer and locate the row by owner+name.
+    // Select and scroll to the created attribute (primitives locate by owner+name after refresh).
     void selectCreatedField(int owner,const QByteArray &name){
         QTimer::singleShot(0,this,[this,owner,name]{
             refreshElements();
@@ -446,9 +437,7 @@
             }
         });
     }
-    // Retail AddAttribute accepts AT_VOID and AT_VOID_ARRAY. count<0 adds
-    // one empty blob, otherwise an array of count empty blobs; both go
-    // through the structural journal like createLink.
+    // AT_VOID (count<0) adds one empty blob; otherwise an array of count empty blobs.
     QString createBinaryField(int owner,const QByteArray &name,int count){
         if(movie || openRequested || take || inGame || scriptRunning || shown!=s.frame)
             return tr("Wait for the current frame to finish loading.");
@@ -472,11 +461,7 @@
         }catch(const std::exception &ex){return QString::fromLocal8Bit(ex.what());}
         return commitArray(key,-1,tr("Add Attribute"),before,after);
     }
-    // Retail OnAddAttribute (propeditor_addattr_r16.cpp:40-127): a
-    // CQTabbedPopUpDialog (a Qt::Popup) under the selected row with the
-    // "Add Attribute:" label, a combo of every attribute type (1..28) and
-    // the name, which defaults to a unique newAttribute, newAttribute2, ...
-    // x64 adds the initial value and array size fields below the retail rows.
+    // Popup dialog for attribute type (1..28), unique default name, initial value, and array size.
     void addFieldDialog(int owner,int preset=-1,QPoint at={}){
         pause();
         QDialog dlg(this,at.isNull()?Qt::WindowFlags():Qt::WindowFlags(Qt::Popup));

@@ -1,12 +1,8 @@
 static QStringList scriptRoots,scriptRemoved;
-// Retail RunScript_95e00 (animation_set_editor_controller_r15d.cpp:66-90)
-// runs Load Rig Script and the Rig/DAG menu scripts under the undo scope
-// "Run script on animation set". Python errors show a modal warning and
-// Abort() the scope. animSetScriptPath survives a deferred run.
+// Rig/DAG/Load Rig Script runs use undo scope "Run script on animation set" and abort on error.
 static QString animSetScriptPath,scriptErrorText;
 static bool animSetScriptRun=false;
-// Main-menu, Rig and DAG runs (executeMenuScript). Retail never raises the
-// Script Editor for these; failures reach the Console only.
+// True for menu/Rig/DAG runs (failures go to Console without raising Script Editor).
 static bool menuScriptRun=false;
 static void scheduleStartupScripts();
 void QtScriptPaths(const char *paths){
@@ -27,10 +23,7 @@ void Editor::showScripts(){
     workspace->open(PanelWorkspace::Scripts);
     if(scripts)scripts->setFocus(Qt::ActiveWindowFocusReason);
 }
-// script_folder_r17.cpp ShowScriptDirectoryInExplorer: explorer /select on
-// scripts\sfm\mainmenu, so Explorer opens scripts\sfm with mainmenu selected.
-// The shell API does the same without spawning a process; only a menu click
-// reaches it. Fall back to opening the folder itself.
+// Opens Explorer with scripts\sfm\mainmenu selected via shell API (fallback: open folder).
 static void revealScriptFolder(const QString &dir){
     const auto native=QDir::toNativeSeparators(QDir::cleanPath(QFileInfo(dir).absoluteFilePath()));
     PIDLIST_ABSOLUTE item=nullptr;
@@ -83,7 +76,7 @@ void Editor::loadRigScript(QString modelPath){
         return;
     }
     settings.setValue("LoadRigScript/Directory",QFileInfo(path).absolutePath());
-    // Retail 0x961f0 passes text to Python regardless of the file suffix.
+    // Pass file contents to Python regardless of extension.
     QFile source(path);
     if(!source.open(QIODevice::ReadOnly) || source.peek(4096).contains('\0') || source.peek(128).trimmed().startsWith("<!-- dmx")){
         QMessageBox::warning(this,tr("Load Rig Script"),tr("Choose a readable Python script. Animation data belongs in Import Animation."));
@@ -93,9 +86,7 @@ void Editor::loadRigScript(QString modelPath){
     animSetScriptPath=path;
     executeMenuScript(path);
 }
-// Models inserted this session exist only in the live preview until the next
-// structure edit writes them. Their live IDs differ from the IDs the script
-// commit writers read, so write them first and run the script after reload.
+        // Wait for live-inserted models to be written first so script commit writers see final IDs.
 bool Editor::deferForInsertedModels(const QString &path){
     const QString shot=scriptShot();
     bool inserted=false;
@@ -136,18 +127,14 @@ void Editor::executeMenuScript(const QString &path){
     if(rel>=0)shown=shown.mid(rel+1);
     shown=QDir::toNativeSeparators(shown);
     if(!scriptPanel()->readFile(path,&file)){
-        // runscript.cpp:31-43 / RunScriptFile_961f0: Console Warning, no panel.
-        // The Script Editor output keeps readFile's detailed reason.
+        // Console Warning only (no panel); Script Editor keeps readFile's detailed error.
         if(consoleFlush)consoleFlush();
         const bool found=QFileInfo(path).isFile();
         QtConsoleLine(QString(found && !animSet?"Couldn't open python script file '%1'\n":"Couldn't load python script file '%1'\n")
             .arg(shown).toUtf8().constData(),255,140,90,true);
         return;
     }
-    // Retail echoes source only on Script Editor Submit (OnExecuteCommand).
-    // RunScriptFile (0x15c060): Msg("%d> Running script '%s' ...\n") with the
-    // GAME-relative path; Rig/DAG/Load Rig Script runs (RunScriptFile_961f0)
-    // print nothing and do not advance the run counter.
+    // Main-menu runs log GAME-relative path and advance run counter; animSet runs stay silent.
     if(!animSet){
         if(consoleFlush)consoleFlush();
         QtConsoleLine(QString("%1> Running script '%2' ...\n").arg(scripts->nextRun()).arg(shown)
@@ -157,11 +144,8 @@ void Editor::executeMenuScript(const QString &path){
     menuScriptRun=true;
     runEditorScript(file.toPlainText(),path,1);
 }
-// Main Scripts menu only (buildscriptmenus_1600c0.cpp). Retail sorts every
-// mainmenu\**\*.py path with V_stricmp, makes one submenu per first folder
-// (raw folder name) when its first file sorts in, flattens deeper files into
-// that submenu and appends root files after all submenus. Discovery only
-// lists file names; nothing is read or executed here.
+// Main Scripts menu discovery: sort mainmenu\**\*.py (case-insensitive), group by first folder,
+// flatten deeper subfolders, and append root files after submenus.
 struct MainMenuScript{QString rel,path;};
 static void collectMainMenuScripts(const QString &dir,const QString &rel,int depth,
                                    QList<MainMenuScript> &list,QSet<QString> &seen){
@@ -169,7 +153,7 @@ static void collectMainMenuScripts(const QString &dir,const QString &rel,int dep
     for(const auto &f:QDir(dir).entryInfoList(QDir::Dirs|QDir::Files|QDir::NoDotAndDotDot|QDir::NoSymLinks)){
         const auto name=rel.isEmpty()?f.fileName():rel+'\\'+f.fileName();
         if(f.isDir()){collectMainMenuScripts(f.absoluteFilePath(),name,depth+1,list,seen);continue;}
-        // x64 keeps skipping package markers; retail would list "  init  ".
+        // Skip __init__.py package markers.
         if(!f.fileName().endsWith(".py",Qt::CaseInsensitive) ||
            !f.fileName().compare("__init__.py",Qt::CaseInsensitive))continue;
         // GAME search-path lookup keeps the first mounted copy of a path.
@@ -184,8 +168,7 @@ static void addMainMenuScripts(QMenu *root,const QStringList &roots){
     std::stable_sort(list.begin(),list.end(),[](const MainMenuScript &a,const MainMenuScript &b){
         return a.rel.compare(b.rel,Qt::CaseInsensitive)<0;
     });
-    // buildscriptmenus_1600c0.cpp:48-97: subfolder scripts fill their
-    // submenus in the first loop; root files (otherFiles) follow afterwards.
+    // Subfolder scripts populate submenus first; root files follow.
     QHash<QString,QMenu*> menus;
     for(int pass=0;pass<2;++pass)for(const auto &script:list){
         const auto parts=script.rel.split('\\');
@@ -205,13 +188,7 @@ static void addMainMenuScripts(QMenu *root,const QStringList &roots){
         action->setStatusTip(QDir::toNativeSeparators(script.path));
     }
 }
-// addanimationsetitems_871c0.cpp:86-100 adds one action per animset script
-// straight to the Rig menu, after its separator (no cascade).
-// AddFilesToList (tier2/fileutils.cpp:239-290) lists one directory across the
-// GAME search path (first mounted copy of a name wins), files before the
-// subfolders it then recurses into, all into one flat list. The label is
-// V_FileBase of the lower-cased path: underscores and case as on disk lowered.
-// x64 keeps skipping __init__.py package markers, as in the main Scripts menu.
+// Flat animset script list across GAME search path (first copy wins), skipping __init__.py.
 static void collectAnimSetScripts(const QStringList &dirs,int depth,QStringList &list){
     if(depth>16 || list.size()>=4096)return;
     QStringList files;QMap<QString,QStringList> folders;QStringList folderOrder;
@@ -240,22 +217,16 @@ void Editor::addAnimSetScripts(QMenu *menu){
         const auto label=QFileInfo(path).completeBaseName().toLower().replace("&","&&");
         auto action=menu->addAction(label,this,SLOT(runMenuScript()));
         action->setData(path);
-        // Retail RunScriptFile_961f0 with bShowErrors=true.
         action->setProperty("sfmAnimSetScript",true);
-        // x64: subfolder scripts can repeat a label, so name the file on hover.
+        // Subfolder scripts can repeat a label, so name the file on hover.
         action->setStatusTip(QDir::toNativeSeparators(path));
     }
 }
-// addtransformitems_87810.cpp: the transform-control branch adds a
-// "DAG Utilities Menu" (dag\exact\countN, plus dag\multi for several DAGs)
-// only when scripts exist. Constraints live at the menu's end (element_slots).
+// Adds "DAG Utilities Menu" (dag\multi + dag\exact\countN) when scripts exist.
 void Editor::addDagScripts(QMenu &menu){
     auto ids=scriptDags();
     if(ids.isEmpty())return;
-    // AddDagScriptMenus_91810: AddFilesToList(dag\multi) first when more than
-    // one DAG is selected, then dag\exact\countN, appended with no merging.
-    // AddTransformItems_87810 labels each V_FileBase of the lower-cased path,
-    // one flat list (subfolder scripts are flattened, as on the Rig menu).
+    // Flatten dag\multi (when >1 DAG selected) then dag\exact\countN without merging.
     QStringList multi,exact,list;
     for(auto path:scriptRoots){
         if(ids.size()>1)multi<<QDir::cleanPath(path+"/../dag/multi");
@@ -268,9 +239,8 @@ void Editor::addDagScripts(QMenu &menu){
     for(const auto &path:list){
         auto action=sub->addAction(QFileInfo(path).completeBaseName().toLower().replace("&","&&"),this,SLOT(runMenuScript()));
         action->setData(path);
-        // Animset and DAG menu scripts (bShowErrors=true in retail).
         action->setProperty("sfmAnimSetScript",true);
-        // x64: subfolder scripts can repeat a label, so name the file on hover.
+        // Subfolder scripts can repeat a label, so name the file on hover.
         action->setStatusTip(QDir::toNativeSeparators(path));
     }
 }
@@ -281,7 +251,7 @@ void Editor::fillScripts(){
         extensions<<a;scriptMenu->removeAction(a);
     }
     scriptMenu->clear();
-    for(auto child:scriptMenu->children())if(auto sub=qobject_cast<QMenu*>(child))
+    for(auto sub:scriptMenu->findChildren<QMenu*>(QString(),Qt::FindDirectChildrenOnly))
         if(!sub->menuAction()->property("sfmScriptAction").toBool())delete sub;
     // buildscriptmenus_1600c0.cpp:98-103: scripts first, then Show in Explorer.
     addMainMenuScripts(scriptMenu,scriptRoots);
@@ -349,8 +319,7 @@ static ScriptResult scriptCall(const QString &op,const QVariantList &args,QStrin
     if(op=="stderr"){
         if(scriptErrorText.size()<65536)scriptErrorText+=arg(0);
         scripts->appendError(arg(0));
-        // Retail ScriptPy_Stderr (shell_qt/script_cb_r20.cpp): ScriptStderr(text), then Msg(text),
-        // so tracebacks and StderrMsg also reach the Console. Stdout is not mirrored.
+        // Mirror stderr/tracebacks to Console (stdout is not mirrored).
         if(!arg(0).isEmpty()){
             if(consoleFlush)consoleFlush();
             QtConsoleLine(arg(0).toUtf8().constData(),212,212,212,true);
@@ -362,7 +331,9 @@ static ScriptResult scriptCall(const QString &op,const QVariantList &args,QStrin
     auto parent=scripts->isVisible()?static_cast<QWidget*>(scripts):static_cast<QWidget*>(window);
     if(op=="widget"){
         if(!ScriptForms::active || args.size()<2)return fail("No script form context");
-        return ScriptForms::active->invoke(parent,args[0].toInt(),arg(1),args.mid(2),error);
+        auto value=ScriptForms::active->invoke(parent,args[0].toInt(),arg(1),args.mid(2),error);
+        if(ScriptForms::nestedTooDeep())return fail("Too many nested widget signals");
+        return value;
     }
 #include "script_message_calls.inl"
 #include "script_input_calls.inl"
@@ -381,11 +352,9 @@ static ScriptResult scriptCall(const QString &op,const QVariantList &args,QStrin
     }
     if(op=="session")return scriptSession;
     if(op=="has")return s.film!=nullptr;
-    // sfmApp.Version, ScriptPy_Version_15a480: this fork's version, in retail's form.
+    // sfmApp.Version: fork version string.
     if(op=="version")return SfmVersionString();
-    // sfmApp.ExecuteGameCommand (SfmPy_ConsoleCommand_15b8e0) and sfm.console:
-    // enginetools->Command appends to the engine command buffer, which runs
-    // after control returns to the engine.
+    // Queues into engine command buffer; executes after control returns to engine.
     if(op=="gameCommand"){
         auto raw=arg(0).toLocal8Bit();
         if(raw.contains('\0'))return fail("Embedded null character in console command");
@@ -400,9 +369,7 @@ static ScriptResult scriptCall(const QString &op,const QVariantList &args,QStrin
         if(consoleService.submit)for(const auto &command:lines)consoleService.submit(command.constData());
         return {};
     }
-    // sfmApp.ProcessEvents, ScriptPy_ProcessEvents_15bc90: RenderFrameBegin,
-    // then qApp->processEvents. x64: engine frames render only between Qt
-    // pumps, so the viewports repaint and user input waits for the script.
+    // Engine frames only render between Qt pumps, so viewports repaint after script returns.
     if(op=="processEvents"){
         static bool pumping=false;
         if(pumping)return {};
@@ -412,9 +379,7 @@ static ScriptResult scriptCall(const QString &op,const QVariantList &args,QStrin
         pumping=false;
         return {};
     }
-    // sfmApp document and map requests (script_document_host.inl).
-    // A structural edit commits as a session reload, which drops queued
-    // document work: refuse here so the script sees 0, not an accepted request.
+    // Structural edits trigger a session reload that drops queued document work; refuse up front.
     if((op=="newDocument" || op=="openDocument" || op=="saveDocument" || op=="closeDocument" || op=="loadMap") &&
        (!pendingFlatten.isEmpty() || !pendingScene.isEmpty() || !motionOps.isEmpty() || !scriptOperators.isEmpty() ||
         !pendingConstraints.isEmpty() || !pendingRigs.isEmpty() || !pendingGroups.isEmpty() || !scriptRemoved.isEmpty())){
@@ -651,9 +616,7 @@ static bool runEditorScript(const QString &source,const QString &filename,int fi
         if(!error.isEmpty()){scripts->appendError(error+"\n");diagnostic=QObject::tr("Removing shots failed. %1").arg(error);ok=false;}
     }
     scriptRemoved.clear();scriptRunning=false;
-    // Edits made after a document request still commit as a reload, which
-    // would drop the queued request: report it instead of dropping silently.
-    // Only this script's requests: earlier scripts' may still be waiting.
+    // Warn if edits made after a document request forced a reload that dropped it.
     if(window->openRequested && window->dropScriptDocumentWork(documentRun)){
         const QString error=QObject::tr("Document requests were not run: the script's edits reload the session. Run them in a separate script.");
         scripts->appendError(error+"\n");editorWarning("script",error);
@@ -679,9 +642,7 @@ static bool runEditorScript(const QString &source,const QString &filename,int fi
         }
     }
     if(!ok){
-        // runscript.cpp:48-60: a menu run's failure is the PyErr_Print traceback,
-        // which the stderr op already mirrors to the Console. Add the x64 line
-        // only when nothing reached the Console (commit or sampling errors).
+        // Menu run tracebacks already reach Console via stderr; add fallback only if empty.
         if(!menuRun || !pythonFailed || scriptErrorText.trimmed().isEmpty())
             editorWarning("script",QObject::tr("'%1', shot '%2', frame %3: %4").arg(filename,s.shot).arg(s.frame).arg(diagnostic));
         if(animSet){
@@ -692,13 +653,8 @@ static bool runEditorScript(const QString &source,const QString &filename,int fi
     scriptErrorText.clear();
     return ok;
 }
-// Retail CQSFMController::Unk_a5ea0 (controller_qt/sfm_controller_r8i.cpp),
-// run once when the main window is first activated: scripts/sfm/sfm_init.py
-// from GAME, else PLATFORM, then -sfm_startup_script or
-// scripts/sfm/sfm_init_local.py the same way, under the undo label
-// "Execute script at startup". x64: the first session must be ready, and
-// unattended exports and probes (SFM_QT_MOVIE, SFM_QT_SILENT, HDR jobs),
-// autolayoff and SFM_NO_STARTUP_SCRIPTS skip the scripts.
+// Startup scripts run once the first session is ready (sfm_init.py, then -sfm_startup_script
+// or sfm_init_local.py). Skipped for unattended exports, probes, and SFM_NO_STARTUP_SCRIPTS.
 static QString startupArgument(const QString &name,bool *found=nullptr){
     QString value;bool present=false;
     int count=0;
@@ -722,9 +678,7 @@ static bool startupScriptsDisabled(){
         !qEnvironmentVariableIsEmpty("SFM_QT_MOVIE") || !qEnvironmentVariableIsEmpty("SFM_QT_SILENT") ||
         !qEnvironmentVariableIsEmpty("SFM_QT_HDR_JOB");
 }
-// GenerateFullPath(GAME), then PLATFORM. scriptRoots lists the GAME search
-// paths first and platform last, each as <base>/scripts/sfm/mainmenu.
-// Returns the found file, or in *shown the PLATFORM candidate retail reports.
+// Resolves relative script path in GAME first, then PLATFORM.
 static QString startupScriptPath(QString relative,QString *shown){
     relative=QDir::fromNativeSeparators(relative);
     if(QDir::isAbsolutePath(relative)){
@@ -762,8 +716,7 @@ static void runStartupScripts(){
     if(!readStartupScript(path,source)){
         if(custom)warn(QString("Couldn't load user initialization python script file '%1'").arg(user));
     }else if(!window->movie && !window->openRequested)runEditorScript(source,path,1);
-    // Scripts group their edits under "Execute Script"; retail labels the
-    // startup guard differently. The Edit menu rereads the text when shown.
+    // Relabel startup script undo steps ("Execute script at startup").
     for(int i=before;i<window->history.count();++i){
         auto step=const_cast<QUndoCommand*>(window->history.command(i));
         if(step && step->text()==QObject::tr("Execute Script"))step->setText(QObject::tr("Execute script at startup"));
@@ -777,14 +730,11 @@ static void scheduleStartupScripts(){
     auto timer=new QTimer(qApp);
     timer->setInterval(100);
     QObject::connect(timer,&QTimer::timeout,timer,[timer]{
-        // No deadline: retail runs them on first activation, and a long
-        // export, game mode or map load must not skip them for good.
+        // No deadline so long exports/loads never skip startup scripts.
         static int readyTicks=0;
         if(!window || !window->isVisible() || !s.film || window->movie || window->openRequested || window->inGame ||
            window->take || scriptRunning){readyTicks=0;return;}
-        // Let the first frame display, as deferred scripts do, but do not
-        // wait forever on a session that never shows a shot. The grace
-        // period counts only while the editor is otherwise ready.
+        // Wait briefly for the first rendered frame without stalling forever on empty sessions.
         if(!window->scriptEvaluated() && ++readyTicks<50)return;
         timer->stop();timer->deleteLater();
         runStartupScripts();

@@ -29,6 +29,10 @@ void Unbind( IDirect3DVertexBuffer9 *pVertexBuffer );
 
 #define MB (1024.0f*1024.0f)
 
+// Spare bytes behind the last vertex. CMeshBuilder writes the size that the caller has chosen (TexCoord4f,
+// FastVertex), which can be more than the format of the bound material has, e.g. of the error material.
+#define VERTEX_BUFFER_PADDING ( (int)sizeof( ModelVertexDX8_t ) )
+
 class CVertexBuffer
 {
 public:
@@ -238,7 +242,7 @@ inline CVertexBuffer::CVertexBuffer(IDirect3DDevice9 * pD3D, VertexFormat_t fmt,
 
 	if ( !g_pShaderUtil->IsRenderThreadSafe() )
 	{
-		m_pSysmemBuffer = ( byte * )malloc( m_nBufferSize );
+		m_pSysmemBuffer = ( byte * )malloc( m_nBufferSize + VERTEX_BUFFER_PADDING );
 		m_nSysmemBufferStartBytes = 0;
 	}
 	else
@@ -296,7 +300,7 @@ void CVertexBuffer::Create( IDirect3DDevice9 *pD3D )
 	RECORD_INT( desc.Pool );
 	RECORD_INT( m_bDynamic );
 
-	HRESULT hr = pD3D->CreateVertexBuffer( m_nBufferSize, desc.Usage, desc.FVF, desc.Pool, &m_pVB, NULL );
+	HRESULT hr = pD3D->CreateVertexBuffer( m_nBufferSize + VERTEX_BUFFER_PADDING, desc.Usage, desc.FVF, desc.Pool, &m_pVB, NULL );
 
 	if ( hr == D3DERR_OUTOFVIDEOMEMORY || hr == E_OUTOFMEMORY )
 	{
@@ -304,7 +308,7 @@ void CVertexBuffer::Create( IDirect3DDevice9 *pD3D )
 		// out of vid mem and try again.
 		// FIXME: need to record this
 		pD3D->EvictManagedResources();
-		pD3D->CreateVertexBuffer( m_nBufferSize, desc.Usage, desc.FVF, desc.Pool, &m_pVB, NULL );
+		pD3D->CreateVertexBuffer( m_nBufferSize + VERTEX_BUFFER_PADDING, desc.Usage, desc.FVF, desc.Pool, &m_pVB, NULL );
 	}
 
 #ifdef _DEBUG
@@ -486,7 +490,7 @@ inline unsigned char* CVertexBuffer::Lock( int numVerts, int& baseVertexIndex )
 	// the non-current thread. 
 	if ( !m_pSysmemBuffer && !g_pShaderUtil->IsRenderThreadSafe() )
 	{
-		m_pSysmemBuffer = ( byte * )malloc( m_nBufferSize );
+		m_pSysmemBuffer = ( byte * )malloc( m_nBufferSize + VERTEX_BUFFER_PADDING );
 		m_nSysmemBufferStartBytes = nLockOffset;
 		Assert( ( m_nSysmemBufferStartBytes % m_VertexSize ) == 0 );
 	}
@@ -502,7 +506,7 @@ inline unsigned char* CVertexBuffer::Lock( int numVerts, int& baseVertexIndex )
 	else 
 	{
 		m_pVB->Lock( nLockOffset, 
-						   nBufferSize, 
+						   nBufferSize + VERTEX_BUFFER_PADDING, 
 						   reinterpret_cast< void** >( &pLockedData ), 
 						   dwFlags );
 	}

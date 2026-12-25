@@ -1131,6 +1131,12 @@ bool CPortalMPGameRules::ClientCommand( CBaseEntity *pEdict, const CCommand &arg
 
 		int nDay = atoi( args[1] );
 //		Msg("Selecting day %d\n", nDay );
+		// The credits are one more day, after the last branch
+		if ( nDay < 0 || nDay > MAX_PORTAL2_COOP_BRANCHES + 1 )
+		{
+			Msg("Day argument is out of range for lobby_select_day.  It needs to be a number from 0 to %d.\n", MAX_PORTAL2_COOP_BRANCHES + 1 );
+			return true;
+		}
 
 		m_nCoopSectionIndex = nDay;
 		return true;
@@ -1141,7 +1147,7 @@ bool CPortalMPGameRules::ClientCommand( CBaseEntity *pEdict, const CCommand &arg
 			return true;
 
 		//int nIndex = atoi( args[1] );
-		V_strcpy( m_szCoopCreditsJobTitle.GetForModify(), args[1] );
+		V_strncpy( m_szCoopCreditsJobTitle.GetForModify(), args[1], MAX_COOP_CREDITS_NAME_LENGTH );
 		return true;
 	}
 	else if ( FStrEq( pcmd, "coop_set_credits_index" ) )
@@ -1153,9 +1159,9 @@ bool CPortalMPGameRules::ClientCommand( CBaseEntity *pEdict, const CCommand &arg
 		int nScan = atoi( args[2] );
 		//Msg("Selecting index %d\n", nIndex );
 		//Msg("Scanning type %d\n", nScan );
-		if ( nIndex < m_szCoopCreditsNames.Count() )
+		if ( nIndex >= 0 && nIndex < m_szCoopCreditsNames.Count() )
 		{
-			V_strcpy( m_szCoopCreditsNameSingle.GetForModify(), m_szCoopCreditsNames[ nIndex ] );
+			V_strncpy( m_szCoopCreditsNameSingle.GetForModify(), m_szCoopCreditsNames[ nIndex ], MAX_COOP_CREDITS_NAME_LENGTH );
 			m_nCoopCreditsIndex = nIndex;
 		}
 		m_nCoopCreditsScanState = nScan;
@@ -1218,7 +1224,7 @@ bool CPortalMPGameRules::ClientCommand( CBaseEntity *pEdict, const CCommand &arg
 #ifdef GAME_DLL
 		if ( !IsLobbyMap() )
 		{
-			if ( nLevel >= 0 )
+			if ( nLevel >= 0 && nLevel < MAX_PORTAL2_COOP_LEVELS_PER_BRANCH )
 			{
 				if ( PortalMPGameRules()->IsPlayerLevelInBranchComplete( 0, nBranch, nLevel ) && PortalMPGameRules()->IsPlayerLevelInBranchComplete( 1, nBranch, nLevel ) )
 				{
@@ -1495,6 +1501,10 @@ void CPortalMPGameRules::InitDefaultAIRelationships()
 
 void CPortalMPGameRules::SetMapCompleteData( int nPlayer )
 {
+	// The level_complete_data command passes its argument through
+	if ( nPlayer < 0 || nPlayer >= ARRAYSIZE( m_bDataReceived ) )
+		return;
+
 	if ( m_bDataReceived[ nPlayer ] )
 	{
 		// Already got data for this player! Don't ask for it again
@@ -1893,7 +1903,12 @@ void CPortalMPGameRules::AddBranchLevel( int nBranch, const char *pchName )
 	if ( m_nLevelCount[ nBranch ] >= MAX_PORTAL2_COOP_LEVELS_PER_BRANCH )
 		return;
 
-	V_strcpy( m_szLevelNames[ nBranch ][ m_nLevelCount[ nBranch ] ], pchName );
+	if ( V_strlen( pchName ) >= MAX_PORTAL2_COOP_LEVEL_NAME_SIZE )
+	{
+		Warning( "AddBranchLevelName: level name '%s' is too long and gets cut off.\n", pchName );
+	}
+
+	V_strncpy( m_szLevelNames[ nBranch ][ m_nLevelCount[ nBranch ] ], pchName, MAX_PORTAL2_COOP_LEVEL_NAME_SIZE );
 	m_nLevelCount.Set( nBranch, m_nLevelCount[ nBranch ] + 1 );
 	NetworkStateChanged();
 
@@ -2310,6 +2325,11 @@ bool CPortalMPGameRules::IsLevelInBranchComplete( int nBranch, int nLevel )
 
 void CPortalMPGameRules::SetMapComplete( int nPlayer, int nBranch, int nLevel, bool bComplete /*= true*/ )
 {
+	// The client reads the branch and the level from a user message
+	if ( nLevel < 0 || nLevel >= MAX_PORTAL2_COOP_LEVELS_PER_BRANCH ||
+		 nBranch < 0 || nBranch >= MAX_PORTAL2_COOP_BRANCHES )
+		return;
+
 	m_bLevelCompletions[ nPlayer ][ nBranch ][ nLevel ] = bComplete;
 }
 
@@ -2682,11 +2702,17 @@ int GetCoopSectionIndex( void )
 	return pRules->GetCoopSection();
 }
 
+// The game rules don't check the numbers that a map script passes in
+static bool IsValidScriptBranch( int nBranch )
+{
+	return nBranch >= 0 && nBranch < MAX_PORTAL2_COOP_BRANCHES;
+}
+
 int GetCoopBranchLevelIndex( int nBranch )
 {
 	//int nBranch = 0;
 	CPortalMPGameRules *pRules = PortalMPGameRules();
-	if ( !pRules )
+	if ( !pRules || !IsValidScriptBranch( nBranch - 1 ) )
 		return 0;
 
 	return pRules->GetCoopBranchLevel( nBranch - 1 );
@@ -2732,7 +2758,7 @@ void MarkMapComplete( const char *pchName )
 bool IsBranchComplete( int nBranch )
 {
 	CPortalMPGameRules *pRules = PortalMPGameRules();
-	if ( !pRules )
+	if ( !pRules || !IsValidScriptBranch( nBranch ) )
 		return 0;
 
 	return pRules->IsFullBranchComplete( nBranch );
@@ -2741,7 +2767,7 @@ bool IsBranchComplete( int nBranch )
 bool IsPlayerBranchComplete( int nPlayer, int nBranch )
 {
 	CPortalMPGameRules *pRules = PortalMPGameRules();
-	if ( !pRules )
+	if ( !pRules || !IsValidScriptBranch( nBranch ) || nPlayer < 0 || nPlayer > 1 )
 		return 0;
 
 	return pRules->IsPlayerFullBranchComplete( nPlayer, nBranch );
@@ -2759,7 +2785,7 @@ int CoopGetLevelsCompletedThisBranch()
 int CoopGetBranchTotalLevelCount( int nBranch )
 {
 	CPortalMPGameRules *pRules = PortalMPGameRules();
-	if ( !pRules )
+	if ( !pRules || !IsValidScriptBranch( nBranch ) )
 		return 0;
 
 	return pRules->GetBranchTotalLevelCount( nBranch );
@@ -2777,7 +2803,8 @@ bool IsLevelComplete( int nBranch, int nLevel )
 bool IsPlayerLevelComplete( int nPlayer, int nBranch, int nLevel )
 {
 	CPortalMPGameRules *pRules = PortalMPGameRules();
-	if ( !pRules )
+	if ( !pRules || !IsValidScriptBranch( nBranch ) || nPlayer < 0 || nPlayer > 1 ||
+		 nLevel < 0 || nLevel >= MAX_PORTAL2_COOP_LEVELS_PER_BRANCH )
 		return 0;
 
 	return pRules->IsPlayerLevelInBranchComplete( nPlayer, nBranch, nLevel );

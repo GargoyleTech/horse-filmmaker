@@ -107,9 +107,9 @@ static const char *StateString( DWORD dwStatus )
 /**
  * Callback function to update status information for a download (connecting to server, etc)
  */
-void __stdcall DownloadStatusCallback( HINTERNET hOpenResource, DWORD dwContext, DWORD dwStatus, LPVOID pStatusInfo, DWORD dwStatusInfoLength )
+void __stdcall DownloadStatusCallback( HINTERNET hOpenResource, DWORD_PTR dwContext, DWORD dwStatus, LPVOID pStatusInfo, DWORD dwStatusInfoLength )
 {
-	RequestContext *rc = (RequestContext*)pStatusInfo;
+	RequestContext *rc = (RequestContext*)dwContext;
 
 	switch (dwStatus)
 	{
@@ -421,7 +421,7 @@ uintp DownloadThread( void *voidPtr )
 		//Thread_DPrintf( "Requesting full download\n%s", headers );
 	}
 
-	rc.hDataResource = InternetOpenUrl(rc.hOpenResource, fullURL, headerPtr, headerLen, flags,(DWORD)(&rc) );
+	rc.hDataResource = InternetOpenUrl(rc.hOpenResource, fullURL, headerPtr, headerLen, flags,(DWORD_PTR)(&rc) );
 
 	// send the request off
 	if ( !rc.hDataResource )

@@ -971,7 +971,10 @@ void CTFPlayerShared::OnAddDisguising( void )
 		{
 			const char *pEffectName = ( m_pOuter->GetTeamNumber() == TF_TEAM_RED ) ? "spy_start_disguise_red" : "spy_start_disguise_blue";
 			m_pOuter->m_pDisguisingEffect[ hh ] = m_pOuter->ParticleProp()->Create( pEffectName, PATTACH_ABSORIGIN_FOLLOW );
-			m_pOuter->m_pDisguisingEffect[ hh ]->SetDrawOnlyForSplitScreenUser( hh );
+			if ( m_pOuter->m_pDisguisingEffect[ hh ] )
+			{
+				m_pOuter->m_pDisguisingEffect[ hh ]->SetDrawOnlyForSplitScreenUser( hh );
+			}
 			m_pOuter->m_flDisguiseEffectStartTime[ hh ] = gpGlobals->curtime;
 		}
 

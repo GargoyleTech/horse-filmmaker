@@ -1020,7 +1020,7 @@ int CSniperDot::DrawModel( int flags, const RenderableInstance_t &instance )
 
 	// Draw our laser dot in space.
 	CMatRenderContextPtr pRenderContext( materials );
-	pRenderContext->Bind( m_hSpriteMaterial, this );
+	pRenderContext->Bind( m_hSpriteMaterial, (IClientRenderable*)this );
 
 	float flLifeTime = gpGlobals->curtime - m_flChargeStartTime;
 	float flStrength = RemapValClamped( flLifeTime, 0.0, TF_WEAPON_SNIPERRIFLE_DAMAGE_MAX / TF_WEAPON_SNIPERRIFLE_CHARGE_PER_SEC, 0.1, 1.0 );
@@ -1083,6 +1083,11 @@ void CSniperDot::GetToolRecordingState( KeyValues *msg )
 	if ( !pState )
 		return;
 
+	// The dot can reach the client without its owner
+	C_TFPlayer *pPlayer = ToTFPlayer( GetOwnerEntity() );
+	if ( !pPlayer )
+		return;
+
 	static EffectRecordingState_t effects[2];
 	Assert( !pState->m_pEffects );
 	pState->m_numEffects = 2;
@@ -1093,7 +1098,6 @@ void CSniperDot::GetToolRecordingState( KeyValues *msg )
 		EffectRecordingState_t &effect = effects[i];
 		effect.m_bThirdPerson = true; // sniperdots are recorded as world entities, not as weapons/viewmodels
 
-		C_TFPlayer *pPlayer = ToTFPlayer( GetOwnerEntity() );
 		effect.m_bVisible = !pPlayer->IsDormant();
 
 		effect.m_Scale = C_BasePlayer::IsLocalPlayer( pPlayer ) ? 2.0f : 6.0f;

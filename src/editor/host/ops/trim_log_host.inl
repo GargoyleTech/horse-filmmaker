@@ -27,8 +27,7 @@ bool Trim(CDmeLog *owner, CDmeLogLayer *layer, DmeTime_t first, DmeTime_t last, 
     work->CopyLayer(live);
     if(interval==-1)work->TrimKeys(first,last);
     else if(interval>=0){
-        // 0x3f6b40 invokes the interval overload and then reduction, even
-        // for the quarter-frame and half-frame commands.
+        // Invoke interval overload then reduction (including quarter/half-frame commands).
         if(interval>0 && !QtMotionResampling::resample(work,interval,origin,false,
                 DMETIME_MINTIME,DMETIME_MAXTIME,nullptr,nullptr))return false;
         if(owner->GetLayer(owner->GetNumLayers()-1)==layer)work->RemoveRedundantKeys(false);

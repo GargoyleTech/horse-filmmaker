@@ -39,7 +39,6 @@
 #include "game/client/iclientrendertargets.h"
 #include "tier2/tier2.h"
 #include "videocfg/videocfg.h"
-#include "loadscreenupdate.h"
 #include "cl_main.h"
 #include <vgui/ischeme.h>
 #include <vgui_controls/controls.h>
@@ -450,6 +449,41 @@ void InitMaterialSystemConfig( bool bInEditMode )
 
 
 //-----------------------------------------------------------------------------
+// Maps without lighting are drawn fullbright. mat_fullbright then holds the
+// engine's value, so remember the user's and put it back on the next lit map.
+//-----------------------------------------------------------------------------
+static bool s_bUnlitMapFullbright = false;
+static int s_nUserFullbright = 0;
+
+void SetUnlitMapFullbright( void )
+{
+	if ( !s_bUnlitMapFullbright || mat_fullbright.GetInt() != 1 )
+	{
+		s_nUserFullbright = mat_fullbright.GetInt();
+		s_bUnlitMapFullbright = true;
+	}
+	mat_fullbright.SetValue( 1 );
+}
+
+static void ReleaseUnlitMapFullbright( const worldbrushdata_t *pWorld )
+{
+	if ( !s_bUnlitMapFullbright || !pWorld )
+		return;
+
+	if ( mat_fullbright.GetInt() != 1 )
+	{
+		// Changed by the user since. Theirs to keep, on later maps as well.
+		s_bUnlitMapFullbright = false;
+	}
+	else if ( pWorld->lightdata && pWorld->numworldlights > 0 )
+	{
+		s_bUnlitMapFullbright = false;
+		mat_fullbright.SetValue( s_nUserFullbright );
+	}
+}
+
+
+//-----------------------------------------------------------------------------
 // Updates the material system config
 //-----------------------------------------------------------------------------
 void UpdateMaterialSystemConfig( void )
@@ -459,7 +493,11 @@ void UpdateMaterialSystemConfig( void )
 	Q_FileBase( com_gamedir, gamedir, sizeof( gamedir ) );
 	if ( host_state.worldbrush && !host_state.worldbrush->lightdata && Q_stricmp( gamedir, "infested" ) && Q_stricmp( gamedir, "dota" ) && Q_stricmp( gamedir, "dota_movies" ) )
 	{
-		mat_fullbright.SetValue( 1 );
+		SetUnlitMapFullbright();
+	}
+	else
+	{
+		ReleaseUnlitMapFullbright( host_state.worldbrush );
 	}
 	
 	// apply the settings in the material system

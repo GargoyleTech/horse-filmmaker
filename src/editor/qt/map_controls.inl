@@ -6,10 +6,7 @@
         // A shot's level is showing: loading the session level replaces it.
         const bool shotLevel=!SessionMaps::autoLevel.isEmpty();
         SessionMaps::explicitLoad();
-        // Retail Slot302 then always calls LoadLevel(NULL), also for the map
-        // already loaded. The x64 host (movie.cpp) reloads only a changed or
-        // unloaded map, so a same-map pick queues an unload first; the host
-        // takes the unload, then the reload of the session map next frame.
+        // Host only reloads on change or unload, so queue an unload to force a same-map reload.
         if(changed)SessionMaps::Change::select(level);
         else if(SessionMaps::levelLoaded && !shotLevel){
             if(take || inGame)return;

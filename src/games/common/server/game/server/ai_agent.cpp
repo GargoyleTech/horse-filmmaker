@@ -990,7 +990,12 @@ void DevMsg( CAI_Agent *pAI, unsigned flags, const char *pszFormat, ... )
 {
 	if ( (flags & AIMF_IGNORE_SELECTED) || (pAI->GetDebugOverlayFlags() & OVERLAY_NPC_SELECTED_BIT) )
 	{
-		AIMsgGuts( pAI, flags, CFmtStr( &pszFormat ) );
+		CFmtStr msg;
+		va_list args;
+		va_start( args, pszFormat );
+		msg.AppendFormatV( pszFormat, args );
+		va_end( args );
+		AIMsgGuts( pAI, flags, msg );
 	}
 }
 
@@ -1000,7 +1005,12 @@ void DevMsg( CAI_Agent *pAI, const char *pszFormat, ... )
 {
 	if ( (pAI->GetDebugOverlayFlags() & OVERLAY_NPC_SELECTED_BIT) )
 	{
-		AIMsgGuts( pAI, 0, CFmtStr( &pszFormat ) );
+		CFmtStr msg;
+		va_list args;
+		va_start( args, pszFormat );
+		msg.AppendFormatV( pszFormat, args );
+		va_end( args );
+		AIMsgGuts( pAI, 0, msg );
 	}
 }
 #endif

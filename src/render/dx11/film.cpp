@@ -1,13 +1,7 @@
 #include "device.h"
 
-// Film export passes. Every sample of a frame needs the depth and normals of
-// the scene for the ambient occlusion, the occlusion itself, the picture, and
-// is added to the frame. See film_passes.h for the calls.
-//
-// The engine normally walks the scene twice, because the materials read the
-// occlusion while they draw. Here the commands of the opaque part run twice
-// instead. The first run keeps only what the occlusion needs. It also leaves
-// the final depth, so the second one shades each pixel about once.
+// Film export passes (see film_passes.h).
+// Opaque commands run twice: first for AO depth/normals, then for color.
 namespace dx11 {
 static const char occlusionHlsl[] = R"(
 cbuffer Occlusion : register(b0) {
@@ -24,10 +18,8 @@ float4 fullscreen(uint i : SV_VertexID) : SV_Position {
     return float4(float2((i<<1)&2,i&2)*float2(2,-2)+float2(-1,1),0,1);
 }
 
-// Same estimator as sfm_ambientocclusion_ps30 with AO_MODE 0: four taps along
-// each of six azimuths, or along three that alternate between samples. Only
-// surfaces that read the mask have a normal here. Depth is forward distance
-// over the far plane. Reading outside the image returns a depth of zero.
+// Matches sfm_ambientocclusion_ps30 (AO_MODE 0): 4 taps x 6 azimuths (or 3 alternating).
+// Depth is forward/far (0 outside); only mask-reading surfaces write normals.
 float4 main(float4 position : SV_Position) : SV_Target {
     const int2 texel=int2(position.xy);
     float3 n=normals.Load(int3(texel,0));
@@ -352,9 +344,8 @@ bool Passes::useMask() {
     return true;
 }
 
-// Blended surfaces come after the opaque ones, and so do the opaque parts of a
-// model that has a blended one. If such a part reads the occlusion, it needs a
-// normal view of the whole scene. Only two materials read it: phong and eyes.
+// Blended surfaces and opaque parts of mixed models follow the opaque pass.
+// Only phong and eyes read AO and need a normal view when drawn there.
 void Passes::check(const State &s) {
     auto reads=[&](UINT sampler, UINT strength) {
         auto &texture=s.textures[sampler];

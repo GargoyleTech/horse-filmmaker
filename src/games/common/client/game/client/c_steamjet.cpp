@@ -175,7 +175,7 @@ void C_SteamJet::OnDataChanged(DataUpdateType_t updateType)
 	}
 
 	// Recalulate lifetime in case length or speed changed.
-	m_Lifetime = m_JetLength / m_Speed;
+	m_Lifetime = ( m_Speed != 0 ) ? m_JetLength / m_Speed : 0;
 	m_ParticleEffect.SetParticleCullRadius( MAX(m_StartSize, m_EndSize) );
 }
 
@@ -202,7 +202,7 @@ void C_SteamJet::Start(CParticleMgr *pParticleMgr, IPrototypeArgAccess *pArgs)
 	}
 
 	m_ParticleSpawn.Init(m_Rate);
-	m_Lifetime = m_JetLength / m_Speed;
+	m_Lifetime = ( m_Speed != 0 ) ? m_JetLength / m_Speed : 0;
 	m_pParticleMgr = pParticleMgr;
 
 	UpdateLightingRamp();
@@ -397,7 +397,7 @@ void C_SteamJet::RenderParticles( CParticleRenderIterator *pIterator )
 
 		float lifetimeT = pParticle->m_Lifetime / (pParticle->m_DieTime + 0.001);
 		float fRamp = lifetimeT * (STEAMJET_NUMRAMPS-1);
-		int iRamp = (int)fRamp;
+		int iRamp = clamp( (int)fRamp, 0, STEAMJET_NUMRAMPS-2 );
 		float fraction = fRamp - iRamp;
 		
 		Vector vRampColor = m_Ramps[iRamp] + (m_Ramps[iRamp+1] - m_Ramps[iRamp]) * fraction;

@@ -31,7 +31,6 @@
 
 #if defined( USE_SDL )
 	#include "SDL.h"
-	#include "appframework/ilaunchermgr.h"
 #endif
 
 //-----------------------------------------------------------------------------

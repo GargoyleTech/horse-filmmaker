@@ -99,7 +99,7 @@ void CVGUI_MP_ProgressSignScreen::UpdateLevelLabel( void )
 		return;
 
 	int nDay = PortalMPGameRules()->GetCoopSection();
-	if ( nDay <= 0 )
+	if ( nDay <= 0 || nDay > MAX_PORTAL2_COOP_BRANCHES )
 		return;
 
 	int nTotalLevels = PortalMPGameRules()->GetBranchTotalLevelCount( nDay-1 );
@@ -173,6 +173,12 @@ void CVGUI_MP_ProgressSignScreen::UpdateLevelLabel( void )
 			int nIconNum = 0;
 			for ( KeyValues *pTrackIcon = pTrackKey->GetFirstSubKey(); pTrackIcon; pTrackIcon = pTrackIcon->GetNextKey() )
 			{
+				if ( nIconNum > ( MAX_LIGHTBOARD_ICONS - 1 ) )
+				{
+					Warning( "Too many icons defined in the coop_lightboard_icons file" );
+					return;
+				}
+
 				int iIcon = 0;
 				while( g_pszLightboardIcons[iIcon] != NULL )
 				{
@@ -193,12 +199,6 @@ void CVGUI_MP_ProgressSignScreen::UpdateLevelLabel( void )
 						break;
 					}
 					iIcon++;
-				}
-
-				if ( nIconNum > ( MAX_LIGHTBOARD_ICONS - 1 ) )
-				{
-					Warning( "Too many icons defined in the coop_lightboard_icons file" );
-					return;
 				}
 
 				nIconNum++;

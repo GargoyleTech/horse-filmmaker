@@ -343,7 +343,7 @@ void CHudTeamGoal::SetupStopWatchLabel( void )
 	g_pVGuiLocalize->ConvertANSIToUnicode( TFGameRules()->GetTournamentTeamName( pDefender->GetTeamNumber() ), wszDefendersName, sizeof(wszDefendersName) );
 
 	wchar_t wszPoints[256];
-	_snwprintf( wszPoints, sizeof( wszPoints ), L"%d %s", iPoints, iPoints == 1 ? g_pVGuiLocalize->Find( "Tournament_StopWatch_Point" ) : g_pVGuiLocalize->Find( "Tournament_StopWatch_Points" ) );
+	V_snwprintf( wszPoints, ARRAYSIZE( wszPoints ), L"%d %s", iPoints, iPoints == 1 ? g_pVGuiLocalize->Find( "Tournament_StopWatch_Point" ) : g_pVGuiLocalize->Find( "Tournament_StopWatch_Points" ) );
 
 	wchar_t wszTime[256];
 	wchar_t wszLabel[256];
@@ -353,11 +353,11 @@ void CHudTeamGoal::SetupStopWatchLabel( void )
 
 	if ( iMinutes > 0 )
 	{
-		_snwprintf( wszTime, sizeof( wszTime ), L"%d %s %d %s", iMinutes, iMinutes == 1 ? g_pVGuiLocalize->Find( "Tournament_WinConditionsMinute" ) : g_pVGuiLocalize->Find( "Tournament_WinConditionsMinutes" ), iSeconds, iSeconds == 1 ? g_pVGuiLocalize->Find( "Tournament_WinConditionsSecond" ) : g_pVGuiLocalize->Find( "Tournament_WinConditionsSeconds" ) );
+		V_snwprintf( wszTime, ARRAYSIZE( wszTime ), L"%d %s %d %s", iMinutes, iMinutes == 1 ? g_pVGuiLocalize->Find( "Tournament_WinConditionsMinute" ) : g_pVGuiLocalize->Find( "Tournament_WinConditionsMinutes" ), iSeconds, iSeconds == 1 ? g_pVGuiLocalize->Find( "Tournament_WinConditionsSecond" ) : g_pVGuiLocalize->Find( "Tournament_WinConditionsSeconds" ) );
 	}
 	else
 	{
-		_snwprintf( wszTime, sizeof( wszTime ), L"%d %s", iSeconds, iSeconds == 1 ? g_pVGuiLocalize->Find( "Tournament_WinConditionsSecond" ) : g_pVGuiLocalize->Find( "Tournament_WinConditionsSeconds" ) );
+		V_snwprintf( wszTime, ARRAYSIZE( wszTime ), L"%d %s", iSeconds, iSeconds == 1 ? g_pVGuiLocalize->Find( "Tournament_WinConditionsSecond" ) : g_pVGuiLocalize->Find( "Tournament_WinConditionsSeconds" ) );
 	}
 
 	m_pStopWatchGoalText->SetText("");
@@ -392,7 +392,7 @@ void CHudTeamGoal::SetupStopWatchLabel( void )
 			m_pStopWatchGoalDivider->SetVisible( true );
 
 			iPoints += 1;
-			_snwprintf( wszPoints, sizeof( wszPoints ), L"%d %s", iPoints, iPoints == 1 ? g_pVGuiLocalize->Find( "Tournament_StopWatch_Point" ) : g_pVGuiLocalize->Find( "Tournament_StopWatch_Points" ) );
+			V_snwprintf( wszPoints, ARRAYSIZE( wszPoints ), L"%d %s", iPoints, iPoints == 1 ? g_pVGuiLocalize->Find( "Tournament_StopWatch_Point" ) : g_pVGuiLocalize->Find( "Tournament_StopWatch_Points" ) );
 			g_pVGuiLocalize->ConstructString( wzHelp, sizeof( wzHelp ), g_pVGuiLocalize->Find( "Tournament_StopWatch_GoalTextPointsAndTime2" ), 4, wszAttackersName, wszDefendersName, wszAttackersName, wszPoints );
 
 			PrepareStopWatchString( wzHelp, m_pStopWatchGoalText2 );
@@ -411,7 +411,7 @@ void CHudTeamGoal::SetupStopWatchLabel( void )
 		m_pStopWatchGoalBGSmall->SetVisible( true );
 		m_pStopWatchGoalDivider->SetVisible( false );
 
-		g_pVGuiLocalize->ConstructString( wzHelp, sizeof( wzHelp ), g_pVGuiLocalize->Find( "Tournament_StopWatch_GoalTextPoints" ), 4, wszDefendersName, wszAttackersName );
+		g_pVGuiLocalize->ConstructString( wzHelp, sizeof( wzHelp ), g_pVGuiLocalize->Find( "Tournament_StopWatch_GoalTextPoints" ), 2, wszDefendersName, wszAttackersName );
 
 		PrepareStopWatchString( wzHelp, m_pStopWatchGoalText );
 

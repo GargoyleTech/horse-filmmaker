@@ -19,8 +19,7 @@ static const void *value(CDmAttribute *a,int index,DmAttributeType_t type){
     return index<list.Count()?list.GetUntyped(index):nullptr;
 }
 static void play(CDmeChannel *channel,int tick){
-    // GetLog() can allocate a log on a previously unanimated channel.
-    // A script that only samples frames must leave its graph untouched.
+    // Avoid GetLog() since it can allocate a log on an unanimated channel.
     if(!channel->GetValueElement<CDmeLog>("log"))return;
     auto a=channel->GetToAttribute();
     if(!a)return;

@@ -134,7 +134,7 @@ void CDownloadListGenerator::OnLevelLoadStart(const char *levelName)
 	V_FixSlashes( m_gameDir, '/' );
 
 	// save off the map name
-	Q_snprintf( m_mapName, sizeof( m_mapName ), levelName );
+	Q_strncpy( m_mapName, levelName, sizeof( m_mapName ) );
 }
 
 //-----------------------------------------------------------------------------

@@ -331,6 +331,7 @@ bool CPhysicsHook::FindOrAddVehicleScript( const char *pScriptName, vehicleparam
 			index = m_vehicleScripts.AddToTail();
 			m_vehicleScripts[index].scriptName = AllocPooledString(pScriptName);
 			m_vehicleScripts[index].sounds.Init();
+			V_memset( &m_vehicleScripts[index].params, 0, sizeof( m_vehicleScripts[index].params ) );
 
 			IVPhysicsKeyParser *pParse = physcollision->VPhysicsKeyParserCreate( (char *)pFile );
 			while ( !pParse->Finished() )
@@ -1240,7 +1241,7 @@ void PhysGetMassCenterOverride( CBaseEntity *pEntity, vcollide_t *pCollide, soli
 {
 	int index = PhysGetMassCenterOverrideIndex( pEntity->GetEntityName() );
 
-	if ( index >= 0 )
+	if ( index >= 0 && pCollide && solidOut.index >= 0 && solidOut.index < pCollide->solidCount )
 	{
 		masscenteroverride_t &override = g_PhysicsHook.m_massCenterOverrides[index];
 		Vector massCenterWS = override.center;

@@ -850,18 +850,25 @@ int CTriggerHurt::HurtAllTouchers( float dt )
 
 	m_hurtEntities.RemoveAll();
 
+	// Something that dies from the damage can unlink itself or others from our touch list, so work on a copy
+	CUtlVector<EHANDLE> touchers;
 	touchlink_t *root = ( touchlink_t * )GetDataObject( TOUCHLINK );
 	if ( root )
 	{
 		for ( touchlink_t *link = root->nextLink; link != root; link = link->nextLink )
 		{
-			CBaseEntity *pTouch = link->entityTouched;
-			if ( pTouch )
+			touchers.AddToTail( EHANDLE( link->entityTouched ) );
+		}
+	}
+
+	for ( int i = 0; i < touchers.Count(); i++ )
+	{
+		CBaseEntity *pTouch = touchers[i];
+		if ( pTouch )
+		{
+			if ( HurtEntity( pTouch, fldmg ) )
 			{
-				if ( HurtEntity( pTouch, fldmg ) )
-				{
-					hurtCount++;
-				}
+				hurtCount++;
 			}
 		}
 	}
@@ -1637,7 +1644,7 @@ void CChangeLevel::ChangeLevelNow( CBaseEntity *pActivator )
 
 	CBaseEntity *pPlayer = (pActivator && pActivator->IsPlayer()) ? pActivator : UTIL_GetLocalPlayer();
 
-	int transitionState = InTransitionVolume(pPlayer, m_szLandmarkName);
+	int transitionState = pPlayer ? InTransitionVolume(pPlayer, m_szLandmarkName) : TRANSITION_VOLUME_NOT_FOUND;
 	if ( transitionState == TRANSITION_VOLUME_SCREENED_OUT )
 	{
 		DevMsg( 2, "Player isn't in the transition volume %s, aborting\n", m_szLandmarkName );
@@ -1813,7 +1820,11 @@ static bool TestEntityTriggerIntersection_Accurate( CBaseEntity *pTrigger, CBase
 		case SOLID_BSP:
 		case SOLID_VPHYSICS:
 			{
-				CPhysCollide *pTriggerCollide = modelinfo->GetVCollide( pTrigger->GetModelIndex() )->solids[0];
+				vcollide_t *pTriggerVCollide = modelinfo->GetVCollide( pTrigger->GetModelIndex() );
+				if ( !pTriggerVCollide || !pTriggerVCollide->solidCount )
+					return true;	// no collision model to test, use the bounds
+
+				CPhysCollide *pTriggerCollide = pTriggerVCollide->solids[0];
 				Assert( pTriggerCollide );
 
 				CUtlVector<collidelist_t> collideList;
@@ -2981,7 +2992,7 @@ BEGIN_DATADESC( CTriggerCamera )
 
 	DEFINE_FIELD( m_hPlayer, FIELD_EHANDLE ),
 	DEFINE_FIELD( m_hTarget, FIELD_EHANDLE ),
-	DEFINE_FIELD( m_pPath, FIELD_CLASSPTR ),
+	DEFINE_FIELD( m_pPath, FIELD_EHANDLE ),
 	DEFINE_FIELD( m_sPath, FIELD_STRING ),
 	DEFINE_FIELD( m_flWait, FIELD_FLOAT ),
 	DEFINE_FIELD( m_flReturnTime, FIELD_TIME ),
@@ -3727,7 +3738,7 @@ void CTriggerCamera::Move()
 			variant_t emptyVariant;
 			m_pPath->AcceptInput( "InPass", this, this, emptyVariant, 0 );
 			// Time to go to the next target
-			m_pPath = m_pPath->GetNextTarget();
+			m_pPath = m_pPath ? m_pPath->GetNextTarget() : NULL;
 
 			// Set up next corner
 			if ( !m_pPath )
@@ -3754,6 +3765,12 @@ void CTriggerCamera::Move()
 		SetAbsVelocity( ((m_vecMoveDir * m_flSpeed) * fraction) + (GetAbsVelocity() * (1-fraction)) );
 	}
 #if HL2_EPISODIC
+	else if ( m_moveDistance > 0 )
+	{
+		// The path node we were heading for is gone, don't drift on
+		m_moveDistance = 0;
+		SetAbsVelocity( vec3_origin );
+	}
 	else if (m_bInterpolatePosition)
 	{
 		// get the interpolation parameter [0..1]
@@ -3909,6 +3926,14 @@ float CMoveableCamera::MoveTime( float flTime )
 //-----------------------------------------------------------------------------
 void CMoveableCamera::FollowTarget( void )
 {
+	if ( m_hTargetEnt == NULL )
+	{
+		// The target was removed, so there is nothing left to move to
+		m_bMovementStarted = false;
+		Disable();
+		return;
+	}
+
 	QAngle vecGoal = m_hTargetEnt->GetAbsAngles();
 	QAngle angles = m_vStartAngles;
 
@@ -4209,7 +4234,7 @@ LINK_ENTITY_TO_CLASS( point_viewproxy, CTriggerViewProxy );
 BEGIN_DATADESC( CTriggerViewProxy )
 
 	DEFINE_FIELD( m_hPlayer, FIELD_EHANDLE ),
-	DEFINE_FIELD( m_pProxy, FIELD_CLASSPTR ),
+	DEFINE_FIELD( m_pProxy, FIELD_EHANDLE ),
 	
 	DEFINE_KEYFIELD(m_nOffsetType, FIELD_INTEGER, "offsettype"),	
 	DEFINE_FIELD( m_vecInitialOffset, FIELD_VECTOR ),
@@ -4560,8 +4585,11 @@ Vector CTriggerViewProxy::GetPlayerOffset()
 		if( m_nParentAttachment != -1 )
 		{
 			CBaseAnimating *pAnimating = (CBaseAnimating *) m_pProxy->GetParent();
-			Vector vOrigin;
-			pAnimating->GetAttachment( m_nParentAttachment, vOrigin, qProxyAngles );
+			if ( pAnimating )
+			{
+				Vector vOrigin;
+				pAnimating->GetAttachment( m_nParentAttachment, vOrigin, qProxyAngles );
+			}
 		}
 
 		VMatrix matRotate;
@@ -5653,6 +5681,9 @@ bool CBaseVPhysicsTrigger::CreateVPhysics()
 	{
 		pPhysics = VPhysicsInitShadow( false, false );
 	}
+
+	if ( !pPhysics )
+		return false;
 
 	pPhysics->BecomeTrigger();
 	return true;

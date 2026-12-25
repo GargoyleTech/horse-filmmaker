@@ -69,6 +69,12 @@ int ADPCMSampleCount( ADPCMWAVEFORMAT *pFormat, int length )
 	int blockSize = (( wSamplesPerBlock - 2) * nChannels ) / 2;
 	blockSize += 7 * nChannels;
 
+	if ( blockSize <= 0 )
+	{
+		// no channels, or not really an ADPCM header
+		return 0;
+	}
+
 	int blockCount = length / blockSize;
 	int blockRem = length % blockSize;
 	
@@ -78,10 +84,36 @@ int ADPCMSampleCount( ADPCMWAVEFORMAT *pFormat, int length )
 	// add remaining in a short block
 	if ( blockRem )
 	{
-		sampleCount += wSamplesPerBlock - (((blockSize - blockRem) * 2) / nChannels );
+		int remSamples = wSamplesPerBlock - (((blockSize - blockRem) * 2) / nChannels );
+		if ( remSamples > 0 )
+		{
+			sampleCount += remSamples;
+		}
 	}
 
 	return sampleCount;
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: Check that a stored ADPCM header is complete, including the table of
+//			coefficients, and describes something the mixer can decode
+//-----------------------------------------------------------------------------
+static bool IsValidADPCMHeader( const void *pHeader, int headerSize )
+{
+	const int fixedSize = sizeof( WAVEFORMATEX ) + 2 * sizeof( WORD );
+	if ( !pHeader || headerSize < fixedSize )
+		return false;
+
+	const ADPCMWAVEFORMAT *pFormat = (const ADPCMWAVEFORMAT *)pHeader;
+	int nChannels = LittleWord( pFormat->wfx.nChannels );
+	if ( nChannels != 1 && nChannels != 2 )
+		return false;
+
+	// every block starts with two samples
+	if ( LittleWord( pFormat->wSamplesPerBlock ) < 2 )
+		return false;
+
+	return headerSize >= fixedSize + LittleWord( pFormat->wNumCoef ) * (int)sizeof( ADPCMCOEFSET );
 }
 
 //-----------------------------------------------------------------------------
@@ -162,7 +194,7 @@ CAudioSourceWave::CAudioSourceWave( CSfxTable *pSfx, CAudioSourceCachedInfo *inf
 	m_sampleCount = info->SampleCount();
 	m_numDecodedSamples = m_sampleCount;
 
-	if ( m_format == WAVE_FORMAT_ADPCM && m_pHeader )
+	if ( m_format == WAVE_FORMAT_ADPCM && IsValidADPCMHeader( m_pHeader, m_nHeaderSize ) )
 	{
 		m_numDecodedSamples = ADPCMSampleCount( (ADPCMWAVEFORMAT *)m_pHeader, m_sampleCount );
 	}
@@ -1007,6 +1039,9 @@ protected:
 	// Whoeover derives must implement this.
 	virtual char			*GetDataPointer( void );
 
+	// number of bytes of the data chunk that get loaded
+	int						GetLoadSize( void );
+
 	WaveCacheHandle_t		m_hCache;
 	StreamHandle_t			m_hStream;
 
@@ -1342,8 +1377,21 @@ void CAudioSourceMemWave::ParseChunk( IterateRIFF &walk, int chunkName )
 //-----------------------------------------------------------------------------
 void CAudioSourceMemWave::ParseDataChunk( IterateRIFF &walk )
 {	
+	if ( m_dataSize > 0 )
+	{
+		// a damaged file with more than one data chunk, only the first one is loaded
+		return;
+	}
+
 	m_dataStart = walk.ChunkFilePosition() + 8;
 	m_dataSize  = walk.ChunkSize();
+
+	if ( m_dataSize <= 0 )
+	{
+		// empty file, there is nothing to load or play
+		m_dataSize = 0;
+		return;
+	}
 
 	// 360 streaming model loads data later, but still needs critical member setup
 	char *pData = NULL;
@@ -1353,11 +1401,16 @@ void CAudioSourceMemWave::ParseDataChunk( IterateRIFF &walk )
 		if ( !pData )
 		{
 			char nameBuf[MAX_PATH];
-			Error( "CAudioSourceMemWave (%s): GetDataPointer() failed.", m_pSfx ? m_pSfx->GetFileName(nameBuf, sizeof(nameBuf)) : "m_pSfx = NULL" );
+			Warning( "CAudioSourceMemWave (%s): GetDataPointer() failed.\n", m_pSfx ? m_pSfx->GetFileName(nameBuf, sizeof(nameBuf)) : "m_pSfx = NULL" );
+
+			// without a format the sound counts as not loaded and gets parsed again next time
+			m_format = 0;
+			m_dataSize = 0;
+			return;
 		}
 
 		// load them into memory (bad!!, this is a duplicate read of the data chunk)
-		walk.ChunkRead( pData );
+		walk.ChunkReadPartial( pData, GetLoadSize() );
 	}
 
 	if ( m_format == WAVE_FORMAT_PCM )
@@ -1376,14 +1429,34 @@ void CAudioSourceMemWave::ParseDataChunk( IterateRIFF &walk )
 		// file says 4, output is 16
 		m_bits = 16;
 
-		m_numDecodedSamples = ADPCMSampleCount( (ADPCMWAVEFORMAT *)m_pHeader, m_dataSize );
+		if ( IsValidADPCMHeader( m_pHeader, m_nHeaderSize ) )
+		{
+			m_numDecodedSamples = ADPCMSampleCount( (ADPCMWAVEFORMAT *)m_pHeader, m_dataSize );
+		}
 	}
 
 	// some samples need to be converted
 	if ( pData )
 	{
-		ConvertSamples( pData, m_sampleCount );
+		ConvertSamples( pData, GetLoadSize() / m_sampleSize );
 	}
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: The one size that all requests for the cached data must use
+//-----------------------------------------------------------------------------
+int CAudioSourceMemWave::GetLoadSize( void )
+{
+	// TERROR: limit data read while rebuilding cache
+	if ( m_bIsRebuildingCache )
+	{
+		char nameBuf[MAX_PATH];
+		if ( V_stristr( m_pSfx->GetFileName(nameBuf, sizeof(nameBuf)), "music" ) != NULL )
+		{
+			return MIN( m_dataSize, 32768 );
+		}
+	}
+	return m_dataSize;
 }
 
 //-----------------------------------------------------------------------------
@@ -1402,7 +1475,7 @@ int CAudioSourceMemWave::GetCacheStatus( void )
 		if ( !bCacheValid )
 		{
 			char nameBuf[MAX_PATH];
-			wavedatacache->RestartDataLoad( &m_hCache, m_pSfx->GetFileName(nameBuf, sizeof(nameBuf)), m_dataSize, m_dataStart );
+			wavedatacache->RestartDataLoad( &m_hCache, m_pSfx->GetFileName(nameBuf, sizeof(nameBuf)), GetLoadSize(), m_dataStart );
 		}
 		if ( bCompleted )
 			return AUDIO_IS_LOADED;
@@ -1434,12 +1507,12 @@ void CAudioSourceMemWave::CacheLoad( void )
 			wavedatacache->IsDataLoadCompleted( m_hCache, &bCacheValid );
 			if ( !bCacheValid )
 			{
-				wavedatacache->RestartDataLoad( &m_hCache, m_pSfx->GetFileName(nameBuf, sizeof(nameBuf)), m_dataSize, m_dataStart );
+				wavedatacache->RestartDataLoad( &m_hCache, m_pSfx->GetFileName(nameBuf, sizeof(nameBuf)), GetLoadSize(), m_dataStart );
 			}
 			return;
 		}
 
-		m_hCache = wavedatacache->AsyncLoadCache( m_pSfx->GetFileName(nameBuf,sizeof(nameBuf)), m_dataSize, m_dataStart );
+		m_hCache = wavedatacache->AsyncLoadCache( m_pSfx->GetFileName(nameBuf,sizeof(nameBuf)), GetLoadSize(), m_dataStart );
 	}
 	
 	if ( IsGameConsole() )
@@ -1535,16 +1608,7 @@ char *CAudioSourceMemWave::GetDataPointer( void )
 		}
 
 		// mount the requested data, blocks if necessary
-		// TERROR: limit data read while rebuilding cache
-		int dataSize = m_dataSize;
-		if ( m_bIsRebuildingCache )
-		{
-			const char *filename = m_pSfx->GetFileName(nameBuf, sizeof(nameBuf));
-			if ( V_stristr( filename, "music" ) != NULL )
-			{
-				dataSize = MIN( dataSize, 32768 );
-			}
-		}
+		int dataSize = GetLoadSize();
 		wavedatacache->GetDataPointer( 
 			m_hCache, 
 			m_pSfx->GetFileName(nameBuf, sizeof(nameBuf)), 
@@ -1558,7 +1622,7 @@ char *CAudioSourceMemWave::GetDataPointer( void )
 		// FIXME:  Is this correct for stereo wavs?
 		if ( pWaveData && !bSamplesConverted )
 		{
-			ConvertSamples( pWaveData, m_dataSize/m_sampleSize );
+			ConvertSamples( pWaveData, dataSize/m_sampleSize );
 			wavedatacache->SetPostProcessed( m_hCache, true );
 		}
 	}
@@ -1872,6 +1936,28 @@ int CAudioSourceStreamWave::GetCacheStatus( void )
 
 
 //-----------------------------------------------------------------------------
+// Purpose: Check that cached format fields fit mixer expectations (bitfield packing
+//          turns tag 0xFFFE into ADPCM and sample size 8 into 0).
+//-----------------------------------------------------------------------------
+static bool IsPlayableWave( CAudioSourceCachedInfo *pInfo )
+{
+	if ( pInfo->SampleSize() <= 0 )
+		return false;
+
+	if ( pInfo->Format() == WAVE_FORMAT_ADPCM )
+		return IsValidADPCMHeader( pInfo->HeaderData(), pInfo->HeaderSize() );
+
+	if ( pInfo->Format() == WAVE_FORMAT_PCM )
+	{
+		// must be at least as large as what the mixer picked by CreateWaveMixer reads per sample
+		int mixSampleSize = CalcSampleSize( pInfo->Bits() == 8 ? 8 : 16, pInfo->Channels() > 1 ? 2 : 1 );
+		return pInfo->SampleSize() >= mixSampleSize;
+	}
+
+	return true;
+}
+
+//-----------------------------------------------------------------------------
 // Purpose: Create a wave audio source (streaming or in memory)
 // Input  : *pName - file name (NOTE: CAUDIOSOURCE KEEPS A POINTER TO pSfx)
 //			streaming - if true, don't load, stream each instance
@@ -1897,7 +1983,7 @@ CAudioSource *CreateWave( CSfxTable *pSfx, bool bStreaming )
 		bool bIsMapSound = pSfx->IsPrecachedSound();
 		CAudioSourceCachedInfo *pInfo = audiosourcecache->GetInfo( CAudioSource::AUDIO_SOURCE_WAV, bIsMapSound, pSfx );
 
-		if ( pInfo && pInfo->Type() != CAudioSource::AUDIO_SOURCE_UNK && pInfo->DataSize() > 0 )
+		if ( pInfo && pInfo->Type() != CAudioSource::AUDIO_SOURCE_UNK && pInfo->DataSize() > 0 && IsPlayableWave( pInfo ) )
 		{
 			// create the source from this file
 			if ( bStreaming )
@@ -1999,7 +2085,7 @@ void MaybeReportMissingWav( char const *wav )
 
 static float Audio_GetADPCMWaveDuration( char const *pName )
 {
-	char formatBuffer[1024];
+	char formatBuffer[1024] = { 0 };
 	WAVEFORMATEX *pfmt = (WAVEFORMATEX *)formatBuffer;
 
 	InFileRIFF riff( pName, *g_pSndIO );
@@ -2042,7 +2128,11 @@ static float Audio_GetADPCMWaveDuration( char const *pName )
 				}
 				else
 				{
-					sampleCount = dataSize / ( LittleWord( pfmt->wBitsPerSample ) >> 3 );
+					int bytesPerSample = LittleWord( pfmt->wBitsPerSample ) >> 3;
+					if ( bytesPerSample > 0 )
+					{
+						sampleCount = dataSize / bytesPerSample;
+					}
 				}
 			}
 			break;

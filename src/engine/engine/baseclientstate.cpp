@@ -1112,7 +1112,7 @@ bool CBaseClientState::ProcessConnectionlessPacket( netpacket_t *packet )
 		{
 			msg.ReadString( string, sizeof(string) );
 			// Force failure dialog to come up now.
-			COM_ExplainDisconnection( true, string );
+			COM_ExplainDisconnection( true, "%s", string );
 			Disconnect();
 			// Host_Disconnect();
 		}
@@ -1190,10 +1190,7 @@ void CBaseClientState::HandleDeferredConnection()
 	// If we started a listen server then we should connect no matter what
 	if ( ( dc.m_chLobbyType[0] || dc.m_unLobbyID ) && !sv.IsActive() )
 	{
-		// The server only admits members of a game lobby. Lobbies are gone, so this
-		// connection can never complete: fail it now instead of retrying or waiting forever.
-		// (Formerly: a reserved server sent us into the match framework's MatchSession, an unreserved
-		// one made us wait for game details that only the match framework could deliver.)
+		// Lobbies are gone, so lobby-only servers can never complete connection.
 		Warning( "Cannot connect to %s: the server requires a game lobby, which is not supported.\n",
 			dc.m_adrServerAddress.ToString() );
 		Disconnect( true );
@@ -1335,7 +1332,7 @@ bool CBaseClientState::ProcessPrint( SVC_Print *msg )
 {
 	VPROF( "ProcessPrint" );
 
-	ConMsg( msg->m_szText );
+	ConMsg( "%s", msg->m_szText );
 	return true;
 }
 

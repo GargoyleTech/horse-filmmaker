@@ -15,6 +15,7 @@
 #include "tier1/utlstringmap.h"
 #include "tier1/utlbuffer.h"
 #include "tier2/fileutils.h"
+#include "bitmap/psheet.h"
 
 #define MAX_WORLD_PLANAR_CONSTRAINTS ( 26 + 5 + 10 )
 
@@ -52,6 +53,16 @@ struct CWorldCollideContextData
 	void CalculatePlanes( CParticleCollection *pParticles, int nCollisionMode, int nCollisionGroupNumber,
 						  Vector const *pCpOffset = NULL, float flMovementTolerance = 0.  );
 };
+
+// Particles can have a sequence number that their sheet doesn't have, those use the first sequence
+inline const CSheet::SheetInfo_t &GetSheetInfo( const CSheet *pSheet, int nSequence )
+{
+	if ( nSequence < 0 || nSequence >= pSheet->m_SheetInfo.Count() )
+	{
+		nSequence = 0;
+	}
+	return pSheet->m_SheetInfo[nSequence];
+}
 
 
 
